@@ -17,6 +17,12 @@ const minutos = (de?: string | null, ate?: string | null) => {
   return Math.max(0, Math.round((fim - new Date(de).getTime()) / 60000));
 };
 const lista = (texto: string) => (texto || "").split(",").map((x) => x.trim()).filter(Boolean);
+const estadosMesa: Record<string, { nome: string; cor: string; fundo: string }> = {
+  livre: { nome: "Livre", cor: "#9ca3af", fundo: "#1f2937" },
+  aberta: { nome: "Aberta", cor: "#c4b5fd", fundo: "rgba(167,139,250,.18)" },
+  checkout: { nome: "Checkout · aguardando caixa", cor: "#fdba74", fundo: "rgba(249,115,22,.22)" },
+  limpeza: { nome: "Aguardando limpeza", cor: "#fde68a", fundo: "rgba(245,158,11,.28)" },
+};
 
 export default function Home() {
   const [estado, setEstado] = useState<Estado>(null);
@@ -137,7 +143,7 @@ export default function Home() {
         setMesaSelecionada(numero);
         setAba("operacao");
         if (mesa.estado === "livre") agir({ acao: "abrir_mesa", numero }, `Mesa ${numero} aberta`);
-        else setAviso(`Mesa ${numero} aberta na tela`);
+        else setAviso(`Mesa ${numero}: ${estadosMesa[mesa.estado]?.nome || mesa.estado}`);
       }
     }
     window.addEventListener("keydown", tecla);
@@ -177,8 +183,9 @@ export default function Home() {
   const minhasMesas = estado.mesas.filter((m: any) => m.aberta_por === estado.usuario.id && m.estado !== "livre");
   const mesasVisiveis = garcom ? minhasMesas : estado.mesas;
   const mesaAtual = estado.mesas.find((m: any) => m.numero === mesaSelecionada) || null;
-  const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero) : [];
-  const totalMesa = pedidosDaMesa.filter((p: any) => p.estado !== "entregue").reduce((s: number, p: any) => s + p.total_centavos, 0);
+  const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero && (!mesaAtual.aberta_em || p.feito_em >= mesaAtual.aberta_em)) : [];
+  const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0);
+  const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
   const fila = estado.pedidos.filter((p: any) => p.estado !== "entregue");
   const pedidoAtual = estado.pedidos.find((p: any) => p.id === pedidoSelecionado) || fila[0] || null;
   const totalRascunho = rascunho.reduce((s, l) => s + l.preco_centavos * l.quantidade, 0);
@@ -226,7 +233,7 @@ export default function Home() {
   }
 
   function montadorPedido() {
-    if (!mesaAtual || mesaAtual.estado === "livre") return null;
+    if (!mesaAtual || mesaAtual.estado !== "aberta") return null;
     return <section className="cartao" style={{ marginTop: 16 }}>
       <h3 style={{ marginTop: 0, fontSize: 22 }}>Novo pedido · Mesa {mesaAtual.numero}</h3>
       {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: 14 }}>
@@ -293,7 +300,8 @@ export default function Home() {
           <div>
             <strong style={{ fontSize: 26 }}>Mesa {mesaAtual.numero}</strong>
             <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>
-            <div style={{ color: "#a78bfa", fontWeight: 800 }}>Total em aberto: {reais(totalMesa)}</div>
+            <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: {reais(totalMesa)}</div>
+            <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadosMesa[mesaAtual.estado].nome}</span>
           </div>
           <button className="secundario modal-fechar" aria-label="Fechar" onClick={fecharModalGarcom}>✕</button>
         </header>
@@ -303,7 +311,9 @@ export default function Home() {
             {p.estado === "finalizado" && <button className="sucesso" onClick={() => agir({ acao: "entregar_pedido", pedido_id: p.id }, `Pedido ${p.id} entregue`)}>Entreguei</button>}
           </div>)}
         </div>}
-        {!itemMontando && <>
+        {mesaAtual.estado === "checkout" && <div className="modal-pedidos" style={{ color: "#fdba74", fontWeight: 800, fontSize: 19 }}>Checkout feito por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}. Leve a comanda ou o dinheiro ao caixa para confirmar.</div>}
+        {mesaAtual.estado === "limpeza" && <div className="modal-pedidos" style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Checkout confirmado{mesaAtual.checkout_confirmado_por_nome ? ` por ${mesaAtual.checkout_confirmado_por_nome}` : ""} às {hora(mesaAtual.checkout_confirmado_em)}. Mesa aguardando limpeza.</div>}
+        {mesaAtual.estado === "aberta" && !itemMontando && <>
           <nav className="modal-categorias">
             {estado.categorias.map((cat: any) => <button key={cat.id} className={categoriaAtual?.id === cat.id ? "" : "secundario"} onClick={() => setCategoriaSelecionada(cat.id)}>{cat.nome}</button>)}
           </nav>
@@ -315,7 +325,7 @@ export default function Home() {
             {itensCategoria.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item nesta categoria.</p>}
           </div>
         </>}
-        {itemMontando && <div className="modal-montando">
+        {mesaAtual.estado === "aberta" && itemMontando && <div className="modal-montando">
           <div className="modal-montando-topo">
             <strong style={{ fontSize: 23 }}>{itemMontando.nome}</strong>
             <div className="modal-quantidade">
@@ -342,18 +352,22 @@ export default function Home() {
             <button className="secundario" onClick={() => setItemMontando(null)}>Voltar</button>
           </div>
         </div>}
-        {rascunho.length > 0 && <div className="modal-rascunho">
+        {mesaAtual.estado === "aberta" && rascunho.length > 0 && <div className="modal-rascunho">
           {rascunho.map((l, indice) => <div key={indice} className="modal-rascunho-linha">
             <span><strong>{l.quantidade}× {l.nome}</strong>{l.retiradas.map((r: string) => <span key={r} style={{ color: "#fca5a5", fontWeight: 800 }}> · SEM {r.toUpperCase()}</span>)}{l.opcionais.map((o: string) => <span key={o} style={{ color: "#6ee7b7", fontWeight: 700 }}> · + {o}</span>)}</span>
             <span className="modal-rascunho-valor"><strong>{reais(l.preco_centavos * l.quantidade)}</strong><button className="perigo" aria-label={`Excluir ${l.nome}`} onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>✕</button></span>
           </div>)}
         </div>}
         <footer className="modal-rodape">
-          <button className="sucesso modal-confirmar" disabled={rascunho.length === 0} onClick={async () => {
-            const dados = await agir({ acao: "criar_pedido", numero: mesaAtual.numero, itens: rascunho }, `Pedido da mesa ${mesaAtual.numero} enviado para a cozinha`);
-            if (dados) fecharModalGarcom();
-          }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
-          <button className="secundario" onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} liberada`); if (dados) fecharModalGarcom(); }}>Liberar mesa</button>
+          {mesaAtual.estado === "aberta" && <>
+            <button className="sucesso modal-confirmar" disabled={rascunho.length === 0} onClick={async () => {
+              const dados = await agir({ acao: "criar_pedido", numero: mesaAtual.numero, itens: rascunho }, `Pedido da mesa ${mesaAtual.numero} enviado para a cozinha`);
+              if (dados) fecharModalGarcom();
+            }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
+            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await agir({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} aguardando o caixa`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span style={{ color: "#9ca3af", fontWeight: 700, alignSelf: "center" }}>Checkout no caixa</span>}
+          </>}
+          {mesaAtual.estado === "checkout" && <span style={{ color: "#fdba74", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando confirmação do caixa</span>}
+          {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) fecharModalGarcom(); }}>Mesa limpa / Liberar</button>}
         </footer>
       </section>
     </div>;
@@ -442,8 +456,8 @@ export default function Home() {
             <div style={{ display: "grid", gap: 12 }}>{fila.filter((p: any) => p.estado === "finalizado").map((p: any) => cartaoPedido(p))}</div>
           </section>}
           <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>{garcom ? "Minhas mesas abertas" : "Mesas"}</h2>
-            {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem só as mesas abertas no seu login.</p>}
+            <h2 style={{ marginTop: 0 }}>{garcom ? "Minhas mesas" : "Mesas"}</h2>
+            {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem só as mesas do seu login, incluindo checkout e aguardando limpeza.</p>}
             {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no seu login.</p>}
             {estado.areas.map((area: any) => {
               const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
@@ -451,9 +465,9 @@ export default function Home() {
               return <div key={area.id} style={{ marginTop: 18 }}>
                 <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
                 <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : undefined }}>
+                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
                     Mesa {mesa.numero}<br />
-                    <small>{mesa.estado === "livre" ? "Livre" : `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}`}</small>
+                    <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
                     {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800 }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
                   </button>)}
                 </div>
@@ -470,14 +484,18 @@ export default function Home() {
           {mesaAtual && !garcom && <section className="cartao" style={{ marginTop: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <h2 style={{ margin: 0, fontSize: 30 }}>Mesa {mesaAtual.numero} · {mesaAtual.area}</h2>
-              <span className="selo" style={{ color: mesaAtual.estado === "livre" ? "#9ca3af" : "#c4b5fd", background: "#1f2937", fontSize: 14, padding: "7px 14px" }}>{mesaAtual.estado === "livre" ? "Livre" : `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}`}</span>
+              <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 14, padding: "7px 14px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadosMesa[mesaAtual.estado].nome}</span>
             </div>
             {mesaAtual.estado === "livre" ? <button style={{ marginTop: 18, fontSize: 19, padding: "16px 28px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} aberta`)}>Abrir mesa {mesaAtual.numero}</button> : <>
-              <p style={{ fontSize: 22 }}>Total em aberto: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong></p>
+              <p style={{ fontSize: 22 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong></p>
+              {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
+              {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Aguardando limpeza. Só libera depois de limpar.</p>}
               {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af" }}>Nenhum pedido lançado nesta mesa ainda.</p>}
               <div style={{ display: "grid", gap: 12 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false))}</div>
               {montadorPedido()}
-              <button className="secundario" style={{ marginTop: 18 }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} liberada`); if (dados) setMesaSelecionada(null); }}>Liberar mesa</button>
+              {mesaAtual.estado === "aberta" && <button style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => agir({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} feito; aguardando limpeza`)}>Checkout</button>}
+              {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => agir({ acao: "confirmar_checkout", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} confirmado; aguardando limpeza`)}>Confirmar checkout</button>}
+              {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) setMesaSelecionada(null); }}>Mesa limpa / Liberar</button>}
             </>}
           </section>}
         </>}

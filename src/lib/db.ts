@@ -13,7 +13,7 @@ db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10
 db.exec(`
 CREATE TABLE IF NOT EXISTS usuarios (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, papel TEXT NOT NULL, pin_hash TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 1, criado_em TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS areas (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE, numero_inicial INTEGER NOT NULL, quantidade INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS mesas (id INTEGER PRIMARY KEY, area_id INTEGER NOT NULL REFERENCES areas(id), numero INTEGER NOT NULL UNIQUE, estado TEXT NOT NULL DEFAULT 'livre', aberta_por INTEGER REFERENCES usuarios(id), aberta_em TEXT);
+CREATE TABLE IF NOT EXISTS mesas (id INTEGER PRIMARY KEY, area_id INTEGER NOT NULL REFERENCES areas(id), numero INTEGER NOT NULL UNIQUE, estado TEXT NOT NULL DEFAULT 'livre', aberta_por INTEGER REFERENCES usuarios(id), aberta_em TEXT, checkout_por INTEGER REFERENCES usuarios(id), checkout_em TEXT, checkout_total_centavos INTEGER, checkout_confirmado_por INTEGER REFERENCES usuarios(id), checkout_confirmado_em TEXT, liberada_por INTEGER REFERENCES usuarios(id), liberada_em TEXT);
 CREATE TABLE IF NOT EXISTS categorias (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE, ordem INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS itens (id INTEGER PRIMARY KEY, categoria_id INTEGER NOT NULL REFERENCES categorias(id), nome TEXT NOT NULL, preco_centavos INTEGER NOT NULL, ativo INTEGER NOT NULL DEFAULT 1, opcionais TEXT NOT NULL DEFAULT '', retiradas TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS pedidos (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, garcom_id INTEGER NOT NULL REFERENCES usuarios(id), estado TEXT NOT NULL DEFAULT 'feito', total_centavos INTEGER NOT NULL DEFAULT 0, feito_em TEXT NOT NULL, preparo_em TEXT, preparo_por INTEGER REFERENCES usuarios(id), finalizado_em TEXT, finalizado_por INTEGER REFERENCES usuarios(id), entregue_em TEXT, entregue_por INTEGER REFERENCES usuarios(id));
 CREATE TABLE IF NOT EXISTS pedido_itens (id INTEGER PRIMARY KEY, pedido_id INTEGER NOT NULL REFERENCES pedidos(id), item_id INTEGER, nome TEXT NOT NULL, preco_centavos INTEGER NOT NULL, quantidade INTEGER NOT NULL DEFAULT 1, opcionais TEXT NOT NULL DEFAULT '', retiradas TEXT NOT NULL DEFAULT '', observacao TEXT NOT NULL DEFAULT '');
 `);
+const colunasMesas = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
+for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_em", "TEXT"], ["checkout_total_centavos", "INTEGER"], ["checkout_confirmado_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_confirmado_em", "TEXT"], ["liberada_por", "INTEGER REFERENCES usuarios(id)"], ["liberada_em", "TEXT"]] as const) {
+  if (!colunasMesas.has(coluna)) db.exec(`ALTER TABLE mesas ADD COLUMN ${coluna} ${tipo}`);
+}
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -112,11 +116,11 @@ export function estado(usuario: Usuario) {
     return { usuario, areas: [], mesas: [], categorias: [], itens: [], config, usuarios: [], pedidos: pedidos.filter((p) => p.estado === "feito" || p.estado === "preparo" || p.estado === "finalizado") };
   }
   const areas = db.prepare("SELECT * FROM areas ORDER BY id").all();
-  const mesas = db.prepare("SELECT m.*, a.nome AS area, u.nome AS aberta_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por ORDER BY m.numero").all() as any[];
+  const mesas = db.prepare("SELECT m.*, a.nome AS area, u.nome AS aberta_por_nome, cu.nome AS checkout_por_nome, ccu.nome AS checkout_confirmado_por_nome, lu.nome AS liberada_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por LEFT JOIN usuarios cu ON cu.id=m.checkout_por LEFT JOIN usuarios ccu ON ccu.id=m.checkout_confirmado_por LEFT JOIN usuarios lu ON lu.id=m.liberada_por ORDER BY m.numero").all() as any[];
   for (const mesa of mesas) {
-    const daMesa = pedidos.filter((p) => p.mesa_numero === mesa.numero && p.estado !== "entregue");
-    mesa.total_centavos = daMesa.reduce((soma, p) => soma + p.total_centavos, 0);
-    mesa.pedidos_abertos = daMesa.length;
+    const daMesa = pedidos.filter((p) => p.mesa_numero === mesa.numero && (!mesa.aberta_em || p.feito_em >= mesa.aberta_em));
+    mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0);
+    mesa.pedidos_abertos = daMesa.filter((p) => p.estado !== "entregue").length;
     mesa.pedidos_prontos = daMesa.filter((p) => p.estado === "finalizado").length;
   }
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();

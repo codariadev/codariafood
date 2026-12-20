@@ -17,7 +17,7 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 - Cozinha não vê mesas nem áreas, nem no servidor. Tela dividida: cerca de 3/4 para os pedidos em preparação, vários ao mesmo tempo em grade grande e legível com o selecionado em maior destaque, e 1/4 para a fila aguardando preparo. Input dinâmico pelo número do pedido inicia o preparo e, repetido, finaliza.
 - Controle de tempo nos quatro marcos, com responsável: pedido feito, início do preparo, finalização e entrega.
 - Pedido pronto avisa garçom e/ou PDV conforme configuração, com som e notificação local, sem FCM.
-- Mesa com pedido ainda não entregue não pode ser liberada.
+- Fluxo da mesa: aberta → checkout → aguardando limpeza → livre. O botão é “Checkout”, não liberar direto. Pagamento no caixa: só dono/recepção fazem checkout e a mesa vai para limpeza. Pagamento na mesa com fechamento do garçom ativado: garçom da mesa faz checkout, o caixa confirma ao receber comanda/dinheiro e só então a mesa aguarda limpeza. Mesa em checkout ou limpeza não abre nova comanda nem recebe pedido; grade mostra checkout em laranja e limpeza em amarelo. “Mesa limpa / Liberar” fica para garçom da mesa, recepção ou dono, com registro de quem fez checkout, quem confirmou e quem liberou após a limpeza, com horários. Mesa com pedido ainda não entregue não fecha checkout.
 
 ## Rodar no computador do caixa
 
@@ -51,7 +51,7 @@ cd ~/workspace/codariafood-v2
 npm test
 ```
 
-O teste entra como dono, confere áreas, mesas e cardápio, altera configurações, cria e exclui item, prova que garçom não altera configuração, que um garçom não libera mesa nem lança pedido na mesa de outro, que cozinha não abre mesa e não recebe mesas nem áreas, que recepção abre e libera mesa, e roda o pedido completo: lançar com adicional e retirada, bloquear liberação com pedido pendente, iniciar preparo, finalizar, entregar e conferir os quatro marcos com responsáveis.
+O teste entra como dono, confere áreas, mesas e cardápio, altera configurações, cria e exclui item, prova que garçom não altera configuração, que garçom não faz checkout no modo caixa nem na mesa de outro, que mesa em limpeza não abre nem recebe pedido e só libera após limpeza com registro, que cozinha não abre mesa e não recebe mesas nem áreas, e roda o pedido completo: lançar com adicional e retirada, bloquear checkout com pedido pendente, iniciar preparo, finalizar, entregar, conferir os quatro marcos, checkout do garçom no modo mesa, confirmação do caixa, aguardando limpeza e liberação final.
 
 ## Backup
 
@@ -59,4 +59,4 @@ Pare o servidor e copie `data/codariafood.db`. Esse arquivo guarda usuários, me
 
 ## Próximas fatias
 
-Fechamento e pagamento configurável com confirmação no PDV; app Android do garçom; relatório de tempo e cálculo de repasse com cooldown; impressora; endurecimento de operação. Cobrança do restaurante para a Codaria segue pela aba Cobranças do CRM, igual ao SaaS, com filial extra como mensalidade extra. Certificado NFC-e futuro fica no banco dedicado do cliente, nunca no banco central.
+Forma de pagamento no checkout e divisão de conta; app Android do garçom; relatório de tempo e cálculo de repasse com cooldown; impressora; endurecimento de operação. Cobrança do restaurante para a Codaria segue pela aba Cobranças do CRM, igual ao SaaS, com filial extra como mensalidade extra. Certificado NFC-e futuro fica no banco dedicado do cliente, nunca no banco central.
