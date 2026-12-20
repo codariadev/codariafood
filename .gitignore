@@ -1,0 +1,10 @@
+node_modules
+.next
+data/*.db
+data/*.db-*
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo
