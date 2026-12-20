@@ -231,8 +231,8 @@ export default function Home() {
       <h3 style={{ marginTop: 0, fontSize: 22 }}>Novo pedido · Mesa {mesaAtual.numero}</h3>
       {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: 14 }}>
         <h4 style={{ color: "#9ca3af", margin: "0 0 8px" }}>{cat.nome}</h4>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(170px,1fr))", gap: 10 }}>
-          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: 84, textAlign: "left", fontSize: 17 }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(128px,1fr))", gap: 8 }}>
+          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: 58, textAlign: "left", fontSize: 15, padding: "8px 10px" }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
             {i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</small>
           </button>)}
         </div>
@@ -450,8 +450,8 @@ export default function Home() {
               if (!mesas.length) return null;
               return <div key={area.id} style={{ marginTop: 18 }}>
                 <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10 }}>
-                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 104, fontSize: 19, border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : undefined }}>
+                <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
+                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : undefined }}>
                     Mesa {mesa.numero}<br />
                     <small>{mesa.estado === "livre" ? "Livre" : `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}`}</small>
                     {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800 }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
