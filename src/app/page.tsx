@@ -34,6 +34,7 @@ export default function Home() {
   const [numeroDigitado, setNumeroDigitado] = useState("");
   const [rascunho, setRascunho] = useState<any[]>([]);
   const [itemMontando, setItemMontando] = useState<any>(null);
+  const [categoriaSelecionada, setCategoriaSelecionada] = useState<number | null>(null);
   const [agora, setAgora] = useState(Date.now());
   const estadoRef = useRef<Estado>(null);
   estadoRef.current = estado;
@@ -142,6 +143,18 @@ export default function Home() {
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, [Boolean(estado), papel, numeroDigitado]);
+
+  const modalGarcomAberto = papel === "garcom" && mesaSelecionada !== null;
+  useEffect(() => {
+    if (!modalGarcomAberto) return;
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function tecla(e: KeyboardEvent) {
+      if (e.key === "Escape") { setMesaSelecionada(null); setRascunho([]); setItemMontando(null); }
+    }
+    window.addEventListener("keydown", tecla);
+    return () => { document.body.style.overflow = anterior; window.removeEventListener("keydown", tecla); };
+  }, [modalGarcomAberto]);
 
   if (!estado) return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20, background: "radial-gradient(900px 500px at 50% -10%, rgba(167,139,250,.28), transparent), #0b1220" }}>
@@ -265,8 +278,89 @@ export default function Home() {
     </section>;
   }
 
+  function fecharModalGarcom() {
+    setMesaSelecionada(null);
+    setRascunho([]);
+    setItemMontando(null);
+  }
+  function modalMesaGarcom() {
+    if (!garcom || !mesaAtual || mesaAtual.estado === "livre") return null;
+    const categoriaAtual = estado.categorias.find((c: any) => c.id === categoriaSelecionada) || estado.categorias[0];
+    const itensCategoria = categoriaAtual ? estado.itens.filter((i: any) => i.categoria_id === categoriaAtual.id) : [];
+    return <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={`Mesa ${mesaAtual.numero}`} onClick={fecharModalGarcom}>
+      <section className="modal-garcom" onClick={(e) => e.stopPropagation()}>
+        <header className="modal-cabecalho">
+          <div>
+            <strong style={{ fontSize: 26 }}>Mesa {mesaAtual.numero}</strong>
+            <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>
+            <div style={{ color: "#a78bfa", fontWeight: 800 }}>Total em aberto: {reais(totalMesa)}</div>
+          </div>
+          <button className="secundario modal-fechar" aria-label="Fechar" onClick={fecharModalGarcom}>✕</button>
+        </header>
+        {pedidosDaMesa.length > 0 && <div className="modal-pedidos">
+          {pedidosDaMesa.map((p: any) => <div key={p.id} className="modal-pedido-linha">
+            <span><strong>Pedido {p.id}</strong> · {estadosPedido[p.estado].nome} · {reais(p.total_centavos)}</span>
+            {p.estado === "finalizado" && <button className="sucesso" onClick={() => agir({ acao: "entregar_pedido", pedido_id: p.id }, `Pedido ${p.id} entregue`)}>Entreguei</button>}
+          </div>)}
+        </div>}
+        {!itemMontando && <>
+          <nav className="modal-categorias">
+            {estado.categorias.map((cat: any) => <button key={cat.id} className={categoriaAtual?.id === cat.id ? "" : "secundario"} onClick={() => setCategoriaSelecionada(cat.id)}>{cat.nome}</button>)}
+          </nav>
+          <div className="modal-itens">
+            {itensCategoria.map((i: any) => <button key={i.id} className="secundario modal-item" onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
+              <span>{i.nome}</span>
+              <small>{reais(i.preco_centavos)}</small>
+            </button>)}
+            {itensCategoria.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item nesta categoria.</p>}
+          </div>
+        </>}
+        {itemMontando && <div className="modal-montando">
+          <div className="modal-montando-topo">
+            <strong style={{ fontSize: 23 }}>{itemMontando.nome}</strong>
+            <div className="modal-quantidade">
+              <button className="secundario" aria-label="Diminuir" onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.max(1, itemMontando.quantidade - 1) })}>−</button>
+              <strong>{itemMontando.quantidade}</strong>
+              <button className="secundario" aria-label="Aumentar" onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.min(99, itemMontando.quantidade + 1) })}>+</button>
+            </div>
+          </div>
+          {lista(itemMontando.retiradas).length > 0 && <div className="modal-opcoes">
+            {lista(itemMontando.retiradas).map((r: string) => {
+              const ativo = itemMontando.retiradasEscolhidas.includes(r);
+              return <button key={r} className={ativo ? "perigo" : "secundario"} onClick={() => setItemMontando({ ...itemMontando, retiradasEscolhidas: ativo ? itemMontando.retiradasEscolhidas.filter((x: string) => x !== r) : [...itemMontando.retiradasEscolhidas, r] })}>SEM {r.toUpperCase()}</button>;
+            })}
+          </div>}
+          {lista(itemMontando.opcionais).length > 0 && <div className="modal-opcoes">
+            {lista(itemMontando.opcionais).map((o: string) => {
+              const ativo = itemMontando.opcionaisEscolhidos.includes(o);
+              return <button key={o} className={ativo ? "sucesso" : "secundario"} onClick={() => setItemMontando({ ...itemMontando, opcionaisEscolhidos: ativo ? itemMontando.opcionaisEscolhidos.filter((x: string) => x !== o) : [...itemMontando.opcionaisEscolhidos, o] })}>+ {o}</button>;
+            })}
+          </div>}
+          <input value={itemMontando.observacao} onChange={(e) => setItemMontando({ ...itemMontando, observacao: e.target.value })} placeholder="Observação, se precisar" />
+          <div className="modal-montando-acoes">
+            <button onClick={() => { setRascunho([...rascunho, { item_id: itemMontando.id, nome: itemMontando.nome, preco_centavos: itemMontando.preco_centavos, quantidade: itemMontando.quantidade, opcionais: itemMontando.opcionaisEscolhidos, retiradas: itemMontando.retiradasEscolhidas, observacao: itemMontando.observacao }]); setItemMontando(null); }}>Adicionar ao pedido</button>
+            <button className="secundario" onClick={() => setItemMontando(null)}>Voltar</button>
+          </div>
+        </div>}
+        {rascunho.length > 0 && <div className="modal-rascunho">
+          {rascunho.map((l, indice) => <div key={indice} className="modal-rascunho-linha">
+            <span><strong>{l.quantidade}× {l.nome}</strong>{l.retiradas.map((r: string) => <span key={r} style={{ color: "#fca5a5", fontWeight: 800 }}> · SEM {r.toUpperCase()}</span>)}{l.opcionais.map((o: string) => <span key={o} style={{ color: "#6ee7b7", fontWeight: 700 }}> · + {o}</span>)}</span>
+            <span className="modal-rascunho-valor"><strong>{reais(l.preco_centavos * l.quantidade)}</strong><button className="perigo" aria-label={`Excluir ${l.nome}`} onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>✕</button></span>
+          </div>)}
+        </div>}
+        <footer className="modal-rodape">
+          <button className="sucesso modal-confirmar" disabled={rascunho.length === 0} onClick={async () => {
+            const dados = await agir({ acao: "criar_pedido", numero: mesaAtual.numero, itens: rascunho }, `Pedido da mesa ${mesaAtual.numero} enviado para a cozinha`);
+            if (dados) fecharModalGarcom();
+          }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
+          <button className="secundario" onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} liberada`); if (dados) fecharModalGarcom(); }}>Liberar mesa</button>
+        </footer>
+      </section>
+    </div>;
+  }
+
   return (
-    <main style={{ maxWidth: 1280, margin: "0 auto", padding: 20 }}>
+    <main style={{ maxWidth: cozinha ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : 20 }}>
       <header style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <div>
           <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
@@ -285,37 +379,59 @@ export default function Home() {
         </div>
       </div>}
 
-      {cozinha ? <>
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0, fontSize: 28 }}>Fila de pedidos</h2>
-          <p style={{ color: "#9ca3af" }}>Digite o número do pedido e Enter para iniciar o preparo. Digite de novo e Enter para finalizar.</p>
-          {fila.length === 0 && <p style={{ fontSize: 20 }}>Nenhum pedido na fila.</p>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12 }}>
-            {fila.map((p: any) => {
-              const selo = estadosPedido[p.estado];
+      {cozinha ? <div className="cozinha-grade">
+        <section className="cartao" style={{ minHeight: "70dvh" }}>
+          <h2 style={{ marginTop: 0, fontSize: 30 }}>Em preparação</h2>
+          {(() => {
+            const emPreparo = fila.filter((p: any) => p.estado === "preparo");
+            const cartoes = pedidoAtual && pedidoAtual.estado !== "preparo" ? [pedidoAtual, ...emPreparo] : emPreparo;
+            if (cartoes.length === 0) return <>
+              <p style={{ color: "#9ca3af", fontSize: 20 }}>Nenhum pedido em preparação. Quando um pedido chegar, ele aparece aqui em destaque. Digite o número e Enter para iniciar o preparo.</p>
+            </>;
+            return <div className="cozinha-preparo-grade">
+              {cartoes.map((pedido: any) => {
+                const selecionado = pedidoAtual?.id === pedido.id;
+                return <article key={pedido.id} onClick={() => setPedidoSelecionado(pedido.id)} className={selecionado ? "cozinha-cartao cozinha-cartao-destaque" : "cozinha-cartao"}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                    <h3 style={{ margin: 0, fontSize: selecionado ? 52 : 34 }}>Pedido {pedido.id}</h3>
+                    <span className="selo" style={{ color: estadosPedido[pedido.estado].cor, background: estadosPedido[pedido.estado].fundo, fontSize: selecionado ? 18 : 14, padding: selecionado ? "10px 18px" : "6px 12px" }}>{estadosPedido[pedido.estado].nome} · {minutos(pedido.feito_em)} min</span>
+                  </div>
+                  {itensDoPedido(pedido, selecionado)}
+                  {selecionado && marcos(pedido)}
+                  <div style={{ display: "flex", gap: 12, marginTop: 20, flexWrap: "wrap" }}>
+                    {pedido.estado === "feito" && <button style={{ fontSize: 24, padding: "20px 40px" }} onClick={(e) => { e.stopPropagation(); agir({ acao: "iniciar_preparo", pedido_id: pedido.id }, `Pedido ${pedido.id} em preparo`); }}>Iniciar preparo</button>}
+                    {pedido.estado === "preparo" && <button className="sucesso" style={{ fontSize: selecionado ? 24 : 20, padding: selecionado ? "20px 40px" : "16px 28px" }} onClick={(e) => { e.stopPropagation(); agir({ acao: "finalizar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} pronto`); }}>Finalizar pedido</button>}
+                    {pedido.estado === "finalizado" && <p style={{ color: "#6ee7b7", fontWeight: 800, fontSize: 22, margin: 0 }}>Pronto, aguardando entrega.</p>}
+                  </div>
+                </article>;
+              })}
+            </div>;
+          })()}
+        </section>
+        <aside className="cartao">
+          <h2 style={{ marginTop: 0, fontSize: 24 }}>Aguardando preparo</h2>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Digite o número e Enter para iniciar. Digite de novo para finalizar.</p>
+          <div className="cozinha-fila">
+            {fila.filter((p: any) => p.estado === "feito").map((p: any) => {
               const espera = minutos(p.feito_em) || 0;
-              return <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 118, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : espera >= 20 ? "rgba(239,68,68,.7)" : espera >= 10 ? "rgba(251,191,36,.7)" : undefined, borderWidth: 2 }}>
-                <span style={{ fontSize: 30, fontWeight: 800 }}>Pedido {p.id}</span><br />
-                <span className="selo" style={{ color: selo.cor, background: selo.fundo }}>{selo.nome}</span><br />
-                <small style={{ color: espera >= 20 ? "#fca5a5" : "#9ca3af", fontWeight: 700 }}>{espera} min de espera</small>
+              return <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 96, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : espera >= 20 ? "rgba(239,68,68,.7)" : espera >= 10 ? "rgba(251,191,36,.7)" : undefined, borderWidth: 2 }}>
+                <span style={{ fontSize: 28, fontWeight: 800 }}>Pedido {p.id}</span><br />
+                <small style={{ color: espera >= 20 ? "#fca5a5" : "#9ca3af", fontWeight: 700, fontSize: 15 }}>{espera} min de espera · {p.itens.reduce((soma: number, i: any) => soma + i.quantidade, 0)} item(ns)</small>
               </button>;
             })}
+            {fila.filter((p: any) => p.estado === "feito").length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido aguardando.</p>}
           </div>
-        </section>
-        {pedidoAtual && <section className="cartao" style={{ marginTop: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <h2 style={{ margin: 0, fontSize: 40 }}>Pedido {pedidoAtual.id}</h2>
-            <span className="selo" style={{ color: estadosPedido[pedidoAtual.estado].cor, background: estadosPedido[pedidoAtual.estado].fundo, fontSize: 16, padding: "8px 16px" }}>{estadosPedido[pedidoAtual.estado].nome} · {minutos(pedidoAtual.feito_em)} min</span>
-          </div>
-          {itensDoPedido(pedidoAtual, true)}
-          {marcos(pedidoAtual)}
-          <div style={{ display: "flex", gap: 12, marginTop: 20, flexWrap: "wrap" }}>
-            {pedidoAtual.estado === "feito" && <button style={{ fontSize: 22, padding: "18px 34px" }} onClick={() => agir({ acao: "iniciar_preparo", pedido_id: pedidoAtual.id }, `Pedido ${pedidoAtual.id} em preparo`)}>Iniciar preparo</button>}
-            {pedidoAtual.estado === "preparo" && <button className="sucesso" style={{ fontSize: 22, padding: "18px 34px" }} onClick={() => agir({ acao: "finalizar_pedido", pedido_id: pedidoAtual.id }, `Pedido ${pedidoAtual.id} pronto`)}>Finalizar pedido</button>}
-            {pedidoAtual.estado === "finalizado" && <p style={{ color: "#6ee7b7", fontWeight: 800, fontSize: 20, margin: 0 }}>Pronto, aguardando entrega.</p>}
-          </div>
-        </section>}
-      </> : <>
+          {fila.some((p: any) => p.estado !== "feito") && <>
+            <h3 style={{ color: "#9ca3af", margin: "20px 0 10px" }}>Em preparo / prontos</h3>
+            <div className="cozinha-fila">
+              {fila.filter((p: any) => p.estado !== "feito").map((p: any) => <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 72, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : undefined, borderWidth: 2 }}>
+                <span style={{ fontSize: 22, fontWeight: 800 }}>Pedido {p.id}</span><br />
+                <span className="selo" style={{ color: estadosPedido[p.estado].cor, background: estadosPedido[p.estado].fundo }}>{estadosPedido[p.estado].nome}</span>
+              </button>)}
+            </div>
+          </>}
+        </aside>
+      </div> : <>
         <nav style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
           {[["operacao", garcom ? "Minhas mesas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
         </nav>
@@ -351,7 +467,7 @@ export default function Home() {
             </details>}
           </section>
 
-          {mesaAtual && <section className="cartao" style={{ marginTop: 20 }}>
+          {mesaAtual && !garcom && <section className="cartao" style={{ marginTop: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <h2 style={{ margin: 0, fontSize: 30 }}>Mesa {mesaAtual.numero} · {mesaAtual.area}</h2>
               <span className="selo" style={{ color: mesaAtual.estado === "livre" ? "#9ca3af" : "#c4b5fd", background: "#1f2937", fontSize: 14, padding: "7px 14px" }}>{mesaAtual.estado === "livre" ? "Livre" : `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}`}</span>
@@ -474,6 +590,7 @@ export default function Home() {
           </section>
         </>}
       </>}
+      {modalMesaGarcom()}
       <p style={{ color: "#4b5563", fontSize: 13, marginTop: 28 }}>CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR")}</p>
     </main>
   );

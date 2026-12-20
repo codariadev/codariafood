@@ -9,12 +9,12 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 - Login individual por PIN, com registro de quem fez cada ação.
 - Papéis: dono, recepcionista, cozinha e garçom, com permissões conferidas no servidor.
 - Dono configura mesas internas e externas, numeração por área, cardápio, pessoas, pagamento, repasse, cooldown, avisos e impressora.
-- Garçom vê primeiro só as mesas abertas no próprio login; abrir mesa fica em caminho separado, com botões grandes.
+- Garçom vê primeiro só as mesas abertas no próprio login; abrir mesa fica em caminho separado, com botões grandes. Ao tocar numa mesa aberta, abre um modal sobreposto em tela cheia com pedidos atuais, cardápio por categoria, adicionais, retiradas, quantidade e confirmação, sem rolar a página.
 - Canal local de atualização em tempo real por conexão persistente, base da notificação sem FCM.
 - Visual na mesma pegada do codaria-saas: Poppins, fundo escuro azulado, cards arredondados, lilás de marca e selos de estado.
 - Pedidos ponta a ponta: garçom monta o pedido na mesa dele com adicionais, retiradas e observação, exclui item antes de confirmar e envia para a cozinha.
 - PDV com grade de mesas por área e input dinâmico: digitar o número da mesa em qualquer tecla numérica e Enter abre a mesa na tela.
-- Cozinha vê apenas a fila de pedidos, sem mesas nem áreas, nem no servidor. Input dinâmico pelo número do pedido inicia o preparo e, repetido, finaliza. Pedido em destaque com itens, opcionais e retiradas enormes.
+- Cozinha não vê mesas nem áreas, nem no servidor. Tela dividida: cerca de 3/4 para os pedidos em preparação, vários ao mesmo tempo em grade grande e legível com o selecionado em maior destaque, e 1/4 para a fila aguardando preparo. Input dinâmico pelo número do pedido inicia o preparo e, repetido, finaliza.
 - Controle de tempo nos quatro marcos, com responsável: pedido feito, início do preparo, finalização e entrega.
 - Pedido pronto avisa garçom e/ou PDV conforme configuração, com som e notificação local, sem FCM.
 - Mesa com pedido ainda não entregue não pode ser liberada.
