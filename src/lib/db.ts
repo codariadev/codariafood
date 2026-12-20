@@ -107,6 +107,25 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
     return (db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario) || null;
   } catch { return null; }
 }
+export const rotasTesteAtivas = () => process.env.CODARIAFOOD_ROTAS_TESTE === "1";
+export const papeisDaRota: Record<string, Papel[]> = {
+  dono: ["dono"],
+  pdv: ["dono", "recepcionista"],
+  cozinha: ["cozinha"],
+  garcom: ["garcom"],
+};
+export function usuarioDaRequisicao(req: { headers: Headers; cookies: { get(nome: string): { value: string } | undefined }; nextUrl?: URL }) {
+  const rota = req.headers.get("x-codariafood-rota") || req.nextUrl?.searchParams.get("rota") || "";
+  const autorizacao = req.headers.get("authorization") || "";
+  const token = autorizacao.startsWith("Bearer ") ? autorizacao.slice(7) : req.nextUrl?.searchParams.get("token") || undefined;
+  const usuario = usuarioDaSessao(token || req.cookies.get("codariafood_sessao")?.value);
+  if (!usuario) return null;
+  if (rota && rota !== "geral") {
+    if (!rotasTesteAtivas()) return null;
+    if (!papeisDaRota[rota]?.includes(usuario.papel)) return null;
+  }
+  return usuario;
+}
 export function estado(usuario: Usuario) {
   const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
   const pedidosBrutos = db.prepare(`SELECT p.*, g.nome AS garcom_nome, pp.nome AS preparo_por_nome, fp.nome AS finalizado_por_nome, ep.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios pp ON pp.id=p.preparo_por LEFT JOIN usuarios fp ON fp.id=p.finalizado_por LEFT JOIN usuarios ep ON ep.id=p.entregue_por WHERE p.estado<>'entregue' OR p.entregue_em >= datetime('now','-1 day') ORDER BY p.id`).all() as any[];

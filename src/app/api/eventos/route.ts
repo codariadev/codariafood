@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
-import { usuarioDaSessao } from "@/lib/db";
+import { usuarioDaRequisicao } from "@/lib/db";
 import { assinar } from "@/lib/eventos";
 
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
-  const usuario = usuarioDaSessao(req.cookies.get("codariafood_sessao")?.value);
+  const usuario = usuarioDaRequisicao(req);
   if (!usuario) return new Response("Faça login", { status: 401 });
   const encoder = new TextEncoder();
   let cancelar = () => {};

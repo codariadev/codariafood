@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db, estado, hashPin, registrar, usuarioDaSessao, Papel } from "@/lib/db";
+import { db, estado, hashPin, registrar, usuarioDaRequisicao, Papel } from "@/lib/db";
 import { avisar } from "@/lib/eventos";
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
@@ -10,7 +10,7 @@ const inteiro = (v: unknown, min: number, max: number) => {
 };
 
 export async function POST(req: NextRequest) {
-  const usuario = usuarioDaSessao(req.cookies.get("codariafood_sessao")?.value);
+  const usuario = usuarioDaRequisicao(req);
   if (!usuario) return erro("Faça login", 401);
   const corpo = await req.json().catch(() => ({}));
   const acao = texto(corpo.acao, 40);

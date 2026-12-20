@@ -96,4 +96,33 @@ await agir(garcom2.cookie, { acao: "liberar_mesa", numero: 3 }, 403);
 estadoCheckout = await agir(garcom.cookie, { acao: "liberar_mesa", numero: 3 });
 mesa3 = estadoCheckout.mesas.find((m) => m.numero === 3);
 afirmar(mesa3.estado === "livre" && Boolean(mesa3.liberada_por_nome && mesa3.liberada_em), "liberação após limpeza registrada");
-console.log("Fluxo das fatias 1 e 2 com checkout e limpeza aprovado");
+async function entrarRota(rota, pin, esperado = 200) {
+  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, rota }) });
+  const dados = await r.json();
+  afirmar(r.status === esperado, `login /${rota} com PIN ${pin} retornou ${r.status}${dados.erro ? `: ${dados.erro}` : ""}`);
+  return dados;
+}
+async function estadoRota(rota, token, esperado = 200) {
+  const r = await fetch(`${base}/api/estado`, { headers: { "x-codariafood-rota": rota, Authorization: `Bearer ${token}` } });
+  afirmar(r.status === esperado, `estado /${rota} retornou ${r.status}`);
+  return r.json();
+}
+for (const rota of ["dono", "pdv", "cozinha", "garcom"]) {
+  const pagina = await fetch(`${base}/${rota}`);
+  afirmar(pagina.ok, `página /${rota} responde com flag de teste ligada`);
+}
+const sessaoDono = await entrarRota("dono", "1000");
+const sessaoPdv = await entrarRota("pdv", "2000");
+const sessaoCozinha = await entrarRota("cozinha", "3000");
+const sessaoGarcom = await entrarRota("garcom", "4001");
+const sessaoGarcom2 = await entrarRota("garcom", "4002");
+afirmar(new Set([sessaoDono.token, sessaoPdv.token, sessaoCozinha.token, sessaoGarcom.token, sessaoGarcom2.token]).size === 5, "cinco sessões isoladas simultâneas");
+afirmar((await estadoRota("dono", sessaoDono.token)).usuario.papel === "dono", "aba /dono segue dono");
+afirmar((await estadoRota("pdv", sessaoPdv.token)).usuario.papel === "recepcionista", "aba /pdv segue recepção");
+afirmar((await estadoRota("cozinha", sessaoCozinha.token)).mesas.length === 0, "aba /cozinha segue cozinha sem mesas");
+afirmar((await estadoRota("garcom", sessaoGarcom.token)).usuario.nome === "Garçom 1", "aba /garcom segue garçom 1");
+afirmar((await estadoRota("garcom", sessaoGarcom2.token)).usuario.nome === "Garçom 2", "segunda aba /garcom segue garçom 2 sem derrubar a primeira");
+await estadoRota("cozinha", sessaoGarcom.token, 401);
+await entrarRota("cozinha", "4001", 403);
+await entrarRota("garcom", "3000", 403);
+console.log("Fluxo das fatias 1 e 2 com checkout, limpeza e rotas de teste aprovado");

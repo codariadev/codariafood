@@ -60,3 +60,22 @@ Pare o servidor e copie `data/codariafood.db`. Esse arquivo guarda usuários, me
 ## Próximas fatias
 
 Forma de pagamento no checkout e divisão de conta; app Android do garçom; relatório de tempo e cálculo de repasse com cooldown; impressora; endurecimento de operação. Cobrança do restaurante para a Codaria segue pela aba Cobranças do CRM, igual ao SaaS, com filial extra como mensalidade extra. Certificado NFC-e futuro fica no banco dedicado do cliente, nunca no banco central.
+
+## URLs por papel só para construção e teste
+
+Temporárias, desligadas por padrão. Em produção, sem a variável abaixo, `/dono`, `/pdv`, `/cozinha` e `/garcom` respondem 404 e o login normal pela raiz continua igual.
+
+Para ligar no teste:
+
+```bash
+CODARIAFOOD_ROTAS_TESTE=1 SESSION_SECRET="troque-por-uma-frase-longa-e-secreta" npm start
+```
+
+Com a flag ligada, a raiz mostra atalhos e cada URL abre em aba própria do mesmo navegador, com sessão isolada por aba, sem derrubar as outras:
+
+- `http://localhost:3100/dono` — PIN `1000`
+- `http://localhost:3100/pdv` — PIN `2000` (recepção; dono também entra)
+- `http://localhost:3100/cozinha` — PIN `3000`
+- `http://localhost:3100/garcom` — PIN `4001` ou `4002`; abrir a URL em duas abas permite testar garçom 1 e garçom 2 ao mesmo tempo
+
+PIN de outro papel é recusado na tela errada e as permissões continuam conferidas no servidor. Para desligar, pare o servidor e suba de novo sem `CODARIAFOOD_ROTAS_TESTE=1` ou com `CODARIAFOOD_ROTAS_TESTE=0`.
