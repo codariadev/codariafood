@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { criarComanda, db, estado, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { criarComanda, db, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { avisar } from "@/lib/eventos";
 
@@ -11,10 +11,24 @@ const inteiro = (v: unknown, min: number, max: number) => {
 };
 
 export async function POST(req: NextRequest) {
-  const usuario = usuarioDaRequisicao(req);
-  if (!usuario) return erro("Faça login", 401);
+  const usuarioPainel = usuarioDaRequisicao(req);
+  if (!usuarioPainel) return erro("Faça login", 401);
+  let usuario = usuarioPainel;
   const corpo = await req.json().catch(() => ({}));
   const acao = texto(corpo.acao, 40);
+  const painelGarcom = usuarioPainel.metodo === "ponto_fixo";
+  if (painelGarcom) {
+    const comPin = ["criar_pedido", "entregar_pedido", "abrir_mesa", "liberar_mesa", "checkout_mesa", "entrega_estado"];
+    const semPin = ["mostrar_comanda"];
+    if (!comPin.includes(acao) && !semPin.includes(acao)) return erro("No painel sem garçom logado, isso precisa de login de verdade", 403);
+    if (comPin.includes(acao)) {
+      const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+      if (!dentroDoLimitePublico(`pin-painel:${origem}`, 60, 60000)) return NextResponse.json({ erro: "Muitas tentativas de PIN. Espere um minuto e tente de novo.", precisa_pin: true }, { status: 429 });
+      const garcom = garcomPorPin(texto(corpo.pin_garcom, 8));
+      if (!garcom) return NextResponse.json({ erro: "PIN do garçom não reconhecido. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
+      usuario = garcom;
+    }
+  }
   let respostaExtra: Record<string, unknown> = {};
   const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
@@ -362,7 +376,7 @@ export async function POST(req: NextRequest) {
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
       if (!mesa) return erro(`Mesa ${numero} não existe`);
       if (mesa.estado === "livre") return erro(`Mesa ${numero} não tem comanda aberta`);
-      if (!mesa.comanda_id) criarComanda(numero, mesa.aberta_por ?? usuario.id, mesa.aberta_em || new Date().toISOString());
+      if (!mesa.comanda_id) criarComanda(numero, mesa.aberta_por ?? (usuario.id || null), mesa.aberta_em || new Date().toISOString());
       const mesaAtualizada = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
       const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(mesaAtualizada.comanda_id) as Comanda;
       const token = acao === "regenerar_comanda" ? regenerarComanda(comanda.id) : tokenDaComanda(comanda);
@@ -391,7 +405,7 @@ export async function POST(req: NextRequest) {
         if (jaExiste) {
           respostaExtra = { pedido_id: jaExiste.id, duplicado: true };
           avisar(acao, usuario.nome);
-          return NextResponse.json({ ...estado(usuario), ...respostaExtra });
+          return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });
         }
       }
       let feitoEm = new Date().toISOString();
@@ -469,5 +483,5 @@ export async function POST(req: NextRequest) {
     return erro(e instanceof Error ? e.message : "Erro ao salvar", 500);
   }
   avisar(acao, usuario.nome);
-  return NextResponse.json({ ...estado(usuario), ...respostaExtra });
+  return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });
 }

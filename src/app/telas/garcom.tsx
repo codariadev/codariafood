@@ -1,5 +1,5 @@
 export default function TelaGarcom({ ctx }: { ctx: any }) {
-  const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, nomeMesa } = ctx;
+  const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, nomeMesa, acaoGarcom, painelGarcom } = ctx;
   const dono = false;
   const garcom = true;
 
@@ -7,9 +7,9 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
   return (
     <>
         {aba === "operacao" && <>
-          {estado.config.acesso_garcom === "pin_fixo" && estado.usuario.metodo === "pin" && <section className="cartao" style={{ marginBottom: 14, borderColor: "rgba(167,139,250,.55)" }}>
+          {painelGarcom && <section className="cartao" style={{ marginBottom: 14, borderColor: "rgba(167,139,250,.55)" }}>
             <h2 style={{ marginTop: 0 }}>Acompanhar pedidos</h2>
-            <p style={{ color: "#9ca3af", marginTop: 0 }}>Ponto fixo: ao lançar um pedido, o sistema volta para o login para o próximo garçom.</p>
+            <p style={{ color: "#9ca3af", marginTop: 0 }}>Ponto fixo sem garçom logado: monte o pedido e confirme com seu PIN. Para entregar um pedido pronto, o PIN identifica quem entregou.</p>
             {fila.length === 0 ? <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido em andamento agora.</p> : <div style={{ display: "grid", gap: 8 }}>
               {fila.map((p: any) => { const mesa = estado.mesas.find((m: any) => m.numero === p.mesa_numero); return <div key={p.id} className="painel-linha"><strong>Pedido {p.id} · {mesa ? nomeMesa(mesa) : `Mesa ${p.mesa_numero}`}</strong><span>{p.estado === "finalizado" ? "Pronto para entregar" : p.estado === "preparo" ? "Em preparo na cozinha" : "Aguardando preparo"}</span><span>{hora(p.feito_em)}</span></div>; })}
             </div>}
@@ -39,7 +39,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             {garcom && <details style={{ marginTop: 22 }}>
               <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-                {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo !== "balcao" && m.tipo !== "entrega").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+                {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo !== "balcao" && m.tipo !== "entrega").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`, "Quem está abrindo esta mesa?"); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
               </div>
             </details>}
           </section>

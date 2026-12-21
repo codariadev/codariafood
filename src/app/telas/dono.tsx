@@ -503,9 +503,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <label className="rotulo" style={{ marginTop: 0 }}>Como o garçom entra?</label>
           <select value={config.acesso_garcom || "texto_senha"} onChange={(e) => setConfig({ ...config, acesso_garcom: e.target.value })}>
             <option value="texto_senha">Texto e senha no aparelho do garçom (e-mail, apelido ou celular)</option>
-            <option value="pin_fixo">PIN em ponto fixo: lança o pedido e volta para o login</option>
+            <option value="pin_fixo">PIN em ponto fixo: painel sem login, PIN ao confirmar e entregar</option>
           </select>
-          <p style={{ color: "#9ca3af" }}>No ponto fixo, vários garçons usam o mesmo aparelho: cada um entra com o PIN, lança o pedido e o sistema volta para o login sozinho. Quem ainda não tem senha continua entrando pelo PIN, para ninguém ficar travado. Cadastre identificador e senha de cada pessoa em Equipe.</p>
+          <p style={{ color: "#9ca3af" }}>No ponto fixo, vários garçons usam o mesmo aparelho sem ninguém logado: o painel fica aberto, cada um monta o pedido e confirma com o próprio PIN, e o PIN também identifica quem entregou. Quem ainda não tem senha continua entrando pelo PIN, para ninguém ficar travado. Cadastre identificador e senha de cada pessoa em Equipe.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 640)}
     </div>

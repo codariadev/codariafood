@@ -181,6 +181,17 @@ export function criarSessao(usuario: Usuario, metodo = "pin") {
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
+export function criarSessaoPainelGarcom() {
+  const corpo = Buffer.from(JSON.stringify({ id: 0, metodo: "ponto_fixo", exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+  const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
+  return `${corpo}.${assinatura}`;
+}
+export function garcomPorPin(pin: string): Usuario | null {
+  if (!/^\d{4,8}$/.test(pin)) return null;
+  const garcons = db.prepare("SELECT id,nome,papel,ativo,pin_hash FROM usuarios WHERE ativo=1 AND papel='garcom'").all() as any[];
+  const garcom = garcons.find((u) => conferirPin(pin, u.pin_hash));
+  return garcom ? { id: garcom.id, nome: garcom.nome, papel: garcom.papel, ativo: garcom.ativo, metodo: "ponto_fixo" } : null;
+}
 export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
   if (!cookie) return null;
   const [corpo, assinatura] = cookie.split(".");
@@ -190,6 +201,10 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
   try {
     const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
     if (dados.exp < Date.now()) return null;
+    if (dados.metodo === "ponto_fixo" && dados.id === 0) {
+      if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
+      return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
+    }
     const usuario = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario | undefined;
     return usuario ? { ...usuario, metodo: dados.metodo || "pin" } : null;
   } catch { return null; }
@@ -219,7 +234,7 @@ export function tokenDaComanda(comanda: Pick<Comanda, "id" | "versao">) {
   const assinatura = createHmac("sha256", segredo).update(`comanda:${comanda.id}:${comanda.versao}`).digest("base64url");
   return `${comanda.id}.${comanda.versao}.${assinatura}`;
 }
-export function criarComanda(mesaNumero: number, usuarioId: number, abertaEm: string) {
+export function criarComanda(mesaNumero: number, usuarioId: number | null, abertaEm: string) {
   const r = db.prepare("INSERT INTO comandas(mesa_numero,aberta_por,aberta_em) VALUES(?,?,?)").run(mesaNumero, usuarioId, abertaEm);
   const id = Number(r.lastInsertRowid);
   const token = tokenDaComanda({ id, versao: 1 });

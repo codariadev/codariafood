@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { conferirPin, conferirSenha, configValor, criarSessao, db, dentroDoLimitePublico, donoUsaPinPadrao, papeisDaRota, registrar, rotasTesteAtivas, Usuario } from "@/lib/db";
+import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, papeisDaRota, registrar, rotasTesteAtivas, Usuario } from "@/lib/db";
 
 export async function GET() {
   return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha") });
@@ -11,6 +11,15 @@ export async function POST(req: NextRequest) {
   if (rota !== "geral" && !papeisDaRota[rota]) return NextResponse.json({ erro: "Rota desconhecida" }, { status: 404 });
   const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (!dentroDoLimitePublico(`login:${origem}`, 30, 60000)) return NextResponse.json({ erro: "Muitas tentativas. Espere um minuto e tente de novo." }, { status: 429 });
+  if (corpo.ponto_fixo) {
+    if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return NextResponse.json({ erro: "O painel sem login só abre quando o dono escolhe PIN em ponto fixo" }, { status: 403 });
+    if (rota !== "geral" && rota !== "garcom") return NextResponse.json({ erro: `O painel do garçom não é da tela /${rota}` }, { status: 403 });
+    registrar("painel_garcom_aberto", null, "Painel do garçom em ponto fixo aberto sem garçom logado");
+    const tokenPainel = criarSessaoPainelGarcom();
+    const resPainel = NextResponse.json({ usuario: { id: 0, nome: "Ponto fixo", papel: "garcom", metodo: "ponto_fixo" }, token: rota === "geral" ? undefined : tokenPainel, rota });
+    if (rota === "geral") resPainel.cookies.set("codariafood_sessao", tokenPainel, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 12 * 60 * 60 });
+    return resPainel;
+  }
   type Linha = Usuario & { pin_hash: string; login: string | null; senha_hash: string | null };
   let usuario: Linha | undefined;
   const login = String(corpo.usuario || "").trim().toLowerCase().replace(/\s/g, "");
@@ -26,7 +35,8 @@ export async function POST(req: NextRequest) {
     const candidatos = db.prepare("SELECT id,nome,papel,ativo,pin_hash,login,senha_hash FROM usuarios WHERE ativo=1").all() as Linha[];
     usuario = candidatos.find((u) => conferirPin(String(pin), u.pin_hash));
     if (!usuario) return NextResponse.json({ erro: "PIN não reconhecido" }, { status: 401 });
-    const exigeSenha = usuario.senha_hash && (["dono", "recepcionista"].includes(usuario.papel) || (usuario.papel === "garcom" && configValor("acesso_garcom", "texto_senha") === "texto_senha"));
+    if (usuario.papel === "garcom" && configValor("acesso_garcom", "texto_senha") === "pin_fixo") return NextResponse.json({ erro: "No ponto fixo, abra o painel do garçom e informe seu PIN ao confirmar ou entregar" }, { status: 403 });
+    const exigeSenha = usuario.senha_hash && (["dono", "recepcionista", "garcom"].includes(usuario.papel));
     if (exigeSenha) return NextResponse.json({ erro: "Esta pessoa já tem usuário e senha. Entre com usuário e senha." }, { status: 403 });
   }
   if (rota !== "geral" && !papeisDaRota[rota].includes(usuario.papel)) return NextResponse.json({ erro: `Este login não é da tela /${rota}` }, { status: 403 });
