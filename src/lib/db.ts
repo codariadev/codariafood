@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -20,11 +20,15 @@ CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT NOT
 CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, usuario_id INTEGER, detalhe TEXT NOT NULL, criado_em TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pedidos (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, garcom_id INTEGER NOT NULL REFERENCES usuarios(id), estado TEXT NOT NULL DEFAULT 'feito', total_centavos INTEGER NOT NULL DEFAULT 0, feito_em TEXT NOT NULL, preparo_em TEXT, preparo_por INTEGER REFERENCES usuarios(id), finalizado_em TEXT, finalizado_por INTEGER REFERENCES usuarios(id), entregue_em TEXT, entregue_por INTEGER REFERENCES usuarios(id));
 CREATE TABLE IF NOT EXISTS pedido_itens (id INTEGER PRIMARY KEY, pedido_id INTEGER NOT NULL REFERENCES pedidos(id), item_id INTEGER, nome TEXT NOT NULL, preco_centavos INTEGER NOT NULL, quantidade INTEGER NOT NULL DEFAULT 1, opcionais TEXT NOT NULL DEFAULT '', retiradas TEXT NOT NULL DEFAULT '', observacao TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS comandas (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, aberta_por INTEGER REFERENCES usuarios(id), aberta_em TEXT NOT NULL, versao INTEGER NOT NULL DEFAULT 1, token_hash TEXT NOT NULL DEFAULT '', checkout_em TEXT, expira_em TEXT);
 `);
 const colunasMesas = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
-for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_em", "TEXT"], ["checkout_total_centavos", "INTEGER"], ["checkout_confirmado_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_confirmado_em", "TEXT"], ["liberada_por", "INTEGER REFERENCES usuarios(id)"], ["liberada_em", "TEXT"]] as const) {
+for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_em", "TEXT"], ["checkout_total_centavos", "INTEGER"], ["checkout_confirmado_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_confirmado_em", "TEXT"], ["liberada_por", "INTEGER REFERENCES usuarios(id)"], ["liberada_em", "TEXT"], ["comanda_id", "INTEGER REFERENCES comandas(id)"]] as const) {
   if (!colunasMesas.has(coluna)) db.exec(`ALTER TABLE mesas ADD COLUMN ${coluna} ${tipo}`);
 }
+const colunasPedidos = new Set((db.prepare("PRAGMA table_info(pedidos)").all() as { name: string }[]).map((c) => c.name));
+if (!colunasPedidos.has("cliente_uuid")) db.exec("ALTER TABLE pedidos ADD COLUMN cliente_uuid TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS pedidos_cliente_uuid ON pedidos(cliente_uuid) WHERE cliente_uuid IS NOT NULL");
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -125,6 +129,74 @@ export function usuarioDaRequisicao(req: { headers: Headers; cookies: { get(nome
     if (!papeisDaRota[rota]?.includes(usuario.papel)) return null;
   }
   return usuario;
+}
+export type Comanda = { id: number; mesa_numero: number; aberta_por: number | null; aberta_em: string; versao: number; token_hash: string; checkout_em: string | null; expira_em: string | null };
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export function tokenDaComanda(comanda: Pick<Comanda, "id" | "versao">) {
+  const assinatura = createHmac("sha256", segredo).update(`comanda:${comanda.id}:${comanda.versao}`).digest("base64url");
+  return `${comanda.id}.${comanda.versao}.${assinatura}`;
+}
+export function criarComanda(mesaNumero: number, usuarioId: number, abertaEm: string) {
+  const r = db.prepare("INSERT INTO comandas(mesa_numero,aberta_por,aberta_em) VALUES(?,?,?)").run(mesaNumero, usuarioId, abertaEm);
+  const id = Number(r.lastInsertRowid);
+  const token = tokenDaComanda({ id, versao: 1 });
+  db.prepare("UPDATE comandas SET token_hash=? WHERE id=?").run(hashToken(token), id);
+  db.prepare("UPDATE mesas SET comanda_id=? WHERE numero=?").run(id, mesaNumero);
+  return token;
+}
+export function regenerarComanda(comandaId: number) {
+  db.prepare("UPDATE comandas SET versao=versao+1 WHERE id=?").run(comandaId);
+  const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(comandaId) as Comanda;
+  const token = tokenDaComanda(comanda);
+  db.prepare("UPDATE comandas SET token_hash=? WHERE id=?").run(hashToken(token), comandaId);
+  return token;
+}
+export function marcarCheckoutComanda(comandaId: number | null, checkoutEm: string) {
+  if (!comandaId) return;
+  const segundos = Number(process.env.CODARIAFOOD_COMANDA_EXPIRA_SEGUNDOS || 600);
+  const expira = new Date(new Date(checkoutEm).getTime() + (Number.isFinite(segundos) && segundos > 0 ? segundos : 600) * 1000).toISOString();
+  db.prepare("UPDATE comandas SET checkout_em=?,expira_em=? WHERE id=?").run(checkoutEm, expira, comandaId);
+}
+export function comandaPorToken(token: string): { comanda: Comanda } | { encerrada: true } | null {
+  const partes = String(token || "").split(".");
+  if (partes.length !== 3) return null;
+  const id = Number(partes[0]);
+  const versao = Number(partes[1]);
+  if (!Number.isInteger(id) || !Number.isInteger(versao) || id < 1 || versao < 1) return null;
+  const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(id) as Comanda | undefined;
+  if (!comanda || comanda.versao !== versao) return null;
+  const esperado = tokenDaComanda(comanda);
+  if (token.length !== esperado.length || !timingSafeEqual(Buffer.from(token), Buffer.from(esperado))) return null;
+  if (hashToken(token) !== comanda.token_hash) return null;
+  if (comanda.expira_em && new Date(comanda.expira_em).getTime() <= Date.now()) return { encerrada: true };
+  return { comanda };
+}
+export function dadosComandaPublica(comanda: Comanda) {
+  const mesa = db.prepare("SELECT m.numero,m.estado,a.nome AS area FROM mesas m JOIN areas a ON a.id=m.area_id WHERE m.numero=?").get(comanda.mesa_numero) as any;
+  const pedidosBrutos = db.prepare("SELECT id,estado,total_centavos,feito_em,preparo_em,finalizado_em,entregue_em FROM pedidos WHERE mesa_numero=? AND feito_em>=? ORDER BY id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
+  const itens = db.prepare("SELECT pi.pedido_id,pi.nome,pi.preco_centavos,pi.quantidade,pi.opcionais,pi.retiradas,pi.observacao FROM pedido_itens pi JOIN pedidos p ON p.id=pi.pedido_id WHERE p.mesa_numero=? AND p.feito_em>=? ORDER BY pi.id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
+  const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itens.filter((i) => i.pedido_id === p.id) }));
+  return {
+    mesa_numero: comanda.mesa_numero,
+    area: mesa?.area || "",
+    estado_mesa: mesa?.estado || "",
+    aberta_em: comanda.aberta_em,
+    checkout_em: comanda.checkout_em,
+    expira_em: comanda.expira_em,
+    total_centavos: pedidos.reduce((soma, p) => soma + p.total_centavos, 0),
+    pedidos,
+  };
+}
+const acessosPublicos = new Map<string, { inicio: number; total: number }>();
+export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 60000) {
+  const agoraMs = Date.now();
+  const atual = acessosPublicos.get(chave);
+  if (!atual || agoraMs - atual.inicio >= janelaMs) {
+    acessosPublicos.set(chave, { inicio: agoraMs, total: 1 });
+    return true;
+  }
+  atual.total += 1;
+  return atual.total <= maximo;
 }
 export function estado(usuario: Usuario) {
   const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));

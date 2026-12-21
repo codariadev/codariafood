@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import TelaCozinha from "./telas/cozinha";
+import TelaDono from "./telas/dono";
+import TelaGarcom from "./telas/garcom";
 
 type Estado = any;
 const reais = (centavos: number) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -42,6 +45,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [itemMontando, setItemMontando] = useState<any>(null);
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<number | null>(null);
   const [agora, setAgora] = useState(Date.now());
+  const [filaOffline, setFilaOffline] = useState<any[]>([]);
+  const [comandaQr, setComandaQr] = useState<any>(null);
+  const sincronizandoRef = useRef(false);
+  const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
   estadoRef.current = estado;
 
@@ -85,7 +92,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             osc.connect(ctx.destination);
             osc.start();
             osc.stop(ctx.currentTime + 0.35);
-          } catch {}
+          } catch { }
           if ("Notification" in window && Notification.permission === "granted") new Notification("CodariaFood", { body: "Pedido pronto na cozinha" });
         }
       }
@@ -102,7 +109,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (!r.ok) return setErro(dados.erro || "Não foi possível entrar");
     setPin("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
-    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     carregar();
   }
   async function sair() {
@@ -115,13 +122,99 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function agir(corpo: any, mensagem: string) {
     setErro("");
-    const r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo) });
+    let r: Response;
+    try {
+      r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo) });
+    } catch {
+      setErro("Sem conexão com o servidor do caixa. Confira o Wi-Fi do estabelecimento.");
+      return null;
+    }
     const dados = await r.json();
     if (!r.ok) { setErro(dados.erro || "Erro ao salvar"); return null; }
     aplicar(dados);
     setAviso(mensagem);
     return dados;
   }
+  const chaveFila = () => `codariafood_fila_${estadoRef.current?.usuario?.id || "sem-login"}`;
+  function guardarFila(fila: any[]) {
+    filaRef.current = fila;
+    setFilaOffline(fila);
+    try {
+      localStorage.setItem(chaveFila(), JSON.stringify(fila));
+    } catch { }
+  }
+  async function sincronizarFila() {
+    if (sincronizandoRef.current || !estadoRef.current) return;
+    const pendentes = filaRef.current.filter((item) => !item.erro);
+    if (pendentes.length === 0) return;
+    sincronizandoRef.current = true;
+    try {
+      for (const item of pendentes) {
+        let r: Response;
+        try {
+          r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ acao: "criar_pedido", numero: item.numero, itens: item.itens, cliente_uuid: item.cliente_uuid, feito_em: item.feito_em }) });
+        } catch {
+          return;
+        }
+        const dados = await r.json().catch(() => ({}));
+        if (r.ok) {
+          guardarFila(filaRef.current.filter((atual) => atual.cliente_uuid !== item.cliente_uuid));
+          aplicar(dados);
+          setAviso(`Pedido da mesa ${item.numero} sincronizado e enviado para a cozinha`);
+        } else {
+          guardarFila(filaRef.current.map((atual) => atual.cliente_uuid === item.cliente_uuid ? { ...atual, erro: dados.erro || "O servidor recusou este pedido" } : atual));
+        }
+      }
+    } finally {
+      sincronizandoRef.current = false;
+    }
+  }
+  async function confirmarPedido(numero: number, itens: any[]) {
+    const clienteUuid = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const feitoEm = new Date().toISOString();
+    setErro("");
+    try {
+      const r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ acao: "criar_pedido", numero, itens, cliente_uuid: clienteUuid, feito_em: feitoEm }) });
+      const dados = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErro(dados.erro || "Erro ao enviar o pedido");
+        return null;
+      }
+      aplicar(dados);
+      setAviso(`Pedido da mesa ${numero} enviado para a cozinha`);
+      return dados;
+    } catch {
+      const item = { cliente_uuid: clienteUuid, numero, itens, feito_em: feitoEm, garcom_nome: estadoRef.current?.usuario?.nome || "" };
+      guardarFila([...filaRef.current, item]);
+      setAviso(`Sem conexão: pedido da mesa ${numero} aguardando envio. A cozinha ainda não recebeu.`);
+      return { offline: true };
+    }
+  }
+  async function mostrarComanda(numero: number, regenerar = false) {
+    const dados = await agir({ acao: regenerar ? "regenerar_comanda" : "mostrar_comanda", numero, origem: window.location.origin }, regenerar ? `Novo QR da mesa ${numero} gerado; o anterior não vale mais` : `Comanda digital da mesa ${numero}`);
+    if (dados?.comanda) setComandaQr(dados.comanda);
+  }
+  useEffect(() => {
+    if (!estado?.usuario?.id) return;
+    try {
+      const guardada = JSON.parse(localStorage.getItem(`codariafood_fila_${estado.usuario.id}`) || "[]");
+      if (Array.isArray(guardada)) {
+        filaRef.current = guardada;
+        setFilaOffline(guardada);
+      }
+    } catch { }
+  }, [estado?.usuario?.id]);
+  useEffect(() => {
+    if (!estado) return;
+    const tentar = () => { sincronizarFila(); };
+    const intervalo = setInterval(tentar, 5000);
+    window.addEventListener("online", tentar);
+    tentar();
+    return () => {
+      clearInterval(intervalo);
+      window.removeEventListener("online", tentar);
+    };
+  }, [Boolean(estado)]);
 
   const papel = estado?.usuario.papel;
   useEffect(() => {
@@ -131,7 +224,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       if (alvo && ["INPUT", "SELECT", "TEXTAREA"].includes(alvo.tagName)) return;
       if (/^\d$/.test(e.key)) { setNumeroDigitado((n) => (n + e.key).slice(0, 6)); return; }
       if (e.key === "Backspace") { setNumeroDigitado((n) => n.slice(0, -1)); return; }
-      if (e.key === "Escape") { setNumeroDigitado(""); return; }
+      if (e.key === "Escape") { setNumeroDigitado(""); setMesaSelecionada(null); setRascunho([]); setItemMontando(null); return; }
+      if (e.key === "Enter" && !numeroDigitado && mesaSelecionada !== null) {
+        const atual = estadoRef.current;
+        const mesa = atual?.mesas.find((m: any) => m.numero === mesaSelecionada);
+        if (!mesa) return;
+        if (mesa.estado === "aberta") agir({ acao: "checkout_mesa", numero: mesa.numero }, `Checkout da mesa ${mesa.numero} feito; aguardando limpeza`);
+        else if (mesa.estado === "checkout") agir({ acao: "confirmar_checkout", numero: mesa.numero }, `Checkout da mesa ${mesa.numero} confirmado; aguardando limpeza`);
+        else if (mesa.estado === "limpeza") agir({ acao: "liberar_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} limpa e liberada`);
+        return;
+      }
       if (e.key !== "Enter" || !numeroDigitado) return;
       const numero = Number(numeroDigitado);
       setNumeroDigitado("");
@@ -155,7 +257,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [Boolean(estado), papel, numeroDigitado]);
+  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada]);
 
   const modalGarcomAberto = papel === "garcom" && mesaSelecionada !== null;
   useEffect(() => {
@@ -281,11 +383,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           {rascunho.map((l, indice) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", background: "#1f2937", borderRadius: 12, padding: "10px 14px", flexWrap: "wrap" }}>
             <span><strong>{l.quantidade}× {l.nome}</strong>{l.retiradas.map((r: string) => <span key={r} style={{ color: "#fca5a5", fontWeight: 800 }}> · SEM {r.toUpperCase()}</span>)}{l.opcionais.map((o: string) => <span key={o} style={{ color: "#6ee7b7", fontWeight: 700 }}> · + {o}</span>)}{l.observacao ? <span style={{ color: "#fcd34d" }}> · {l.observacao}</span> : null}</span>
             <span style={{ display: "flex", gap: 10, alignItems: "center" }}><strong>{reais(l.preco_centavos * l.quantidade)}</strong>
-            <button className="perigo" onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>Excluir</button></span>
+              <button className="perigo" onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>Excluir</button></span>
           </div>)}
         </div>
         <button className="sucesso" style={{ marginTop: 16, fontSize: 20, padding: "16px 28px", width: "100%" }} onClick={async () => {
-          const dados = await agir({ acao: "criar_pedido", numero: mesaAtual.numero, itens: rascunho }, `Pedido da mesa ${mesaAtual.numero} enviado para a cozinha`);
+          const dados = await confirmarPedido(mesaAtual.numero, rascunho);
           if (dados) setRascunho([]);
         }}>Confirmar pedido · {reais(totalRascunho)}</button>
       </div>}
@@ -310,7 +412,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: {reais(totalMesa)}</div>
             <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadosMesa[mesaAtual.estado].nome}</span>
           </div>
-          <button className="secundario modal-fechar" aria-label="Fechar" onClick={fecharModalGarcom}>✕</button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <button className="secundario" onClick={() => mostrarComanda(mesaAtual.numero)}>QR comanda</button>
+            <button className="secundario modal-fechar" aria-label="Fechar" onClick={fecharModalGarcom}>✕</button>
+          </div>
         </header>
         {pedidosDaMesa.length > 0 && <div className="modal-pedidos">
           {pedidosDaMesa.map((p: any) => <div key={p.id} className="modal-pedido-linha">
@@ -368,7 +473,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <footer className="modal-rodape">
           {mesaAtual.estado === "aberta" && <>
             <button className="sucesso modal-confirmar" disabled={rascunho.length === 0} onClick={async () => {
-              const dados = await agir({ acao: "criar_pedido", numero: mesaAtual.numero, itens: rascunho }, `Pedido da mesa ${mesaAtual.numero} enviado para a cozinha`);
+              const dados = await confirmarPedido(mesaAtual.numero, rascunho);
               if (dados) fecharModalGarcom();
             }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
             {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await agir({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} aguardando o caixa`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span style={{ color: "#9ca3af", fontWeight: 700, alignSelf: "center" }}>Checkout no caixa</span>}
@@ -379,6 +484,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </section>
     </div>;
   }
+
+  const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom };
 
   return (
     <main style={{ maxWidth: cozinha ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : 20 }}>
@@ -392,6 +499,22 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </header>
       {erro && <p className="cartao" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)", marginTop: 16 }}>{erro}</p>}
       {aviso && <p className="cartao" style={{ color: "#c4b5fd", marginTop: 16 }}>{aviso}</p>}
+      {filaOffline.length > 0 && <section className="cartao" style={{ marginTop: 16, borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
+        <h2 style={{ margin: "0 0 8px", color: "#fcd34d", fontSize: 22 }}>⏳ {filaOffline.length} pedido(s) aguardando envio</h2>
+        <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
+        <div style={{ display: "grid", gap: 10 }}>
+          {filaOffline.map((item: any) => <div key={item.cliente_uuid} style={{ background: "#1f2937", borderRadius: 14, padding: 14 }}>
+            <strong>Mesa {item.numero} · lançado às {hora(item.feito_em)}</strong>
+            <div style={{ color: "#d1d5db", marginTop: 6 }}>{item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
+            {item.erro && <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{item.erro}. Confira a mesa e, se já lançou no papel, descarte este item.</p>}
+            <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+              <button className="secundario" onClick={() => sincronizarFila()}>Tentar enviar agora</button>
+              <button className="perigo" onClick={() => guardarFila(filaOffline.filter((atual: any) => atual.cliente_uuid !== item.cliente_uuid))}>Descartar</button>
+            </div>
+          </div>)}
+        </div>
+      </section>}
+
       {numeroDigitado && <div style={{ position: "fixed", inset: 0, background: "rgba(3,7,18,.72)", display: "grid", placeItems: "center", zIndex: 50, pointerEvents: "none" }}>
         <div className="cartao" style={{ textAlign: "center", padding: "34px 54px" }}>
           <div style={{ color: "#9ca3af", fontWeight: 700 }}>{cozinha ? "Pedido" : "Mesa"}</div>
@@ -400,222 +523,20 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
       </div>}
 
-      {cozinha ? <div className="cozinha-grade">
-        <section className="cartao" style={{ minHeight: "70dvh" }}>
-          <h2 style={{ marginTop: 0, fontSize: 30 }}>Em preparação</h2>
-          {(() => {
-            const emPreparo = fila.filter((p: any) => p.estado === "preparo");
-            const cartoes = pedidoAtual && pedidoAtual.estado !== "preparo" ? [pedidoAtual, ...emPreparo] : emPreparo;
-            if (cartoes.length === 0) return <>
-              <p style={{ color: "#9ca3af", fontSize: 20 }}>Nenhum pedido em preparação. Quando um pedido chegar, ele aparece aqui em destaque. Digite o número e Enter para iniciar o preparo.</p>
-            </>;
-            return <div className="cozinha-preparo-grade">
-              {cartoes.map((pedido: any) => {
-                const selecionado = pedidoAtual?.id === pedido.id;
-                return <article key={pedido.id} onClick={() => setPedidoSelecionado(pedido.id)} className={selecionado ? "cozinha-cartao cozinha-cartao-destaque" : "cozinha-cartao"}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-                    <h3 style={{ margin: 0, fontSize: selecionado ? 52 : 34 }}>Pedido {pedido.id}</h3>
-                    <span className="selo" style={{ color: estadosPedido[pedido.estado].cor, background: estadosPedido[pedido.estado].fundo, fontSize: selecionado ? 18 : 14, padding: selecionado ? "10px 18px" : "6px 12px" }}>{estadosPedido[pedido.estado].nome} · {minutos(pedido.feito_em)} min</span>
-                  </div>
-                  {itensDoPedido(pedido, selecionado)}
-                  {selecionado && marcos(pedido)}
-                  <div style={{ display: "flex", gap: 12, marginTop: 20, flexWrap: "wrap" }}>
-                    {pedido.estado === "feito" && <button style={{ fontSize: 24, padding: "20px 40px" }} onClick={(e) => { e.stopPropagation(); agir({ acao: "iniciar_preparo", pedido_id: pedido.id }, `Pedido ${pedido.id} em preparo`); }}>Iniciar preparo</button>}
-                    {pedido.estado === "preparo" && <button className="sucesso" style={{ fontSize: selecionado ? 24 : 20, padding: selecionado ? "20px 40px" : "16px 28px" }} onClick={(e) => { e.stopPropagation(); agir({ acao: "finalizar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} pronto`); }}>Finalizar pedido</button>}
-                    {pedido.estado === "finalizado" && <p style={{ color: "#6ee7b7", fontWeight: 800, fontSize: 22, margin: 0 }}>Pronto, aguardando entrega.</p>}
-                  </div>
-                </article>;
-              })}
-            </div>;
-          })()}
-        </section>
-        <aside className="cartao">
-          <h2 style={{ marginTop: 0, fontSize: 24 }}>Aguardando preparo</h2>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Digite o número e Enter para iniciar. Digite de novo para finalizar.</p>
-          <div className="cozinha-fila">
-            {fila.filter((p: any) => p.estado === "feito").map((p: any) => {
-              const espera = minutos(p.feito_em) || 0;
-              return <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 96, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : espera >= 20 ? "rgba(239,68,68,.7)" : espera >= 10 ? "rgba(251,191,36,.7)" : undefined, borderWidth: 2 }}>
-                <span style={{ fontSize: 28, fontWeight: 800 }}>Pedido {p.id}</span><br />
-                <small style={{ color: espera >= 20 ? "#fca5a5" : "#9ca3af", fontWeight: 700, fontSize: 15 }}>{espera} min de espera · {p.itens.reduce((soma: number, i: any) => soma + i.quantidade, 0)} item(ns)</small>
-              </button>;
-            })}
-            {fila.filter((p: any) => p.estado === "feito").length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido aguardando.</p>}
+      {cozinha ? <TelaCozinha ctx={ctx} /> : garcom ? <TelaGarcom ctx={ctx} /> : <TelaDono ctx={ctx} />}
+      {comandaQr && <div className="modal-fundo" style={{ zIndex: 999, placeItems: "center" }} role="dialog" aria-modal="true" aria-label={`QR da comanda da mesa ${comandaQr.numero}`} onClick={() => setComandaQr(null)}>
+        <section className="cartao" style={{ width: "min(92vw, 520px)", textAlign: "center", maxHeight: "92dvh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+          <h2 style={{ margin: "0 0 8px", fontSize: 28 }}>Comanda da mesa {comandaQr.numero}</h2>
+          <p style={{ color: "#9ca3af", lineHeight: 1.6, marginTop: 0 }}>Mostre para o cliente escanear e acompanhar a comanda no celular. O link expira 10 minutos depois do checkout.</p>
+          <img src={comandaQr.qr} alt={`QR code da comanda da mesa ${comandaQr.numero}`} style={{ width: "min(78vw, 380px)", height: "auto", background: "#fff", borderRadius: 18, padding: 12 }} />
+          <p style={{ color: "#6b7280", fontSize: 13, wordBreak: "break-all" }}>{comandaQr.url}</p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
+            <button className="secundario" onClick={() => mostrarComanda(comandaQr.numero, true)}>Gerar novo QR</button>
+            <button onClick={() => setComandaQr(null)}>Fechar</button>
           </div>
-          {fila.some((p: any) => p.estado !== "feito") && <>
-            <h3 style={{ color: "#9ca3af", margin: "20px 0 10px" }}>Em preparo / prontos</h3>
-            <div className="cozinha-fila">
-              {fila.filter((p: any) => p.estado !== "feito").map((p: any) => <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 72, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : undefined, borderWidth: 2 }}>
-                <span style={{ fontSize: 22, fontWeight: 800 }}>Pedido {p.id}</span><br />
-                <span className="selo" style={{ color: estadosPedido[p.estado].cor, background: estadosPedido[p.estado].fundo }}>{estadosPedido[p.estado].nome}</span>
-              </button>)}
-            </div>
-          </>}
-        </aside>
-      </div> : <>
-        <nav style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
-          {[["operacao", garcom ? "Minhas mesas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
-        </nav>
-
-        {aba === "operacao" && <>
-          {fila.some((p: any) => p.estado === "finalizado") && <section className="cartao" style={{ marginTop: 20, borderColor: "rgba(52,211,153,.55)" }}>
-            <h2 style={{ marginTop: 0, color: "#6ee7b7" }}>Pedidos prontos para entregar</h2>
-            <div style={{ display: "grid", gap: 12 }}>{fila.filter((p: any) => p.estado === "finalizado").map((p: any) => cartaoPedido(p))}</div>
-          </section>}
-          <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>{garcom ? "Minhas mesas" : "Mesas"}</h2>
-            {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem só as mesas do seu login, incluindo checkout e aguardando limpeza.</p>}
-            {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no seu login.</p>}
-            {estado.areas.map((area: any) => {
-              const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
-              if (!mesas.length) return null;
-              return <div key={area.id} style={{ marginTop: 18 }}>
-                <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
-                <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
-                    Mesa {mesa.numero}<br />
-                    <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
-                    {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800 }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
-                  </button>)}
-                </div>
-              </div>;
-            })}
-            {garcom && <details style={{ marginTop: 22 }}>
-              <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-                {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta no seu login`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
-              </div>
-            </details>}
-          </section>
-
-          {mesaAtual && !garcom && <section className="cartao" style={{ marginTop: 20 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-              <h2 style={{ margin: 0, fontSize: 30 }}>Mesa {mesaAtual.numero} · {mesaAtual.area}</h2>
-              <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 14, padding: "7px 14px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadosMesa[mesaAtual.estado].nome}</span>
-            </div>
-            {mesaAtual.estado === "livre" ? <button style={{ marginTop: 18, fontSize: 19, padding: "16px 28px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} aberta`)}>Abrir mesa {mesaAtual.numero}</button> : <>
-              <p style={{ fontSize: 22 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong></p>
-              {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
-              {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Aguardando limpeza. Só libera depois de limpar.</p>}
-              {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af" }}>Nenhum pedido lançado nesta mesa ainda.</p>}
-              <div style={{ display: "grid", gap: 12 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false))}</div>
-              {montadorPedido()}
-              {mesaAtual.estado === "aberta" && <button style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => agir({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} feito; aguardando limpeza`)}>Checkout</button>}
-              {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => agir({ acao: "confirmar_checkout", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} confirmado; aguardando limpeza`)}>Confirmar checkout</button>}
-              {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) setMesaSelecionada(null); }}>Mesa limpa / Liberar</button>}
-            </>}
-          </section>}
-        </>}
-
-        {aba === "cardapio" && <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>Cardápio</h2>
-          {estado.categorias.map((cat: any) => <div key={cat.id}>
-            <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
-              {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1f2937", borderRadius: 16, padding: 16, minHeight: 132 }}>
-                <strong style={{ fontSize: 19 }}>{i.nome}</strong>
-                <p style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</p>
-                {i.opcionais && <p style={{ color: "#9ca3af" }}>Adicionais: {i.opcionais}</p>}
-                {i.retiradas && <p style={{ color: "#fca5a5", fontWeight: 700 }}>Pode tirar: {i.retiradas}</p>}
-                {dono && <div style={{ display: "flex", gap: 8 }}>
-                  <button className="secundario" onClick={() => { setItem({ id: i.id, categoria_id: i.categoria_id, nome: i.nome, preco: (i.preco_centavos / 100).toFixed(2).replace(".", ","), opcionais: i.opcionais, retiradas: i.retiradas }); setAba("config"); }}>Editar</button>
-                  <button className="perigo" onClick={() => agir({ acao: "excluir_item", id: i.id }, "Item retirado do cardápio")}>Excluir</button>
-                </div>}
-              </article>)}
-            </div>
-          </div>)}
-        </section>}
-
-        {aba === "config" && dono && <>
-          <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>Mesas internas e externas</h2>
-            <p style={{ color: "#9ca3af" }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35.</p>
-            {areas.map((area: any, indice: number) => <div key={area.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12, alignItems: "end", marginTop: 14 }}>
-              <label>Nome da área<input value={area.nome} onChange={(e) => setAreas(areas.map((a, i) => i === indice ? { ...a, nome: e.target.value } : a))} /></label>
-              <label>Primeiro número<input inputMode="numeric" value={area.numero_inicial} onChange={(e) => setAreas(areas.map((a, i) => i === indice ? { ...a, numero_inicial: e.target.value } : a))} /></label>
-              <label>Quantidade de mesas<input inputMode="numeric" value={area.quantidade} onChange={(e) => setAreas(areas.map((a, i) => i === indice ? { ...a, quantidade: e.target.value } : a))} /></label>
-              <button onClick={() => agir({ acao: "salvar_area", ...area }, `Área ${area.nome} atualizada`)}>Salvar área</button>
-            </div>)}
-          </section>
-          <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>{item.id ? "Editar item" : "Novo item do cardápio"}</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
-              <label>Categoria<select value={item.categoria_id} onChange={(e) => setItem({ ...item, categoria_id: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
-              <label>Nome<input value={item.nome} onChange={(e) => setItem({ ...item, nome: e.target.value })} /></label>
-              <label>Preço em reais<input inputMode="decimal" placeholder="28,00" value={item.preco} onChange={(e) => setItem({ ...item, preco: e.target.value })} /></label>
-              <label>Adicionais separados por vírgula<input value={item.opcionais} onChange={(e) => setItem({ ...item, opcionais: e.target.value })} /></label>
-              <label>Ingredientes que pode tirar<input value={item.retiradas} onChange={(e) => setItem({ ...item, retiradas: e.target.value })} /></label>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-              <button onClick={() => agir({ acao: "salvar_item", id: item.id, categoria_id: Number(item.categoria_id), nome: item.nome, preco_centavos: Math.round(Number(String(item.preco).replace(",", ".")) * 100), opcionais: item.opcionais, retiradas: item.retiradas }, "Item salvo no cardápio")}>Salvar item</button>
-              <button className="secundario" onClick={() => setItem({ id: 0, categoria_id: estado.categorias[0]?.id || "", nome: "", preco: "", opcionais: "", retiradas: "" })}>Limpar</button>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 22, flexWrap: "wrap" }}>
-              <input placeholder="Nova categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} style={{ maxWidth: 320 }} />
-              <button className="secundario" onClick={() => { agir({ acao: "salvar_categoria", nome: categoria }, "Categoria criada"); setCategoria(""); }}>Criar categoria</button>
-            </div>
-          </section>
-          <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>Como o restaurante trabalha</h2>
-            <label className="rotulo">Onde o cliente paga?</label>
-            <select value={config.pagamento_modo} onChange={(e) => setConfig({ ...config, pagamento_modo: e.target.value })}>
-              <option value="caixa">Cliente paga no caixa e o caixa fecha a mesa</option>
-              <option value="mesa">Cliente pode pagar na mesa com o garçom</option>
-            </select>
-            <label className="rotulo">Garçom pode fechar a mesa depois de receber?</label>
-            <select value={config.fechamento_garcom} onChange={(e) => setConfig({ ...config, fechamento_garcom: e.target.value })}>
-              <option value="nao">Não, só o caixa fecha</option>
-              <option value="sim">Sim, e o caixa confirma quando receber a comanda ou o dinheiro</option>
-            </select>
-            <label className="rotulo">Como divide a porcentagem dos garçons?</label>
-            <select value={config.repasse_modo} onChange={(e) => setConfig({ ...config, repasse_modo: e.target.value })}>
-              <option value="compartilhado">Divide entre todos os garçons do turno</option>
-              <option value="quem_abriu">Quem abriu a mesa ganha</option>
-              <option value="quem_entregou">Quem entregou o pedido ganha</option>
-            </select>
-            <label className="rotulo">A porcentagem é calculada sobre o quê?</label>
-            <select value={config.repasse_base} onChange={(e) => setConfig({ ...config, repasse_base: e.target.value })}>
-              <option value="pedido">Cada pedido: pedido de R$ 50 a 10% = R$ 5</option>
-              <option value="mesa">Total da mesa: mesa de R$ 100 a 10% = R$ 10</option>
-              <option value="turno">Total do turno: turno de R$ 2.000 a 10% = R$ 200 para dividir</option>
-            </select>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
-              <label>Porcentagem<input inputMode="numeric" value={config.repasse_percentual} onChange={(e) => setConfig({ ...config, repasse_percentual: e.target.value })} /></label>
-              <label>Espera para o mesmo garçom abrir outra mesa, em minutos<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
-              <label>Máximo de mesas abertas por garçom<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
-            </div>
-            <label className="rotulo">Avisar quem quando o pedido ficar pronto?</label>
-            <select value={config.notificar} onChange={(e) => setConfig({ ...config, notificar: e.target.value })}>
-              <option value="garcom_e_pdv">Garçom e caixa</option>
-              <option value="garcom">Só o garçom</option>
-              <option value="pdv">Só o caixa</option>
-            </select>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-              <label>Imprimir pedidos quando não houver tela na cozinha?<select value={config.impressora_pedidos} onChange={(e) => setConfig({ ...config, impressora_pedidos: e.target.value })}><option value="nao">Não</option><option value="sim">Sim</option></select></label>
-              <label>Imprimir prestação no fechamento?<select value={config.impressora_fechamento} onChange={(e) => setConfig({ ...config, impressora_fechamento: e.target.value })}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
-            </div>
-            <button style={{ marginTop: 18 }} onClick={() => agir({ acao: "salvar_config", config }, "Configurações salvas")}>Salvar configurações</button>
-          </section>
-          <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>Pessoas e PINs</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10 }}>
-              {estado.usuarios.map((u: any) => <button key={u.id} className="secundario" onClick={() => setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: Boolean(u.ativo) })} style={{ textAlign: "left", minHeight: 76 }}>{u.nome}<br /><small>{papeis[u.papel]} · {u.ativo ? "ativo" : "desativado"}</small></button>)}
-            </div>
-            <h3>{pessoa.id ? "Editar pessoa" : "Nova pessoa"}</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
-              <label>Nome<input value={pessoa.nome} onChange={(e) => setPessoa({ ...pessoa, nome: e.target.value })} /></label>
-              <label>Função<select value={pessoa.papel} onChange={(e) => setPessoa({ ...pessoa, papel: e.target.value })}>{Object.entries(papeis).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select></label>
-              <label>{pessoa.id ? "Novo PIN, se quiser trocar" : "PIN"}<input inputMode="numeric" type="password" value={pessoa.pin} onChange={(e) => setPessoa({ ...pessoa, pin: e.target.value.replace(/\D/g, "") })} /></label>
-              <label>Situação<select value={pessoa.ativo ? "sim" : "nao"} onChange={(e) => setPessoa({ ...pessoa, ativo: e.target.value === "sim" })}><option value="sim">Ativo</option><option value="nao">Desativado</option></select></label>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-              <button onClick={() => agir({ acao: "salvar_usuario", ...pessoa }, "Pessoa salva")}>Salvar pessoa</button>
-              <button className="secundario" onClick={() => setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true })}>Nova pessoa</button>
-            </div>
-          </section>
-        </>}
-      </>}
-      {modalMesaGarcom()}
+          <p style={{ color: "#6b7280", fontSize: 13, lineHeight: 1.6 }}>Gerar novo QR invalida o link anterior. Sem internet para o cliente abrir o link, use o bloco de comanda do estabelecimento e lance o pedido no sistema normalmente.</p>
+        </section>
+      </div>}
       <p style={{ color: "#4b5563", fontSize: 13, marginTop: 28 }}>CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR")}</p>
     </main>
   );
