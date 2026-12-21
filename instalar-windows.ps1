@@ -24,6 +24,20 @@ if (-not (Test-Node)) {
 }
 
 if (-not (Test-Node)) {
+  try {
+    Write-Host "Baixando o instalador oficial do Node.js..."
+    $Indice = Invoke-RestMethod "https://nodejs.org/dist/index.json"
+    $Lts = $Indice | Where-Object { $_.lts } | Select-Object -First 1
+    $Msi = Join-Path $env:TEMP "node-$($Lts.version)-x64.msi"
+    Invoke-WebRequest "https://nodejs.org/dist/$($Lts.version)/node-$($Lts.version)-x64.msi" -OutFile $Msi
+    Start-Process msiexec.exe -ArgumentList "/i `"$Msi`" /qn /norestart" -Wait -Verb RunAs
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+  } catch {
+    Write-Host "O download automatico do Node.js nao deu certo."
+  }
+}
+
+if (-not (Test-Node)) {
   Write-Host ""
   Write-Host "Nao foi possivel instalar o Node.js automaticamente."
   Write-Host "Instale a versao 22 ou mais nova em https://nodejs.org, feche e abra o terminal, e rode este instalador de novo."
@@ -48,8 +62,20 @@ Set-Content -Path $Lancador -Value $ConteudoLancador -Encoding ASCII
 $Acao = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$Lancador`"" -WorkingDirectory $Raiz
 $Gatilho = New-ScheduledTaskTrigger -AtLogOn
 $Config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName "CodariaFood" -Action $Acao -Trigger $Gatilho -Settings $Config -Description "Sistema do restaurante CodariaFood" -Force | Out-Null
-Start-ScheduledTask -TaskName "CodariaFood"
+try {
+  Register-ScheduledTask -TaskName "CodariaFood" -Action $Acao -Trigger $Gatilho -Settings $Config -Description "Sistema do restaurante CodariaFood" -Force | Out-Null
+  Start-ScheduledTask -TaskName "CodariaFood"
+} catch {
+  Write-Host "Sem permissao para a tarefa agendada. Usando a pasta Inicializar do usuario."
+  $Inicializar = [System.Environment]::GetFolderPath("Startup")
+  $ShellIni = New-Object -ComObject WScript.Shell
+  $AtalhoIni = $ShellIni.CreateShortcut((Join-Path $Inicializar "CodariaFood.lnk"))
+  $AtalhoIni.TargetPath = "wscript.exe"
+  $AtalhoIni.Arguments = "`"$Lancador`""
+  $AtalhoIni.WorkingDirectory = $Raiz
+  $AtalhoIni.Save()
+  Start-Process wscript.exe -ArgumentList "`"$Lancador`"" -WorkingDirectory $Raiz
+}
 
 $AreaTrabalho = [System.Environment]::GetFolderPath("Desktop")
 $Shell = New-Object -ComObject WScript.Shell
