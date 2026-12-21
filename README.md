@@ -19,6 +19,28 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 - Pedido pronto avisa garçom e/ou PDV conforme configuração, com som e notificação local, sem FCM.
 - Fluxo da mesa: aberta → checkout → aguardando limpeza → livre. O botão é “Checkout”, não liberar direto. Pagamento no caixa: só dono/recepção fazem checkout e a mesa vai para limpeza. Pagamento na mesa com fechamento do garçom ativado: garçom da mesa faz checkout, o caixa confirma ao receber comanda/dinheiro e só então a mesa aguarda limpeza. Mesa em checkout ou limpeza não abre nova comanda nem recebe pedido; grade mostra checkout em laranja e limpeza em amarelo. “Mesa limpa / Liberar” fica para garçom da mesa, recepção ou dono, com registro de quem fez checkout, quem confirmou e quem liberou após a limpeza, com horários. Mesa com pedido ainda não entregue não fecha checkout.
 
+## Pacote pronto para o cliente
+
+O cliente nao compila nada. Quem gera o pacote e a Codaria, numa maquina de desenvolvimento:
+
+```
+npm install
+npm run pacote
+```
+
+Isso compila o sistema e monta `dist-pacote/codariafood-VERSAO` com o sistema ja pronto, arquivos publicos, instaladores dos dois sistemas e um arquivo compactado `dist-pacote/codariafood-VERSAO.tar.gz` para entregar. Tamanho aproximado: confira a saida do comando, que mostra o tamanho descompactado e o do arquivo compactado.
+
+Para entregar: envie o arquivo compactado, o cliente descompacta numa pasta e roda o instalador do sistema dele (`instalar-linux.sh` ou dois cliques em `instalar-windows.bat`). Como o pacote ja vem compilado, o instalador nao baixa dependencias nem compila: so confere o Node.js 22 ou mais novo, ativa o inicio automatico e cria o atalho. Funciona igual em Linux e Windows, inclusive em computador fraco.
+
+Para atualizar um cliente: envie o pacote novo, descompacte em outra pasta e rode o atualizador da pasta instalada apontando para a pasta nova:
+
+- Linux: `./atualizar-linux.sh /caminho/da/pasta-nova`
+- Windows: `powershell -ExecutionPolicy Bypass -File .\atualizar-windows.ps1 -Novo C:\caminho\da\pasta-nova`
+
+O atualizador copia os arquivos novos por cima e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca e tocada.
+
+Quem baixa o codigo-fonte continua instalando do jeito antigo: o instalador percebe que nao e o pacote pronto e baixa as dependencias e compila na hora.
+
 ## Instalar no computador do caixa
 
 O CodariaFood roda no computador do caixa, em Linux ou Windows, e funciona na rede do estabelecimento sem internet. O computador continua livre para uso normal: nada fica travado.

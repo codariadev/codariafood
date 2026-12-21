@@ -13,3 +13,4 @@ app-garcom/dist
 app-garcom/android/keystore.properties
 *.keystore
 *.jks
+dist-pacote/

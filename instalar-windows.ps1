@@ -45,12 +45,16 @@ if (-not (Test-Node)) {
 }
 
 Write-Host "Node.js $(node --version) encontrado."
-Write-Host "Instalando as dependencias..."
-if (Test-Path package-lock.json) { npm ci } else { npm install }
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host "Preparando o sistema..."
-npm run build
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
+  Write-Host "Pacote ja compilado: nao precisa baixar dependencias nem preparar o sistema."
+} else {
+  Write-Host "Instalando as dependencias..."
+  if (Test-Path package-lock.json) { npm ci } else { npm install }
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  Write-Host "Preparando o sistema..."
+  npm run build
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 $NodeBin = (Get-Command node).Source
 $Lancador = Join-Path $Raiz "scripts\iniciar-oculto.vbs"

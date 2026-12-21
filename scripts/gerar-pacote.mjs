@@ -1,0 +1,69 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const pacote = JSON.parse(readFileSync(path.join(raiz, "package.json"), "utf8"));
+const nome = `codariafood-${pacote.version}`;
+const destinoBase = path.join(raiz, "dist-pacote");
+const destino = path.join(destinoBase, nome);
+
+function rodar(comando, args, opcoes = {}) {
+  const resultado = spawnSync(comando, args, { cwd: raiz, stdio: "inherit", ...opcoes });
+  if (resultado.status !== 0) process.exit(resultado.status ?? 1);
+  return resultado;
+}
+
+function tamanho(pasta) {
+  let total = 0;
+  for (const item of readdirSync(pasta, { withFileTypes: true })) {
+    const caminho = path.join(pasta, item.name);
+    total += item.isDirectory() ? tamanho(caminho) : statSync(caminho).size;
+  }
+  return total;
+}
+
+if (!process.argv.includes("--sem-build")) {
+  const nextBin = createRequire(import.meta.url).resolve("next/dist/bin/next");
+  rodar(process.execPath, [nextBin, "build"]);
+}
+
+const standalone = path.join(raiz, ".next", "standalone");
+if (!existsSync(path.join(standalone, "server.js"))) {
+  console.error("Build standalone nao encontrado. Rode npm install e tente de novo.");
+  process.exit(1);
+}
+
+rmSync(destino, { recursive: true, force: true });
+mkdirSync(destino, { recursive: true });
+cpSync(standalone, destino, { recursive: true });
+for (const lixo of ["src", "app-garcom", "data", "AGENTS.md", "next.config.ts", "postcss.config.mjs", "tsconfig.json", "tsconfig.tsbuildinfo", "package-lock.json", "next-env.d.ts"]) {
+  rmSync(path.join(destino, lixo), { recursive: true, force: true });
+}
+mkdirSync(path.join(destino, ".next"), { recursive: true });
+cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
+cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
+mkdirSync(path.join(destino, "scripts"), { recursive: true });
+for (const arquivo of ["iniciar.mjs", "abrir.mjs"]) {
+  cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
+}
+for (const arquivo of [
+  "instalar-linux.sh", "atualizar-linux.sh", "desinstalar-linux.sh",
+  "instalar-windows.bat", "instalar-windows.ps1",
+  "atualizar-windows.bat", "atualizar-windows.ps1",
+  "desinstalar-windows.bat", "desinstalar-windows.ps1",
+  "README.md", ".env.example",
+]) {
+  cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
+}
+writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+
+const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
+rmSync(arquivo, { force: true });
+const tar = spawnSync("tar", ["-czf", arquivo, "-C", destinoBase, nome], { stdio: "inherit" });
+const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1).replace(".", ",");
+console.log(`Pacote pronto em dist-pacote/${nome} (${mb(tamanho(destino))} MB descompactado)`);
+if (tar.status === 0) console.log(`Arquivo para entregar: dist-pacote/${nome}.tar.gz (${mb(statSync(arquivo).size)} MB)`);
+else console.log("Nao consegui compactar com tar. Entregue a pasta do pacote compactada em zip.");

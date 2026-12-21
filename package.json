@@ -22,7 +22,8 @@
     "start": "next start -H 0.0.0.0 -p 3100",
     "test": "node scripts/testar-fluxo.mjs",
     "typecheck": "tsc --noEmit",
-    "iniciar": "node scripts/iniciar.mjs"
+    "iniciar": "node scripts/iniciar.mjs",
+    "pacote": "node scripts/gerar-pacote.mjs"
   },
   "version": "0.2.0"
 }

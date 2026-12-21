@@ -37,10 +37,14 @@ if precisa_node; then
 fi
 
 echo "Node.js $(node --version) encontrado."
-echo "Instalando as dependencias..."
-if [ -f package-lock.json ]; then npm ci; else npm install; fi
-echo "Preparando o sistema..."
-npm run build
+if [ -f pacote-pronto.json ] && [ -f server.js ]; then
+  echo "Pacote ja compilado: nao precisa baixar dependencias nem preparar o sistema."
+else
+  echo "Instalando as dependencias..."
+  if [ -f package-lock.json ]; then npm ci; else npm install; fi
+  echo "Preparando o sistema..."
+  npm run build
+fi
 
 NODE_BIN="$(command -v node)"
 mkdir -p "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/Desktop" 2>/dev/null || true
