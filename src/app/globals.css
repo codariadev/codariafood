@@ -177,7 +177,7 @@ summary { list-style: none; }
 .modal-painel-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px; }
 .modal-painel-corpo > section { margin-top: 0 !important; }
 .acao-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.acao-cartao { min-height: 118px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; text-align: left; background: #0f172a; color: #f1f5f9; padding: 16px; border-radius: 16px; box-shadow: 0 10px 28px rgba(15,23,42,.18); }
+.acao-cartao { position: relative; min-height: 118px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; text-align: left; background: #0f172a; color: #f1f5f9; padding: 16px; border-radius: 16px; box-shadow: 0 10px 28px rgba(15,23,42,.18); }
 .acao-cartao strong { font-size: 18px; }
 .acao-cartao span { color: #94a3b8; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .acao-cartao em { color: #a78bfa; font-style: normal; font-weight: 800; font-size: 16px; }
@@ -191,3 +191,6 @@ summary { list-style: none; }
   .linha-registro > span:nth-child(2) { display: none; }
   .acao-cartao { min-height: 96px; }
 }
+
+.acao-cartao .acao-dica { align-self: flex-end; color: #c4b5fd; background: rgba(167,139,250,.16); border: 1px solid rgba(167,139,250,.45); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 800; line-height: 1.3; }
+.acao-cartao:hover .acao-dica { background: rgba(167,139,250,.3); color: #ede9fe; }

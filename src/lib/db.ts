@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
-export type Usuario = { id: number; nome: string; papel: Papel; ativo: number };
+export type Usuario = { id: number; nome: string; papel: Papel; ativo: number; metodo?: string };
 
 const dir = path.join(process.cwd(), "data");
 mkdirSync(dir, { recursive: true });
@@ -48,6 +48,14 @@ adicionarColuna("itens", "estoque_minimo", "INTEGER NOT NULL DEFAULT 0");
 const colunasMesasTipo = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("mesas", "tipo", "TEXT NOT NULL DEFAULT 'mesa'");
 adicionarColuna("mesas", "cliente_nome", "TEXT NOT NULL DEFAULT ''");
+adicionarColuna("usuarios", "login", "TEXT");
+adicionarColuna("usuarios", "senha_hash", "TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS usuarios_login ON usuarios(lower(login)) WHERE login IS NOT NULL AND login<>''");
+adicionarColuna("mesas", "cliente_telefone", "TEXT NOT NULL DEFAULT ''");
+adicionarColuna("mesas", "cliente_endereco", "TEXT NOT NULL DEFAULT ''");
+adicionarColuna("mesas", "entrega_estado", "TEXT NOT NULL DEFAULT ''");
+adicionarColuna("mesas", "taxa_entrega_centavos", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("pagamentos", "taxa_entrega_centavos", "INTEGER NOT NULL DEFAULT 0");
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -57,6 +65,15 @@ export function conferirPin(pin: string, guardado: string) {
   const [salt, hash] = guardado.split(":");
   const calculado = scryptSync(pin, salt, 64);
   return timingSafeEqual(calculado, Buffer.from(hash, "hex"));
+}
+export const hashSenha = hashPin;
+export function conferirSenha(senha: string, guardado: string | null | undefined) {
+  if (!guardado) return false;
+  return conferirPin(senha, guardado);
+}
+export function configValor(chave: string, padrao = "") {
+  const linha = db.prepare("SELECT valor FROM configuracoes WHERE chave=?").get(chave) as { valor: string } | undefined;
+  return linha?.valor ?? padrao;
 }
 const agora = () => new Date().toISOString();
 export function registrar(tipo: string, usuarioId: number | null, detalhe: string) {
@@ -107,6 +124,9 @@ function semear() {
     nome_estabelecimento: "CodariaFood",
     bloqueio_estoque: "nao",
     controla_estoque: "nao",
+    login_todos: "nao",
+    acesso_garcom: "texto_senha",
+    taxa_entrega_centavos: "0",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -116,6 +136,9 @@ function semear() {
 semear();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('bloqueio_estoque','nao')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('controla_estoque','nao')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('login_todos','nao')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('acesso_garcom','texto_senha')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('taxa_entrega_centavos','0')").run();
 function garantirBalcao() {
   const existe = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE tipo='balcao'").get() as { n: number };
   if (existe.n > 0) return;
@@ -128,6 +151,18 @@ function garantirBalcao() {
   db.prepare("UPDATE mesas SET tipo='balcao',area_id=? WHERE numero BETWEEN 901 AND 910").run(area.id);
 }
 garantirBalcao();
+function garantirEntrega() {
+  const existe = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE tipo='entrega'").get() as { n: number };
+  if (existe.n > 0) return;
+  let area = db.prepare("SELECT id FROM areas WHERE nome='Entrega'").get() as { id: number } | undefined;
+  if (!area) {
+    const r = db.prepare("INSERT INTO areas(nome,numero_inicial,quantidade) VALUES('Entrega',951,10)").run();
+    area = { id: Number(r.lastInsertRowid) };
+  }
+  for (let i = 0; i < 10; i++) db.prepare("INSERT OR IGNORE INTO mesas(area_id,numero,tipo) VALUES(?,?,'entrega')").run(area.id, 951 + i);
+  db.prepare("UPDATE mesas SET tipo='entrega',area_id=? WHERE numero BETWEEN 951 AND 960").run(area.id);
+}
+garantirEntrega();
 export const caminhoBanco = path.join(dir, "codariafood.db");
 const pinsDeFabrica = ["1000", "2000", "3000", "4001", "4002"];
 export function pinsPadraoAtivos() {
@@ -135,13 +170,14 @@ export function pinsPadraoAtivos() {
   return usuarios.filter((u) => pinsDeFabrica.some((pin) => conferirPin(pin, u.pin_hash))).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel }));
 }
 export function donoUsaPinPadrao() {
-  const donos = db.prepare("SELECT pin_hash FROM usuarios WHERE ativo=1 AND papel='dono'").all() as any[];
+  const donos = db.prepare("SELECT pin_hash,senha_hash FROM usuarios WHERE ativo=1 AND papel='dono'").all() as any[];
+  if (donos.some((u) => u.senha_hash)) return false;
   return donos.some((u) => conferirPin("1000", u.pin_hash));
 }
 
 const segredo = process.env.SESSION_SECRET || "codariafood-local-troque-esta-chave";
-export function criarSessao(usuario: Usuario) {
-  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+export function criarSessao(usuario: Usuario, metodo = "pin") {
+  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
@@ -154,7 +190,8 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
   try {
     const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
     if (dados.exp < Date.now()) return null;
-    return (db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario) || null;
+    const usuario = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario | undefined;
+    return usuario ? { ...usuario, metodo: dados.metodo || "pin" } : null;
   } catch { return null; }
 }
 export const rotasTesteAtivas = () => process.env.CODARIAFOOD_ROTAS_TESTE === "1";
@@ -261,13 +298,13 @@ export function estado(usuario: Usuario) {
   const mesas = db.prepare("SELECT m.*, a.nome AS area, u.nome AS aberta_por_nome, cu.nome AS checkout_por_nome, ccu.nome AS checkout_confirmado_por_nome, lu.nome AS liberada_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por LEFT JOIN usuarios cu ON cu.id=m.checkout_por LEFT JOIN usuarios ccu ON ccu.id=m.checkout_confirmado_por LEFT JOIN usuarios lu ON lu.id=m.liberada_por ORDER BY m.numero").all() as any[];
   for (const mesa of mesas) {
     const daMesa = pedidos.filter((p) => p.mesa_numero === mesa.numero && (!mesa.aberta_em || p.feito_em >= mesa.aberta_em));
-    mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0);
+    mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0) + (mesa.estado === 'livre' ? 0 : mesa.taxa_entrega_centavos || 0);
     mesa.pedidos_abertos = daMesa.filter((p) => p.estado !== "entregue").length;
     mesa.pedidos_prontos = daMesa.filter((p) => p.estado === "finalizado").length;
   }
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();
-  const usuarios = usuario.papel === "dono" ? db.prepare("SELECT id,nome,papel,ativo FROM usuarios ORDER BY papel,nome").all() : [];
+  const usuarios = usuario.papel === "dono" ? (db.prepare("SELECT id,nome,papel,ativo,login,senha_hash FROM usuarios ORDER BY papel,nome").all() as any[]).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo, login: u.login || "", tem_senha: Boolean(u.senha_hash) })) : [];
   const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
   const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
   if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };

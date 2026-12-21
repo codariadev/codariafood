@@ -22,8 +22,8 @@ async function agir(cookie, corpo, esperado = 200) {
 }
 const dono = await entrar("1000");
 let dados = await estado(dono.cookie);
-afirmar(dados.areas.length === 3, "áreas interna, externa e balcão existem");
-afirmar(dados.mesas.length === 45 && dados.mesas.filter((m) => m.tipo === "balcao").length === 10, "35 mesas e 10 comandas de balcão configuradas");
+afirmar(dados.areas.length === 4, "áreas interna, externa, balcão e entrega existem");
+afirmar(dados.mesas.length === 55 && dados.mesas.filter((m) => m.tipo === "balcao").length === 10 && dados.mesas.filter((m) => m.tipo === "entrega").length === 10, "35 mesas, 10 comandas de balcão e 10 de entrega configuradas");
 afirmar(dados.itens.length >= 5, "cardápio base existe");
 await agir(dono.cookie, { acao: "salvar_config", config: { pagamento_modo: "caixa", repasse_modo: "quem_abriu", repasse_base: "mesa", repasse_percentual: "10", cooldown_minutos: "5", cooldown_teto_mesas: "6" } });
 dados = await agir(dono.cookie, { acao: "salvar_item", id: 0, categoria_id: dados.categorias[0].id, nome: "Item de teste", preco_centavos: 1234, opcionais: "queijo", retiradas: "cebola" });
@@ -285,4 +285,61 @@ afirmar(csvNegado.status === 403, "recepcionista não exporta financeiro");
 const backupResposta = await fetch(`${base}/api/exportar?tipo=backup`, { headers: { Cookie: dono.cookie } });
 const backupBytes = new Uint8Array(await backupResposta.arrayBuffer());
 afirmar(backupResposta.ok && backupBytes.length > 1000 && new TextDecoder().decode(backupBytes.slice(0, 15)).includes("SQLite format"), "dono baixa backup do banco SQLite");
+
+await agir(dono.cookie, { acao: "salvar_config", config: { taxa_entrega_centavos: "800" } });
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 951, cliente_nome: "João" }, 400);
+let estadoEntrega = await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 951, cliente_nome: "João", cliente_telefone: "(48) 99999-0000", cliente_endereco: "Rua das Flores, 123, Centro" });
+const entrega951 = estadoEntrega.mesas.find((m) => m.numero === 951);
+afirmar(entrega951.tipo === "entrega" && entrega951.entrega_estado === "preparando" && entrega951.taxa_entrega_centavos === 800 && entrega951.total_centavos === 800, "entrega aberta com cliente, endereço e taxa configurada");
+estadoEntrega = await agir(recepcao.cookie, { acao: "criar_pedido", numero: 951, itens: [{ item_id: xis.id, quantidade: 1 }] });
+const pedidoEntrega = estadoEntrega.pedidos.find((p) => p.mesa_numero === 951 && p.estado === "feito");
+afirmar(estadoEntrega.mesas.find((m) => m.numero === 951).total_centavos === xis.preco_centavos + 800, "total da entrega soma itens mais taxa");
+await agir(cozinha.cookie, { acao: "iniciar_preparo", pedido_id: pedidoEntrega.id });
+await agir(cozinha.cookie, { acao: "finalizar_pedido", pedido_id: pedidoEntrega.id });
+await agir(garcom.cookie, { acao: "entregar_pedido", pedido_id: pedidoEntrega.id });
+estadoEntrega = await agir(recepcao.cookie, { acao: "entrega_estado", numero: 951, entrega_estado: "saiu" });
+afirmar(estadoEntrega.mesas.find((m) => m.numero === 951).entrega_estado === "saiu", "entrega marcada como saiu para entrega");
+estadoEntrega = await agir(recepcao.cookie, { acao: "entrega_estado", numero: 951, entrega_estado: "entregue" });
+afirmar(estadoEntrega.mesas.find((m) => m.numero === 951).entrega_estado === "entregue", "entrega marcada como entregue");
+await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 951, forma: "pix", formas: [{ forma: "pix", valor_centavos: xis.preco_centavos }] }, 400);
+estadoEntrega = await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 951, forma: "pix" });
+afirmar(estadoEntrega.pagamento.taxa_entrega_centavos === 800 && estadoEntrega.pagamento.total_centavos === xis.preco_centavos + 800, "checkout da entrega cobra a taxa no total");
+await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 951 });
+async function entrarSenha(usuario, senha, esperado = 200) {
+  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usuario, senha }) });
+  const dadosLogin = await r.json();
+  afirmar(r.status === esperado, `login com usuário ${usuario} retornou ${r.status}${dadosLogin.erro ? `: ${dadosLogin.erro}` : ""}`);
+  return { cookie: r.headers.get("set-cookie")?.split(";")[0] || "", usuario: dadosLogin.usuario };
+}
+async function entrarPinEsperado(pin, esperado) {
+  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
+  const dadosLogin = await r.json();
+  afirmar(r.status === esperado, `login com PIN retornou ${r.status}${dadosLogin.erro ? `: ${dadosLogin.erro}` : ""}`);
+  return dadosLogin;
+}
+const donoId = (await estado(dono.cookie)).usuarios.find((u) => u.papel === "dono").id;
+await agir(dono.cookie, { acao: "salvar_usuario", id: donoId, nome: "Dono", papel: "dono", pin: "", login: "dono.teste", senha: "senha123", ativo: true });
+const donoSenha = await entrarSenha("dono.teste", "senha123");
+afirmar(donoSenha.usuario.papel === "dono", "dono entra com usuário e senha");
+await entrarSenha("dono.teste", "errada123", 401);
+await entrarPinEsperado("1000", 403);
+const pinsDepois = await (await fetch(`${base}/api/login`)).json();
+afirmar(pinsDepois.mostrar_pins_padrao === false, "PINs padrão somem da tela quando o dono tem senha");
+const garcomPin = await entrar("4001");
+afirmar(garcomPin.usuario.papel === "garcom", "garçom continua entrando pelo PIN rápido");
+const garcomId = (await estado(dono.cookie)).usuarios.find((u) => u.nome === "Garçom 1").id;
+await agir(dono.cookie, { acao: "salvar_usuario", id: garcomId, nome: "Garçom 1", papel: "garcom", pin: "", login: "garcom.teste", senha: "garcom123", ativo: true });
+await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "texto_senha" } });
+await entrarPinEsperado("4001", 403);
+const garcomSenha = await entrarSenha("garcom.teste", "garcom123");
+afirmar(garcomSenha.usuario.papel === "garcom", "no modo texto e senha, garçom com senha entra por identificador e senha");
+await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "pin_fixo" } });
+const garcomPinFixo = await entrar("4001");
+afirmar(garcomPinFixo.usuario.papel === "garcom", "no modo PIN em ponto fixo, garçom entra pelo PIN mesmo tendo senha");
+afirmar((await estado(garcomPinFixo.cookie)).usuario.metodo === "pin", "sessão do ponto fixo sabe que entrou pelo PIN");
+const garcom2Id = (await estado(dono.cookie)).usuarios.find((u) => u.nome === "Garçom 2").id;
+await agir(dono.cookie, { acao: "salvar_usuario", id: garcom2Id, nome: "Garçom 2", papel: "garcom", pin: "", login: "garcom2@email.com", senha: "garcom456", ativo: true });
+await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "texto_senha" } });
+const garcomEmail = await entrarSenha("garcom2@email.com", "garcom456");
+afirmar(garcomEmail.usuario.papel === "garcom", "identificador pode ser e-mail");
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");

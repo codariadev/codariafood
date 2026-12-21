@@ -51,6 +51,9 @@ function Icone({ nome }: { nome: string }) {
 export default function Home({ rota = "geral" }: { rota?: string }) {
   const [estado, setEstado] = useState<Estado>(null);
   const [pin, setPin] = useState("");
+  const [loginModo, setLoginModo] = useState<"senha" | "pin">("senha");
+  const [loginUsuario, setLoginUsuario] = useState("");
+  const [loginSenha, setLoginSenha] = useState("");
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   useEffect(() => {
@@ -67,7 +70,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [config, setConfig] = useState<any>({});
   const [item, setItem] = useState<any>({ id: 0, categoria_id: "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" });
   const [categoria, setCategoria] = useState("");
-  const [pessoa, setPessoa] = useState<any>({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true });
+  const [pessoa, setPessoa] = useState<any>({ id: 0, nome: "", papel: "garcom", pin: "", login: "", senha: "", ativo: true });
   const [aba, setAba] = useState("operacao");
   const [mesaSelecionada, setMesaSelecionada] = useState<number | null>(null);
   const [pedidoSelecionado, setPedidoSelecionado] = useState<number | null>(null);
@@ -139,10 +142,12 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
   async function entrar() {
     setErro("");
-    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin, rota }) });
+    const corpoLogin = loginModo === "senha" ? { usuario: loginUsuario, senha: loginSenha, rota } : { pin, rota };
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoLogin) });
     const dados = await r.json();
     if (!r.ok) return setErro(dados.erro || "Não foi possível entrar");
     setPin("");
+    setLoginSenha("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     carregar();
@@ -218,7 +223,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         return null;
       }
       aplicar(dados);
-      setAviso(`Pedido da mesa ${numero} enviado para a cozinha`);
+      const atual = estadoRef.current;
+      if (atual?.usuario?.papel === "garcom" && atual.usuario.metodo === "pin" && atual.config.acesso_garcom === "pin_fixo") {
+        setAviso(`Pedido da mesa ${numero} enviado para a cozinha. Voltando para o login...`);
+        setTimeout(() => sair(), 1400);
+      } else setAviso(`Pedido da mesa ${numero} enviado para a cozinha`);
       return dados;
     } catch {
       const item = { cliente_uuid: clienteUuid, numero, itens, feito_em: feitoEm, garcom_nome: estadoRef.current?.usuario?.nome || "" };
@@ -324,13 +333,24 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       <section className="cartao" style={{ width: "100%", maxWidth: 430 }}>
         <img src="/icon.svg" alt="CodariaFood" width={76} height={76} style={{ borderRadius: 18, display: "block" }} />
         <p style={{ color: "#a78bfa", fontWeight: 800, margin: "12px 0 0", letterSpacing: 1 }}>CODARIAFOOD</p>
-        <h1 style={{ fontSize: 40, margin: "10px 0" }}>Entrar com PIN{rota !== "geral" ? ` · /${rota}` : ""}</h1>
-        <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Cada pessoa tem o próprio PIN. O sistema registra quem fez cada ação.</p>
-        <label className="rotulo">Seu PIN</label>
-        <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
+        <h1 style={{ fontSize: 40, margin: "10px 0" }}>Entrar{rota !== "geral" ? ` · /${rota}` : ""}</h1>
+        <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Dono e caixa entram com usuário e senha. Garçom e cozinha podem usar o PIN rápido. O sistema registra quem fez cada ação.</p>
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          <button className={loginModo === "senha" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("senha")}>Usuário e senha</button>
+          <button className={loginModo === "pin" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("pin")}>PIN rápido</button>
+        </div>
+        {loginModo === "senha" ? <>
+          <label className="rotulo">Usuário, e-mail, apelido ou celular</label>
+          <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(e.target.value.replace(/\s/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
+          <label className="rotulo">Senha</label>
+          <input type="password" autoComplete="current-password" value={loginSenha} onChange={(e) => setLoginSenha(e.target.value)} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
+        </> : <>
+          <label className="rotulo">Seu PIN</label>
+          <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
+        </>}
         {erro && <p style={{ color: "#fca5a5" }}>{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        {mostrarPinsPadrao && <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Troque os PINs nas configurações do dono.</p>}
+        {mostrarPinsPadrao && <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Depois cadastre usuário e senha do dono em Equipe.</p>}
       </section>
     </main>
   );
@@ -342,10 +362,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const mesasVisiveis = garcom ? mesasAbertas : estado.mesas;
   const mesaAtual = estado.mesas.find((m: any) => m.numero === mesaSelecionada) || null;
   const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero && (!mesaAtual.aberta_em || p.feito_em >= mesaAtual.aberta_em)) : [];
-  const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0);
+  const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0) + (mesaAtual?.taxa_entrega_centavos || 0);
   const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
   const controlaEstoque = estado.config.controla_estoque === "sim";
-  const nomeMesa = (mesa: any) => mesa?.tipo === "balcao" ? `Balcão ${mesa.numero - 900}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : `Mesa ${mesa?.numero}`;
+  const nomeMesa = (mesa: any) => mesa?.tipo === "balcao" ? `Balcão ${mesa.numero - 900}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : mesa?.tipo === "entrega" ? `Entrega ${mesa.numero - 950}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : `Mesa ${mesa?.numero}`;
   const rotuloEstoque = (i: any) => {
     if (!controlaEstoque || i.estoque_quantidade === null || i.estoque_quantidade === undefined) return null;
     if (i.estoque_quantidade <= 0) return { texto: "sem estoque", cor: "#fca5a5" };
@@ -374,7 +394,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const subtotalCheckout = linhasCheckout.reduce((soma: number, linha: any) => soma + linha.preco_centavos * linha.quantidade, 0);
   const descontoCheckout = checkoutPdv ? paraCentavos(checkoutPdv.desconto) ?? 0 : 0;
   const acrescimoCheckout = checkoutPdv ? paraCentavos(checkoutPdv.acrescimo) ?? 0 : 0;
-  const totalCheckout = subtotalCheckout - descontoCheckout + acrescimoCheckout;
+  const taxaEntregaCheckout = mesaAtual?.taxa_entrega_centavos || 0;
+  const totalCheckout = subtotalCheckout - descontoCheckout + acrescimoCheckout + taxaEntregaCheckout;
   const parciaisCheckout: any[] = checkoutPdv?.parciais || [];
   const pagoParcialCheckout = parciaisCheckout.reduce((soma: number, parte: any) => soma + parte.valor_centavos, 0);
   const restanteCheckout = totalCheckout - pagoParcialCheckout;
@@ -401,7 +422,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const mesa = atual?.mesas.find((m: any) => m.numero === checkoutPdv.numero);
     const base = atual && mesa ? atual.pedidos.filter((pedido: any) => pedido.mesa_numero === mesa.numero && (!mesa.aberta_em || pedido.feito_em >= mesa.aberta_em)).reduce((soma: number, pedido: any) => soma + pedido.total_centavos, 0) : 0;
     const subtotal = base + checkoutPdv.itensAdicionados.reduce((soma: number, linha: any) => soma + linha.preco_centavos * linha.quantidade, 0);
-    const total = subtotal - desconto + acrescimo;
+    const taxaEntrega = mesa?.taxa_entrega_centavos || 0;
+    const total = subtotal - desconto + acrescimo + taxaEntrega;
     if (total < 0) { setErro("Desconto maior que o subtotal mais acréscimo"); return; }
     const parciais = [...(checkoutPdv.parciais || [])];
     const pagoParcial = parciais.reduce((soma: number, parte: any) => soma + parte.valor_centavos, 0);
@@ -425,7 +447,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais }, `Checkout da mesa ${checkoutPdv.numero} finalizado; aguardando limpeza`);
     if (dados) {
       fecharCheckoutPdv();
-      setRecibo({ titulo: "Recibo", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesaRecibo, quando: new Date().toISOString(), quem: estado.usuario.nome, itens: itensRecibo, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, total_centavos: total, formas: dados.pagamento?.formas || parciais, troco_centavos: dados.pagamento?.troco_centavos ?? null });
+      setRecibo({ titulo: "Recibo", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesaRecibo, quando: new Date().toISOString(), quem: estado.usuario.nome, itens: itensRecibo, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, formas: dados.pagamento?.formas || parciais, troco_centavos: dados.pagamento?.troco_centavos ?? null });
     }
   }
 
@@ -769,6 +791,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                     <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>{reais(subtotalCheckout)}</strong></div>
                     <div style={{ display: "flex", justifyContent: "space-between", color: "#6ee7b7" }}><span>Desconto</span><strong>− {reais(descontoCheckout)}</strong></div>
                     <div style={{ display: "flex", justifyContent: "space-between", color: "#fcd34d" }}><span>Acréscimo</span><strong>+ {reais(acrescimoCheckout)}</strong></div>
+                    {taxaEntregaCheckout > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: "#93c5fd" }}><span>Taxa de entrega</span><strong>+ {reais(taxaEntregaCheckout)}</strong></div>}
                     {totalCheckout < 0 && <p style={{ color: "#fca5a5", fontWeight: 800, margin: 0 }}>Desconto maior que o subtotal mais acréscimo.</p>}
                   </div>
                 </div>
@@ -817,6 +840,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     {impressao.subtotal_centavos !== undefined && <div className="impressao-linha"><span>Subtotal</span><span>{reais(impressao.subtotal_centavos)}</span></div>}
     {impressao.desconto_centavos > 0 && <div className="impressao-linha"><span>Desconto</span><span>− {reais(impressao.desconto_centavos)}</span></div>}
     {impressao.acrescimo_centavos > 0 && <div className="impressao-linha"><span>Acréscimo</span><span>+ {reais(impressao.acrescimo_centavos)}</span></div>}
+    {impressao.taxa_entrega_centavos > 0 && <div className="impressao-linha"><span>Taxa de entrega</span><span>+ {reais(impressao.taxa_entrega_centavos)}</span></div>}
     <div className="impressao-linha impressao-total"><span>Total</span><span>{reais(impressao.total_centavos)}</span></div>
     {impressao.formas?.map((f: any, indice: number) => <div key={indice} className="impressao-linha"><span>{{ dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" }[f.forma as string] || f.forma}</span><span>{reais(f.valor_centavos)}</span></div>)}
     {impressao.troco_centavos > 0 && <div className="impressao-linha"><span>Troco</span><span>{reais(impressao.troco_centavos)}</span></div>}
