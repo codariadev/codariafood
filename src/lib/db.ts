@@ -415,10 +415,12 @@ export function estado(usuario: Usuario) {
   for (const [chave, valor] of Object.entries(configBruta)) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
     if (chave.startsWith("assinatura_")) continue;
+    if (chave === "senha_mestre_hash") continue;
     config[chave] = valor;
   }
   config.sincronia_ativa = configBruta.sincronia_ativa || "nao";
   config.sincronia_endereco = process.env.CODARIAFOOD_SINCRONIA_URL || configBruta.sincronia_endereco || "";
+  config.senha_mestre_definida = configBruta.senha_mestre_hash ? "sim" : "nao";
   config.sincronia_tem_chave = process.env.CODARIAFOOD_SINCRONIA_CHAVE || configBruta.sincronia_chave ? "sim" : "nao";
   const pedidosBrutos = db.prepare(`SELECT p.*, g.nome AS garcom_nome, pp.nome AS preparo_por_nome, fp.nome AS finalizado_por_nome, ep.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios pp ON pp.id=p.preparo_por LEFT JOIN usuarios fp ON fp.id=p.finalizado_por LEFT JOIN usuarios ep ON ep.id=p.entregue_por WHERE p.estado<>'entregue' OR p.entregue_em >= datetime('now','-1 day') ORDER BY p.id`).all() as any[];
   const itensPedido = db.prepare("SELECT * FROM pedido_itens ORDER BY id").all() as any[];

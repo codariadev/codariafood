@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { conferirSenha, criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
@@ -131,6 +131,22 @@ export async function POST(req: NextRequest) {
       }
       registrar("usuario_salvo", usuario.id, `${nome} (${papel})`);
     } else if (acao === "salvar_config") {
+      const hashMestre = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+      const senhaMestre = String(corpo.senha_mestre || "");
+      const novaSenhaMestre = String(corpo.nova_senha_mestre || "");
+      const cfgEnviada = (corpo.config || {}) as Record<string, unknown>;
+      const atualCfg = (chave: string) => (db.prepare("SELECT valor FROM configuracoes WHERE chave=?").get(chave) as { valor: string } | undefined)?.valor || "";
+      const mexeSensivel = ("sincronia_ativa" in cfgEnviada && texto(cfgEnviada.sincronia_ativa, 40) !== (atualCfg("sincronia_ativa") || "nao"))
+        || ("sincronia_endereco" in cfgEnviada && texto(cfgEnviada.sincronia_endereco, 500).replace(/\/+$/, "") !== atualCfg("sincronia_endereco"))
+        || Boolean(String(cfgEnviada.sincronia_chave || "").trim());
+      if (novaSenhaMestre && novaSenhaMestre.length < 8) return erro("A senha mestre deve ter pelo menos 8 caracteres");
+      if (hashMestre && (mexeSensivel || novaSenhaMestre)) {
+        const origemMestre = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+        if (!dentroDoLimitePublico(`senha-mestre:${origemMestre}`, 20, 60000)) return erro("Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", 429);
+        if (!conferirSenha(senhaMestre, hashMestre)) return erro("Esta configuração só muda com a senha mestre da Codaria. Nada foi alterado.", 403);
+      }
+      if (!hashMestre && mexeSensivel && !novaSenhaMestre) return erro("Defina a senha mestre da Codaria ao colocar o código: é ela que protege esta configuração depois.", 403);
+      if (novaSenhaMestre) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('senha_mestre_hash',?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(hashSenha(novaSenhaMestre));
       const permitidas: Record<string, string[]> = {
         pagamento_modo: ["caixa", "mesa"],
         repasse_modo: ["compartilhado", "quem_abriu", "quem_entregou"],
@@ -204,6 +220,8 @@ export async function POST(req: NextRequest) {
     } else if (acao === "sincronizar_agora") {
       respostaExtra = { sincronia_resultado: await sincronizarAgora() };
     } else if (acao === "restaurar_nuvem") {
+      const hashMestreRestaurar = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+      if (hashMestreRestaurar && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreRestaurar)) return erro("Restaurar a cópia da nuvem só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer baixar a cópia da nuvem. Os dados atuais ficam guardados em backup e a cópia vale ao reiniciar o sistema.");
       respostaExtra = { restauracao: await restaurarDaNuvem(usuario.id) };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {

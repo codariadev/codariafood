@@ -13,6 +13,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
+  const [senhaMestre, setSenhaMestre] = useState("");
+  const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
   useEffect(() => {
     if (modal !== "config-app") return;
@@ -605,13 +607,17 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Endereço do serviço<input placeholder="https://..." value={config.sincronia_endereco || ""} onChange={(e) => setConfig({ ...config, sincronia_endereco: e.target.value })} /></label>
             <label>Chave de acesso do restaurante<input type="password" autoComplete="off" placeholder={config.sincronia_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.sincronia_chave || ""} onChange={(e) => setConfig({ ...config, sincronia_chave: e.target.value })} /></label>
           </div>
-          <p style={{ color: "#9ca3af" }}>Endereço e chave vêm da Codaria na implantação. A chave nunca aparece nas telas da equipe.</p>
+          <p style={{ color: "#9ca3af" }}>Endereço e código vêm da Codaria na implantação: o código é gerado no painel Admin CodariaFood e colado aqui pelo login do dono. Depois de colocado, esta configuração só muda com a senha mestre da Codaria; o dono não altera. A chave nunca aparece nas telas da equipe.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 12 }}>
+            {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
+            <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="new-password" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
+          </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); } }}>Salvar</button>
-            <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config }, "Configurações salvas"); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar</button>
+            <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); setSenhaMestre(""); setNovaSenhaMestre(""); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
             {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia da nuvem</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
               <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
             </>}
           </div>
