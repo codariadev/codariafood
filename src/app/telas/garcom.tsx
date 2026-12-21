@@ -7,13 +7,6 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
   return (
     <>
         {aba === "operacao" && <>
-          {painelGarcom && <section className="cartao" style={{ marginBottom: 14, borderColor: "rgba(167,139,250,.55)" }}>
-            <h2 style={{ marginTop: 0 }}>Acompanhar pedidos</h2>
-            <p style={{ color: "#9ca3af", marginTop: 0 }}>Ponto fixo sem garçom logado: monte o pedido e confirme com seu PIN. Para entregar um pedido pronto, o PIN identifica quem entregou.</p>
-            {fila.length === 0 ? <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido em andamento agora.</p> : <div style={{ display: "grid", gap: 8 }}>
-              {fila.map((p: any) => { const mesa = estado.mesas.find((m: any) => m.numero === p.mesa_numero); return <div key={p.id} className="painel-linha"><strong>Pedido {p.id} · {mesa ? nomeMesa(mesa) : `Mesa ${p.mesa_numero}`}</strong><span>{p.estado === "finalizado" ? "Pronto para entregar" : p.estado === "preparo" ? "Em preparo na cozinha" : "Aguardando preparo"}</span><span>{hora(p.feito_em)}</span></div>; })}
-            </div>}
-          </section>}
           {fila.some((p: any) => p.estado === "finalizado") && <section className="cartao" style={{ borderColor: "rgba(52,211,153,.55)" }}>
             <h2 style={{ marginTop: 0, color: "#6ee7b7" }}>Pedidos prontos para entregar</h2>
             <div style={{ display: "grid", gap: 12 }}>{fila.filter((p: any) => p.estado === "finalizado").map((p: any) => cartaoPedido(p))}</div>

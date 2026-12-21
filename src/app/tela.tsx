@@ -545,9 +545,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
       {itensDoPedido(pedido, false, compacto)}
-      {marcos(pedido, compacto)}
-      <button className="secundario" style={{ marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
-      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>Entreguei na mesa</button>}
+      <button className="secundario" style={{ width: "100%", marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
+      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{width: "100%", marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>Entreguei na mesa</button>}
     </article>;
   }
 
