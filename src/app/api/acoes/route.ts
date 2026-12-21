@@ -4,6 +4,9 @@ import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
 import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
+import { agendarSincronia, enderecoValido, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
+
+agendarSincronia();
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
 const texto = (v: unknown, max = 80) => String(v || "").trim().slice(0, max);
@@ -33,7 +36,7 @@ export async function POST(req: NextRequest) {
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
 
   try {
@@ -139,6 +142,7 @@ export async function POST(req: NextRequest) {
         login_todos: ["sim", "nao"],
         acesso_garcom: ["texto_senha", "pin_fixo"],
         backup_automatico: ["sim", "nao"],
+        sincronia_ativa: ["sim", "nao"],
         primeiro_uso_concluido: ["sim", "nao"],
       };
       const numericas: Record<string, [number, number]> = {
@@ -152,6 +156,18 @@ export async function POST(req: NextRequest) {
         if (chave === "backup_pasta") {
           const pasta = texto(valor, 300);
           db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, pasta);
+          continue;
+        }
+        if (chave === "sincronia_tem_chave") continue;
+        if (chave === "sincronia_endereco") {
+          const endereco = texto(valor, 500).replace(/\/+$/, "");
+          if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da sincronia começando com https://");
+          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, endereco);
+          continue;
+        }
+        if (chave === "sincronia_chave") {
+          const chaveAcesso = String(valor || "").trim().slice(0, 300);
+          if (chaveAcesso) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso);
           continue;
         }
         if (chave === "url_apk_garcom") {
@@ -179,6 +195,11 @@ export async function POST(req: NextRequest) {
     } else if (acao === "backup_agora") {
       const destino = fazerBackup(true);
       respostaExtra = { backup: destino };
+    } else if (acao === "sincronizar_agora") {
+      respostaExtra = { sincronia_resultado: await sincronizarAgora() };
+    } else if (acao === "restaurar_nuvem") {
+      if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer baixar a cópia da nuvem. Os dados atuais ficam guardados em backup e a cópia vale ao reiniciar o sistema.");
+      respostaExtra = { restauracao: await restaurarDaNuvem(usuario.id) };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado das comandas", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
@@ -505,7 +526,8 @@ export async function POST(req: NextRequest) {
       registrar("pedido_entregue", usuario.id, `Pedido ${pedidoId} entregue por ${usuario.nome}`);
     } else return erro("Ação desconhecida");
   } catch (e) {
-    return erro(e instanceof Error ? e.message : "Erro ao salvar", 500);
+    const mensagem = e instanceof Error ? e.message : "Erro ao salvar";
+    return erro(mensagem, mensagem.includes("operação em andamento") ? 409 : 500);
   }
   avisar(acao, usuario.nome);
   return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });

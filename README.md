@@ -152,3 +152,27 @@ PIN de outro papel é recusado na tela errada e as permissões continuam conferi
 O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. Depois de subir o arquivo para o armazenamento escolhido, cole o endereço em Configurações → App do garçom e cozinha, no painel do dono, ou defina `CODARIAFOOD_APK_URL` no ambiente antes da primeira subida. O QR de download aparece nesse mesmo modal.
 
 A cozinha usa o próprio sistema instalável pelo navegador: abra o endereço do caixa no tablet ou monitor, toque em instalar o app ou adicionar à tela inicial e entre com o PIN da cozinha. Se a cozinha for um monitor secundário do próprio computador do caixa, não precisa de PIN: na Operação, o botão Abrir cozinha abre a tela da cozinha em outra janela já autorizada por quem está no caixa, só com permissão de ver a fila, preparar e finalizar. Fechar a janela encerra esse acesso.
+
+## Cópia na nuvem (sincronia)
+
+O caixa é a fonte da verdade e funciona sem internet igual. Com a sincronia ligada em Configurações → Cópia na nuvem, quando há internet o sistema envia para o serviço configurado uma cópia completa dos dados e os registros novos, de forma incremental. Sem internet, os envios ficam numa fila guardada no próprio banco e sobem sozinhos quando a conexão volta; reenviar não duplica, porque cada item tem uma chave única e o serviço confirma o que aceitou. O dono vê o estado na tela: sincronizado, aguardando internet ou erro, com os últimos envios registrados.
+
+Endereço e chave de acesso são configuráveis pelo dono na tela ou pelas variáveis `CODARIAFOOD_SINCRONIA_URL` e `CODARIAFOOD_SINCRONIA_CHAVE` no ambiente. Nenhum endereço nem credencial fica no código. O endereço precisa ser `https://` (http só é aceito em localhost, para teste). A chave nunca aparece nas telas da equipe.
+
+Restauração: numa instalação nova ou depois de o computador quebrar, o dono configura endereço e chave e usa Restaurar cópia da nuvem. O sistema baixa a última cópia, confere se é um banco válido, guarda os dados atuais em backup e prepara a cópia para valer ao reiniciar o sistema; o banco anterior também fica guardado na pasta `data`. Com comanda aberta ou aguardando liberação, a restauração é recusada: a nuvem nunca sobrescreve a operação em andamento.
+
+Atualização: a sincronia também confere se há versão nova e só avisa o dono na tela. Nada é aplicado sozinho.
+
+### Contrato do serviço de nuvem
+
+O cliente fala com um serviço HTTP simples, com a chave do restaurante no cabeçalho `Authorization: Bearer <chave>`:
+
+- `POST /sincronia/enviar` com `{ instalacao, versao, itens: [{ chave, tipo, criado_em, conteudo }] }`, onde `tipo` é `eventos` (registros novos, com `de`, `ate` e a lista) ou `snapshot` (cópia completa, com `nome`, `hash` e `conteudo_base64` do banco). Responde `{ aceitos: [chaves] }`. Item com chave já conhecida deve ser aceito de novo sem duplicar.
+- `GET /sincronia/ultimo?instalacao=<id>` responde `{ snapshot: { chave, criado_em, conteudo_base64 } }` com a cópia mais recente daquele restaurante.
+- `GET /sincronia/versao` responde `{ versao: "x.y.z" }` com a versão mais nova publicada.
+
+Para ligar no Neon: falta um serviço pequeno na frente do Neon Object Storage (e, se quiser acompanhamento de fora, do banco Neon) que implemente essas três rotas, valide a chave de cada restaurante e guarde snapshot e eventos por instalação. O cliente já está pronto contra esse contrato e foi testado com servidor simulado local, incluindo offline enfileirando e online enviando sem duplicar.
+
+## Som personalizado da cozinha
+
+Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado `cozinha.mp3` ou `cozinha.wav` na pasta `public/sons` do sistema instalado e reinicie o sistema. Quando o arquivo existe, ele toca no aviso da cozinha; sem arquivo, vale o bip gerado automaticamente, com a intensidade escolhida em Configurações → Avisos e impressão.

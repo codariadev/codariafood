@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "node:crypto";
-import { mkdirSync, readdirSync, statSync, unlinkSync, existsSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, unlinkSync, existsSync, renameSync } from "node:fs";
 import path from "node:path";
 
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
@@ -8,6 +8,13 @@ export type Usuario = { id: number; nome: string; papel: Papel; ativo: number; m
 
 const dir = path.join(process.cwd(), "data");
 mkdirSync(dir, { recursive: true });
+const restauracaoPendente = path.join(dir, "restauracao-pendente.db");
+if (existsSync(restauracaoPendente)) {
+  const atual = path.join(dir, "codariafood.db");
+  if (existsSync(atual)) renameSync(atual, path.join(dir, `antes-da-restauracao-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.db`));
+  for (const sufixo of ["-wal", "-shm"]) { try { unlinkSync(atual + sufixo); } catch { } }
+  renameSync(restauracaoPendente, atual);
+}
 export const db = new DatabaseSync(path.join(dir, "codariafood.db"));
 db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000;");
 db.exec(`
@@ -27,6 +34,8 @@ CREATE TABLE IF NOT EXISTS movimentacoes_caixa (id INTEGER PRIMARY KEY, turno_id
 CREATE TABLE IF NOT EXISTS pagamentos_formas (id INTEGER PRIMARY KEY, pagamento_id INTEGER NOT NULL REFERENCES pagamentos(id), forma TEXT NOT NULL, valor_centavos INTEGER NOT NULL, recebido_centavos INTEGER);
 CREATE TABLE IF NOT EXISTS repasses_pagos (id INTEGER PRIMARY KEY, garcom_id INTEGER NOT NULL REFERENCES usuarios(id), periodo TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT NOT NULL, valor_centavos INTEGER NOT NULL, pago_por INTEGER REFERENCES usuarios(id), pago_em TEXT NOT NULL, UNIQUE(garcom_id,periodo,inicio));
 CREATE TABLE IF NOT EXISTS despesas (id INTEGER PRIMARY KEY, descricao TEXT NOT NULL, valor_centavos INTEGER NOT NULL, vencimento TEXT NOT NULL, paga INTEGER NOT NULL DEFAULT 0, paga_em TEXT, criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sincronia_fila (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, conteudo TEXT NOT NULL, criado_em TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, ultimo_erro TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS sincronia_registro (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, enviado_em TEXT NOT NULL, detalhe TEXT NOT NULL DEFAULT '');
 `);
 function adicionarColuna(tabela: string, coluna: string, tipo: string) {
   const colunas = new Set((db.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name));
@@ -136,6 +145,9 @@ function semear() {
     backup_pasta: "",
     backup_retencao_dias: "14",
     url_apk_garcom: process.env.CODARIAFOOD_APK_URL || "",
+    sincronia_ativa: "nao",
+    sincronia_endereco: "",
+    sincronia_chave: "",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -156,6 +168,8 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_auto
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_pasta','')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_retencao_dias','14')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('url_apk_garcom',?)").run(process.env.CODARIAFOOD_APK_URL || "");
+for (const chave of ["sincronia_ativa", "sincronia_endereco", "sincronia_chave"]) db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES(?,'')").run(chave);
+if (!configValor("sincronia_ativa")) db.prepare("UPDATE configuracoes SET valor='nao' WHERE chave='sincronia_ativa'").run();
 if (!db.prepare("SELECT valor FROM configuracoes WHERE chave='primeiro_uso_concluido'").get()) {
   const nomeCasa = configValor("nome_estabelecimento", "CodariaFood");
   const donoComSenha = db.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel='dono' AND senha_hash IS NOT NULL AND senha_hash<>''").get() as { n: number };
@@ -390,7 +404,15 @@ export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 
   return atual.total <= maximo;
 }
 export function estado(usuario: Usuario) {
-  const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  const configBruta = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  const config: Record<string, string> = {};
+  for (const [chave, valor] of Object.entries(configBruta)) {
+    if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
+    config[chave] = valor;
+  }
+  config.sincronia_ativa = configBruta.sincronia_ativa || "nao";
+  config.sincronia_endereco = process.env.CODARIAFOOD_SINCRONIA_URL || configBruta.sincronia_endereco || "";
+  config.sincronia_tem_chave = process.env.CODARIAFOOD_SINCRONIA_CHAVE || configBruta.sincronia_chave ? "sim" : "nao";
   const pedidosBrutos = db.prepare(`SELECT p.*, g.nome AS garcom_nome, pp.nome AS preparo_por_nome, fp.nome AS finalizado_por_nome, ep.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios pp ON pp.id=p.preparo_por LEFT JOIN usuarios fp ON fp.id=p.finalizado_por LEFT JOIN usuarios ep ON ep.id=p.entregue_por WHERE p.estado<>'entregue' OR p.entregue_em >= datetime('now','-1 day') ORDER BY p.id`).all() as any[];
   const itensPedido = db.prepare("SELECT * FROM pedido_itens ORDER BY id").all() as any[];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itensPedido.filter((i) => i.pedido_id === p.id) }));
@@ -412,7 +434,16 @@ export function estado(usuario: Usuario) {
   const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
   if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };
   if (usuario.papel !== "dono") return base;
-  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos() };
+  const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
+  const sincronia = {
+    estado: config.sincronia_ativa !== "sim" ? "desligada" : configBruta.sincronia_estado || "aguardando_internet",
+    ultima: configBruta.sincronia_ultima || "",
+    erro: configBruta.sincronia_erro || "",
+    pendentes,
+    versao_nova: configBruta.sincronia_versao_nova || "",
+    registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
+  };
+  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos(), sincronia };
 }
 
 function inicioDoPeriodo(dias: number) {

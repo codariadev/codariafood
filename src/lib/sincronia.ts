@@ -1,0 +1,168 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import pacote from "../../package.json";
+import { db, configValor, registrar, fazerBackup } from "@/lib/db";
+
+export const versaoAtual = pacote.version;
+
+function gravarConfig(chave: string, valor: string) {
+  db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor);
+}
+export function enderecoSincronia() {
+  return (process.env.CODARIAFOOD_SINCRONIA_URL || configValor("sincronia_endereco", "")).trim().replace(/\/+$/, "");
+}
+function chaveSincronia() {
+  return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || configValor("sincronia_chave", "")).trim();
+}
+export function enderecoValido(endereco: string) {
+  try {
+    const url = new URL(endereco);
+    if (url.protocol === "https:") return true;
+    return url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  } catch { return false; }
+}
+function instalacao() {
+  let id = configValor("sincronia_instalacao", "");
+  if (!id) { id = randomUUID(); gravarConfig("sincronia_instalacao", id); }
+  return id;
+}
+function marcarEstado(estado: string, erro = "") {
+  gravarConfig("sincronia_estado", estado);
+  gravarConfig("sincronia_erro", erro.slice(0, 300));
+}
+function enfileirar(chave: string, tipo: string, conteudo: unknown) {
+  if (db.prepare("SELECT id FROM sincronia_registro WHERE chave=?").get(chave)) return;
+  db.prepare("INSERT OR IGNORE INTO sincronia_fila(chave,tipo,conteudo,criado_em) VALUES(?,?,?,?)").run(chave, tipo, JSON.stringify(conteudo), new Date().toISOString());
+}
+function enfileirarEventos() {
+  const ultimo = Number(configValor("sincronia_ultimo_evento", "0")) || 0;
+  const eventos = db.prepare("SELECT id,tipo,usuario_id,detalhe,criado_em FROM eventos WHERE id>? ORDER BY id LIMIT 500").all(ultimo) as any[];
+  if (!eventos.length) return;
+  const de = eventos[0].id;
+  const ate = eventos[eventos.length - 1].id;
+  enfileirar(`eventos:${instalacao()}:${de}-${ate}`, "eventos", { de, ate, eventos });
+}
+function enfileirarSnapshot() {
+  const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
+  if (ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
+  if (db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get()) return;
+  const pasta = path.join(process.cwd(), "data");
+  const temporario = path.join(pasta, `sincronia-${process.pid}-${Date.now()}.db`);
+  try {
+    db.exec(`VACUUM INTO '${temporario.replace(/'/g, "''")}'`);
+    const bytes = readFileSync(temporario);
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    if (hash === configValor("sincronia_ultimo_snapshot", "")) return;
+    enfileirar(`snapshot:${instalacao()}:${hash}`, "snapshot", { nome: "codariafood.db", hash, ate_evento: ultimoMovimento, conteudo_base64: bytes.toString("base64") });
+  } finally {
+    try { unlinkSync(temporario); } catch { }
+  }
+}
+async function chamar(caminho: string, opcoes: RequestInit = {}) {
+  const resposta = await fetch(`${enderecoSincronia()}${caminho}`, {
+    ...opcoes,
+    signal: AbortSignal.timeout(10000),
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${chaveSincronia()}`, ...(opcoes.headers || {}) },
+  });
+  const dados = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw new Error(dados.erro || `O serviço de sincronia respondeu ${resposta.status}`);
+  return dados;
+}
+function versaoMaisNova(nova: string, atual: string) {
+  const partes = (v: string) => v.split(".").map((n) => Number(n) || 0);
+  const a = partes(nova);
+  const b = partes(atual);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) > (b[i] || 0)) return true;
+    if ((a[i] || 0) < (b[i] || 0)) return false;
+  }
+  return false;
+}
+async function conferirVersao() {
+  try {
+    const dados = await chamar("/sincronia/versao");
+    const nova = String(dados.versao || "");
+    gravarConfig("sincronia_versao_nova", nova && versaoMaisNova(nova, versaoAtual) ? nova : "");
+  } catch { }
+}
+let sincronizando = false;
+export async function sincronizarAgora() {
+  if (configValor("sincronia_ativa", "nao") !== "sim") return { estado: "desligada", pendentes: 0 };
+  if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); return { estado: "erro", pendentes: 0 }; }
+  if (!enderecoValido(enderecoSincronia())) { marcarEstado("erro", "O endereço da sincronia precisa ser https"); return { estado: "erro", pendentes: 0 }; }
+  if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
+  sincronizando = true;
+  try {
+    enfileirarEventos();
+    enfileirarSnapshot();
+    const fila = db.prepare("SELECT * FROM sincronia_fila ORDER BY id").all() as any[];
+    if (fila.length) {
+      const dados = await chamar("/sincronia/enviar", {
+        method: "POST",
+        body: JSON.stringify({ instalacao: instalacao(), versao: versaoAtual, itens: fila.map((item) => ({ chave: item.chave, tipo: item.tipo, criado_em: item.criado_em, conteudo: JSON.parse(item.conteudo) })) }),
+      });
+      const aceitos: string[] = Array.isArray(dados.aceitos) ? dados.aceitos.map(String) : [];
+      const agora = new Date().toISOString();
+      for (const item of fila) {
+        if (!aceitos.includes(item.chave)) continue;
+        const conteudo = JSON.parse(item.conteudo);
+        db.prepare("INSERT OR IGNORE INTO sincronia_registro(chave,tipo,enviado_em,detalhe) VALUES(?,?,?,?)").run(item.chave, item.tipo, agora, item.tipo === "eventos" ? `Registros ${conteudo.de} a ${conteudo.ate}` : "Cópia completa dos dados");
+        db.prepare("DELETE FROM sincronia_fila WHERE chave=?").run(item.chave);
+        if (item.tipo === "eventos") gravarConfig("sincronia_ultimo_evento", String(Math.max(Number(configValor("sincronia_ultimo_evento", "0")) || 0, conteudo.ate || 0)));
+        if (item.tipo === "snapshot") { gravarConfig("sincronia_ultimo_snapshot", String(conteudo.hash || "")); gravarConfig("sincronia_snapshot_evento", String(conteudo.ate_evento || 0)); }
+      }
+      if (aceitos.length) registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`);
+    }
+    await conferirVersao();
+    gravarConfig("sincronia_ultima", new Date().toISOString());
+    const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
+    marcarEstado(pendentes ? "aguardando_internet" : "sincronizado");
+    return { estado: pendentes ? "aguardando_internet" : "sincronizado", pendentes };
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : "Sem internet ou serviço fora do ar";
+    db.prepare("UPDATE sincronia_fila SET tentativas=tentativas+1,ultimo_erro=?").run(mensagem.slice(0, 300));
+    const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
+    marcarEstado("aguardando_internet", mensagem);
+    return { estado: "aguardando_internet", pendentes, erro: mensagem };
+  } finally {
+    sincronizando = false;
+  }
+}
+export async function restaurarDaNuvem(usuarioId: number) {
+  if (!enderecoSincronia() || !chaveSincronia()) throw new Error("Configure o endereço e a chave de acesso da sincronia antes de restaurar");
+  if (!enderecoValido(enderecoSincronia())) throw new Error("O endereço da sincronia precisa ser https");
+  const emAndamento = (db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado<>'livre'").get() as { n: number }).n;
+  if (emAndamento > 0) throw new Error("Há comanda aberta ou aguardando liberação. A nuvem nunca sobrescreve a operação em andamento: encerre tudo e tente de novo.");
+  const dados = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
+  const snapshot = dados.snapshot;
+  if (!snapshot?.conteudo_base64) throw new Error("Ainda não há cópia guardada na nuvem para este restaurante");
+  const bytes = Buffer.from(String(snapshot.conteudo_base64), "base64");
+  if (bytes.length < 100 || bytes.subarray(0, 15).toString() !== "SQLite format 3") throw new Error("A cópia que veio da nuvem não é um banco válido; nada foi alterado");
+  const pasta = path.join(process.cwd(), "data");
+  const pendente = path.join(pasta, "restauracao-pendente.db");
+  writeFileSync(pendente, bytes);
+  try {
+    const conferencia = new DatabaseSync(pendente, { readOnly: true });
+    const tabelas = (conferencia.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('usuarios','mesas','pedidos','configuracoes')").get() as { n: number }).n;
+    conferencia.close();
+    if (tabelas < 4) throw new Error("A cópia que veio da nuvem está incompleta; nada foi alterado");
+  } catch (e) {
+    try { unlinkSync(pendente); } catch { }
+    throw e instanceof Error ? e : new Error("A cópia que veio da nuvem não pôde ser conferida; nada foi alterado");
+  }
+  fazerBackup(true);
+  registrar("restauracao_nuvem_preparada", usuarioId, `Cópia da nuvem de ${snapshot.criado_em || "data desconhecida"} preparada; vale ao reiniciar o sistema, com os dados atuais guardados em backup`);
+  return { restauracao_pendente: true, de: snapshot.criado_em || "", existe_pendente: existsSync(pendente) };
+}
+let agendado = false;
+export function agendarSincronia() {
+  if (agendado) return;
+  agendado = true;
+  const rodar = () => { sincronizarAgora().catch(() => { }); };
+  const inicial = setTimeout(rodar, 15000);
+  if (typeof inicial.unref === "function") inicial.unref();
+  const intervalo = setInterval(rodar, 60000);
+  if (typeof intervalo.unref === "function") intervalo.unref();
+}

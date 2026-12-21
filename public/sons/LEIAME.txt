@@ -1,0 +1,5 @@
+Som personalizado da cozinha
+
+Coloque aqui um arquivo chamado cozinha.mp3 ou cozinha.wav.
+Quando o arquivo existir, o aviso de pedido novo na cozinha toca ele.
+Sem arquivo, o sistema usa o bip gerado automaticamente.

@@ -441,4 +441,52 @@ await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 6 });
 const pedidoMesaPendente = (await agir(garcom.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] })).pedidos.find((p) => p.mesa_numero === 6 && p.estado === "feito");
 await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 6, desconto_centavos: 0, acrescimo_centavos: 0, confirmou_pendente: true, formas: [{ forma: "pix", valor_centavos: xis.preco_centavos }] }, 400);
 afirmar(Boolean(pedidoMesaPendente), "mesa continua bloqueando checkout com pedido não entregue");
+const { createServer } = await import("node:http");
+const nuvemItens = new Map();
+let nuvemSnapshot = null;
+const nuvem = createServer((req, res) => {
+  let corpo = "";
+  req.on("data", (parte) => { corpo += parte; });
+  req.on("end", () => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.headers.authorization !== "Bearer chave-de-teste") { res.statusCode = 401; return res.end(JSON.stringify({ erro: "chave errada" })); }
+    if (req.url === "/sincronia/enviar" && req.method === "POST") {
+      const dados = JSON.parse(corpo || "{}");
+      const aceitos = [];
+      for (const item of dados.itens || []) {
+        if (!nuvemItens.has(item.chave)) nuvemItens.set(item.chave, item);
+        if (item.tipo === "snapshot") nuvemSnapshot = { chave: item.chave, criado_em: item.criado_em, conteudo_base64: item.conteudo.conteudo_base64 };
+        aceitos.push(item.chave);
+      }
+      return res.end(JSON.stringify({ aceitos }));
+    }
+    if (req.url.startsWith("/sincronia/ultimo")) return res.end(JSON.stringify({ snapshot: nuvemSnapshot }));
+    if (req.url === "/sincronia/versao") return res.end(JSON.stringify({ versao: "99.0.0" }));
+    res.statusCode = 404;
+    return res.end(JSON.stringify({ erro: "rota desconhecida" }));
+  });
+});
+await new Promise((resolve) => nuvem.listen(0, "127.0.0.1", resolve));
+const portaNuvem = nuvem.address().port;
+await new Promise((resolve) => nuvem.close(resolve));
+await agir(dono.cookie, { acao: "salvar_config", config: { sincronia_ativa: "sim", sincronia_endereco: `http://127.0.0.1:${portaNuvem}`, sincronia_chave: "chave-de-teste" } });
+const semInternet = await agir(dono.cookie, { acao: "sincronizar_agora" });
+afirmar(semInternet.sincronia_resultado.estado === "aguardando_internet" && semInternet.sincronia_resultado.pendentes > 0, "sem internet a sincronia enfileira e não bloqueia a operação");
+afirmar(!("sincronia_chave" in semInternet.config) && semInternet.config.sincronia_tem_chave === "sim", "chave da sincronia não aparece nas telas");
+await agir(garcom.cookie, { acao: "sincronizar_agora" }, 403);
+await new Promise((resolve) => nuvem.listen(portaNuvem, "127.0.0.1", resolve));
+const comInternet = await agir(dono.cookie, { acao: "sincronizar_agora" });
+afirmar(comInternet.sincronia_resultado.estado === "sincronizado" && comInternet.sincronia.pendentes === 0, "internet voltou e a fila da sincronia esvaziou");
+afirmar([...nuvemItens.values()].some((item) => item.tipo === "snapshot") && [...nuvemItens.values()].some((item) => item.tipo === "eventos"), "nuvem recebeu cópia completa e registros novos");
+afirmar(comInternet.sincronia.versao_nova === "99.0.0", "versão nova é só avisada ao dono, sem aplicar sozinho");
+const chavesAntes = nuvemItens.size;
+await agir(dono.cookie, { acao: "sincronizar_agora" });
+await agir(dono.cookie, { acao: "sincronizar_agora" });
+afirmar([...nuvemItens.values()].filter((item) => item.tipo === "snapshot").length === 1, "reenviar não duplica a cópia na nuvem");
+afirmar(nuvemItens.size <= chavesAntes + 2, "reenvio só leva registros novos, sem repetir os antigos");
+await agir(dono.cookie, { acao: "restaurar_nuvem" }, 400);
+const restauracaoBloqueada = await agir(dono.cookie, { acao: "restaurar_nuvem", confirmou_restauracao: true }, 409);
+afirmar(String(restauracaoBloqueada.erro).includes("operação em andamento"), "nuvem não sobrescreve operação local em andamento");
+await agir(dono.cookie, { acao: "salvar_config", config: { sincronia_ativa: "nao" } });
+await new Promise((resolve) => nuvem.close(resolve));
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");

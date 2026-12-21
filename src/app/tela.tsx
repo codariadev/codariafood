@@ -100,20 +100,53 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   estadoRef.current = estado;
   const audioRef = useRef<any>(null);
   const ultimoSomRef = useRef("");
+  const arquivoCozinhaRef = useRef<Promise<string | null> | null>(null);
+  const ultimoToqueNovoRef = useRef(0);
   const [pedidosSilenciados, setPedidosSilenciados] = useState<number[]>([]);
-  function armarAudio() {
+  async function armarAudio() {
     try {
       if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      if (audioRef.current.state === "suspended") audioRef.current.resume().catch(() => { });
-    } catch { }
+      if (audioRef.current.state === "suspended") await audioRef.current.resume().catch(() => { });
+      return audioRef.current;
+    } catch { return null; }
   }
-  function tocarSom(tipo: "novo" | "pronto", chave: string, intensidade = "normal") {
+  function arquivoSomCozinha() {
+    if (!arquivoCozinhaRef.current) {
+      arquivoCozinhaRef.current = (async () => {
+        for (const caminho of ["/sons/cozinha.mp3", "/sons/cozinha.wav"]) {
+          try {
+            const r = await fetch(caminho, { method: "HEAD" });
+            if (r.ok && !(r.headers.get("content-type") || "").includes("text/html")) return caminho;
+          } catch { }
+        }
+        return null;
+      })();
+    }
+    return arquivoCozinhaRef.current;
+  }
+  async function tocarSom(tipo: "novo" | "pronto", chave: string, intensidade = "normal") {
     if (ultimoSomRef.current === chave) return;
-    ultimoSomRef.current = chave;
+    if (tipo === "novo" && Date.now() - ultimoToqueNovoRef.current < 1500) return;
     try {
-      armarAudio();
-      const ctx = audioRef.current;
+      if (tipo === "novo") {
+        const arquivo = await arquivoSomCozinha();
+        if (arquivo) {
+          const audio = new Audio(arquivo);
+          audio.volume = 1;
+          await audio.play();
+          ultimoSomRef.current = chave;
+          ultimoToqueNovoRef.current = Date.now();
+          return;
+        }
+      }
+      let ctx = await armarAudio();
+      for (let tentativa = 0; ctx && ctx.state !== "running" && tentativa < 20; tentativa++) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        ctx = await armarAudio();
+      }
       if (!ctx || ctx.state !== "running") return;
+      ultimoSomRef.current = chave;
+      if (tipo === "novo") ultimoToqueNovoRef.current = Date.now();
       const forte = tipo === "novo" && intensidade !== "normal";
       const notas = forte ? [988, 1175, 1318] : tipo === "novo" ? [659, 659] : [880, 1175];
       notas.forEach((frequencia, indice) => {
@@ -226,7 +259,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       }
       if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") {
         setAviso("Novo pedido na fila");
-        if (atual.config.som_cozinha_novo !== "nao" && (atual.config.som_cozinha_intensidade || "forte_repetindo") !== "forte_repetindo") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`, atual.config.som_cozinha_intensidade || "forte_repetindo");
+        if (atual.config.som_cozinha_novo !== "nao") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`, atual.config.som_cozinha_intensidade || "forte_repetindo");
       }
       carregar();
     };
@@ -643,9 +676,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
       {itensDoPedido(pedido, false, compacto)}
-      {marcos(pedido, compacto)}
-      <button className="secundario" style={{ marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
-      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>{pedido.mesa_numero >= 951 && pedido.mesa_numero <= 960 ? "Marcar entregue" : pedido.mesa_numero >= 901 && pedido.mesa_numero <= 910 ? "Entreguei no balcão" : "Entreguei na mesa"}</button>}
+      <button className="secundario" style={{ width: "100%", marginTop: compacto ? 8 : 14, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
+      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ width: "100%", marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>{pedido.mesa_numero >= 951 && pedido.mesa_numero <= 960 ? "Marcar entregue" : pedido.mesa_numero >= 901 && pedido.mesa_numero <= 910 ? "Entreguei no balcão" : "Entreguei na mesa"}</button>}
     </article>;
   }
 

@@ -12,6 +12,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [despesaForm, setDespesaForm] = useState({ descricao: "", valor: "", vencimento: new Date().toISOString().slice(0, 10) });
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
+  const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
   useEffect(() => {
     if (modal !== "config-app") return;
@@ -399,6 +400,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
             {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
             {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", config.url_apk_garcom ? "App pronto para baixar" : "Falta o endereço do app")}
+            {cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
             <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
               <strong>Primeiro uso guiado</strong>
@@ -558,6 +560,39 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </section>
           </div>
         </div>, 860)}
+        {modal === "config-sincronia" && janela("Cópia na nuvem", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>O caixa continua funcionando sem internet, do mesmo jeito. Quando a internet volta, o sistema envia sozinho uma cópia dos dados e os registros novos para a nuvem. Se o computador quebrar, essa cópia recupera o restaurante numa instalação nova.</p>
+          <p style={{ fontWeight: 800, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>
+            {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
+            {estado.sincronia?.pendentes ? ` · ${estado.sincronia.pendentes} envio(s) na fila` : ""}
+            {estado.sincronia?.ultima ? ` · último envio às ${hora(estado.sincronia.ultima)}` : ""}
+          </p>
+          {estado.sincronia?.erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fca5a5" }}>{estado.sincronia.erro}</p>}
+          {estado.sincronia?.versao_nova && <p style={{ color: "#a78bfa", fontWeight: 800 }}>Tem versão nova do sistema: {estado.sincronia.versao_nova}. Fale com a Codaria para atualizar fora do horário de pico.</p>}
+          <label className="rotulo" style={{ marginTop: 0 }}>Enviar cópia para a nuvem?</label>
+          <select value={config.sincronia_ativa || "nao"} onChange={(e) => setConfig({ ...config, sincronia_ativa: e.target.value })}>
+            <option value="nao">Não, só neste computador</option>
+            <option value="sim">Sim, quando houver internet</option>
+          </select>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginTop: 12 }}>
+            <label>Endereço do serviço<input placeholder="https://..." value={config.sincronia_endereco || ""} onChange={(e) => setConfig({ ...config, sincronia_endereco: e.target.value })} /></label>
+            <label>Chave de acesso do restaurante<input type="password" autoComplete="off" placeholder={config.sincronia_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.sincronia_chave || ""} onChange={(e) => setConfig({ ...config, sincronia_chave: e.target.value })} /></label>
+          </div>
+          <p style={{ color: "#9ca3af" }}>Endereço e chave vêm da Codaria na implantação. A chave nunca aparece nas telas da equipe.</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); } }}>Salvar</button>
+            <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config }, "Configurações salvas"); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
+            {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia da nuvem</button> : <>
+              <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
+              <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
+            </>}
+          </div>
+          {estado.sincronia?.registros?.length > 0 && <div style={{ marginTop: 16 }}>
+            <strong>Últimos envios</strong>
+            {estado.sincronia.registros.map((r: any, i: number) => <p key={i} style={{ color: "#9ca3af", margin: "4px 0" }}>{hora(r.enviado_em)} · {r.tipo === "snapshot" ? "Cópia completa dos dados" : "Registros novos"}{r.detalhe ? ` · ${r.detalhe}` : ""}</p>)}
+          </div>}
+        </div>, 760)}
         {modal === "config-backup" && janela("Backup automático", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Todo dia o sistema guarda sozinho uma cópia dos dados. Se o computador der problema, essa cópia recupera mesas, cardápio, equipe e financeiro.</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Backup automático diário?</label>
