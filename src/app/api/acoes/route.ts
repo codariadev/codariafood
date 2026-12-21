@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
+import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
       usuario = garcom;
     }
   }
+  if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
   const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
@@ -84,7 +86,7 @@ export async function POST(req: NextRequest) {
       const nome = texto(corpo.nome, 60);
       const papel = texto(corpo.papel, 20) as Papel;
       const pin = texto(corpo.pin, 8);
-      const login = texto(corpo.login, 60).toLowerCase().replace(/\s/g, "");
+      const login = normalizarLogin(texto(corpo.login, 60));
       const senha = String(corpo.senha || "");
       const ativo = corpo.ativo === false ? 0 : 1;
       if (login && !/^[a-z0-9@._+-]{3,60}$/.test(login)) return erro("Identificador deve ser e-mail, apelido ou celular, sem espaço");
@@ -150,6 +152,12 @@ export async function POST(req: NextRequest) {
           db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, pasta);
           continue;
         }
+        if (chave === "url_apk_garcom") {
+          const url = texto(valor, 500);
+          if (url && !/^https?:\/\/[^\s]+$/i.test(url)) return erro("Informe o endereço completo do arquivo do app, começando com https://");
+          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, url);
+          continue;
+        }
         if (chave === "nome_estabelecimento") {
           const nome = texto(valor, 60);
           if (!nome) return erro("Informe o nome do estabelecimento");
@@ -181,7 +189,7 @@ export async function POST(req: NextRequest) {
         if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout, aguardando confirmação do caixa`);
         if (mesa.estado !== "livre") return erro(`Mesa ${numero} já está aberta`);
         const clienteNome = texto(corpo.cliente_nome, 60);
-        const clienteTelefone = texto(corpo.cliente_telefone, 30);
+        const clienteTelefone = somenteDigitos(texto(corpo.cliente_telefone, 30)).slice(0, 13);
         const clienteEndereco = texto(corpo.cliente_endereco, 160);
         if (mesa.tipo === "entrega" && (!clienteNome || !clienteTelefone || !clienteEndereco)) return erro("Entrega precisa de nome, telefone e endereço do cliente");
         const taxaEntrega = mesa.tipo === "entrega" ? Number((db.prepare("SELECT valor FROM configuracoes WHERE chave='taxa_entrega_centavos'").get() as { valor: string } | undefined)?.valor || 0) : 0;
@@ -195,7 +203,7 @@ export async function POST(req: NextRequest) {
           if (cfg.pagamento_modo !== "mesa" || cfg.fechamento_garcom !== "sim") return erro("Checkout desta mesa é no caixa, conforme a configuração do dono", 403);
         }
         const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
-        if (pendentes.n > 0) return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
+        if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
         const baseTotal = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(numero, mesa.aberta_em) as { total: number };
         const total = { total: baseTotal.total + (mesa.taxa_entrega_centavos || 0) };
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
@@ -236,7 +244,8 @@ export async function POST(req: NextRequest) {
       if (!mesa) return erro(`Mesa ${numero} não existe`);
       if (!["aberta", "checkout"].includes(mesa.estado)) return erro(`Mesa ${numero} não está aberta nem em checkout`);
       const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
-      if (pendentes.n > 0) return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
+      if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
+      if (pendentes.n > 0 && corpo.confirmou_pendente !== true) return erro(`Há ${pendentes.n} pedido(s) ainda não entregue(s) nesta comanda. Confirme que quer finalizar mesmo assim.`, 409);
       const desconto = inteiro(corpo.desconto_centavos ?? 0, 0, 10000000);
       const acrescimo = inteiro(corpo.acrescimo_centavos ?? 0, 0, 10000000);
       if (desconto === null || acrescimo === null) return erro("Desconto e acréscimo devem ser valores válidos");
@@ -314,7 +323,7 @@ export async function POST(req: NextRequest) {
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, forma, formas, recebido_centavos: recebido, troco_centavos: troco, itens: adicionados } };
-      registrar("pagamento_registrado", usuario.id, `Checkout da mesa ${numero} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}; aguardando limpeza`);
+      registrar("pagamento_registrado", usuario.id, `Checkout ${mesa.tipo === "entrega" ? `da entrega ${numero}` : mesa.tipo === "balcao" ? `do balcão ${numero}` : `da mesa ${numero}`} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}${pendentes.n > 0 ? `, com ${pendentes.n} pedido(s) ainda não entregue(s) e confirmação de quem finalizou` : ""}; aguardando limpeza`);
     } else if (["abrir_turno", "movimentar_caixa", "fechar_turno"].includes(acao)) {
       if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa mexe no turno", 403);
       const agoraIso = new Date().toISOString();

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { formatarTelefone, mascaraIdentificador, mascaraTelefone } from "@/lib/telefone";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { abrirPrimeiroUso, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
+  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -11,6 +12,18 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [despesaForm, setDespesaForm] = useState({ descricao: "", valor: "", vencimento: new Date().toISOString().slice(0, 10) });
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
+  const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
+  useEffect(() => {
+    if (modal !== "config-app") return;
+    let ativo = true;
+    import("qrcode").then(async (modulo) => {
+      const gerar = (texto: string) => modulo.default.toDataURL(texto, { width: 420, margin: 2 });
+      const pwa = await gerar(window.location.origin + "/");
+      const apk = config.url_apk_garcom ? await gerar(config.url_apk_garcom) : "";
+      if (ativo) setQrApp({ apk, pwa });
+    }).catch(() => { });
+    return () => { ativo = false; };
+  }, [modal, config.url_apk_garcom]);
   useEffect(() => {
     if (!modal) return;
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setModal(null); };
@@ -52,7 +65,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     <p style={{ color: "#9ca3af", marginTop: 0 }}>Comanda de delivery{Number(config.taxa_entrega_centavos || 0) > 0 ? ` · taxa ${reais(Number(config.taxa_entrega_centavos))}` : " · sem taxa configurada"}.</p>
     <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
       <label style={{ flex: "1 1 160px" }}>Nome do cliente<input placeholder="Ex.: Maria" value={entregaForm.nome} onChange={(e) => setEntregaForm({ ...entregaForm, nome: e.target.value })} /></label>
-      <label style={{ flex: "1 1 150px" }}>Telefone<input placeholder="(48) 99999-9999" value={entregaForm.telefone} onChange={(e) => setEntregaForm({ ...entregaForm, telefone: e.target.value })} /></label>
+      <label style={{ flex: "1 1 150px" }}>Telefone<input inputMode="tel" autoComplete="tel" placeholder="(48) 99999-9999" value={entregaForm.telefone} onChange={(e) => setEntregaForm({ ...entregaForm, telefone: mascaraTelefone(e.target.value) })} /></label>
       <label style={{ flex: "2 1 240px" }}>Endereço<input placeholder="Rua, número, bairro" value={entregaForm.endereco} onChange={(e) => setEntregaForm({ ...entregaForm, endereco: e.target.value })} /></label>
       <button onClick={async () => { const livre = mesasEntrega.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: entregaForm.nome, cliente_telefone: entregaForm.telefone, cliente_endereco: entregaForm.endereco }, `Entrega aberta para ${entregaForm.nome}`); if (dados) { setEntregaForm({ nome: "", telefone: "", endereco: "" }); setModal(null); setMesaSelecionada(livre.numero); } }}>Nova entrega</button>
     </div>
@@ -63,6 +76,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const conteudoOperacao = <>
   <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
     <button className="secundario" onClick={() => setModal("operacao-balcao")} title="Toque para abrir as comandas de balcão" style={{ minHeight: 52, fontSize: 17 }}>Balcão{balcaoAbertas.length > 0 ? ` · ${balcaoAbertas.length} aberta(s)` : ""} <span style={{ color: "#a78bfa", fontWeight: 800 }}>›</span></button>
+    <button className="secundario" onClick={() => abrirCozinha && abrirCozinha()} title="Abre a cozinha em outra janela, sem pedir PIN, para o monitor secundário" style={{ minHeight: 52, fontSize: 17 }}>Abrir cozinha <span style={{ color: "#a78bfa", fontWeight: 800 }}>›</span></button>
     <button className="secundario" onClick={() => setModal("operacao-entregas")} title="Toque para abrir as entregas" style={{ minHeight: 52, fontSize: 17 }}>Entregas{entregasAndamento.length > 0 ? ` · ${entregasAndamento.length} em andamento` : ""} <span style={{ color: "#a78bfa", fontWeight: 800 }}>›</span></button>
   </div>
   {modal === "operacao-balcao" && janela("Balcão / retirada", conteudoBalcao)}
@@ -109,9 +123,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       </div> : <>
         <div className="modal-dono-corpo" style={mesaAtual.estado === "aberta" ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
           <div className="modal-dono-coluna">
-            <p style={{ fontSize: 19, margin: "0 0 10px" }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong>{mesaAtual.taxa_entrega_centavos > 0 ? <small style={{ color: "#93c5fd" }}> (inclui taxa de entrega de {reais(mesaAtual.taxa_entrega_centavos)})</small> : null}</p>
+            <p style={{ fontSize: 19, margin: "0 0 10px" }}>{mesaAtual.estado === "aberta" ? (mesaAtual.tipo === "entrega" ? "Total da entrega" : mesaAtual.tipo === "balcao" ? "Total do balcão" : "Total da mesa") : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong>{mesaAtual.taxa_entrega_centavos > 0 ? <small style={{ color: "#93c5fd" }}> (inclui taxa de entrega de {reais(mesaAtual.taxa_entrega_centavos)})</small> : null}</p>
             {mesaAtual.tipo === "entrega" && <div style={{ background: "#1e293b", borderRadius: 12, padding: "10px 12px", marginBottom: 10, fontSize: 14, lineHeight: 1.6 }}>
-              <strong>{mesaAtual.cliente_nome}</strong> · {mesaAtual.cliente_telefone}<br />{mesaAtual.cliente_endereco}<br />
+              <strong>{mesaAtual.cliente_nome}</strong> · {formatarTelefone(mesaAtual.cliente_telefone)}<br />{mesaAtual.cliente_endereco}<br />
               <span className="selo" style={{ color: mesaAtual.entrega_estado === "entregue" ? "#34d399" : mesaAtual.entrega_estado === "saiu" ? "#93c5fd" : "#fde68a", background: "rgba(148,163,184,.15)", marginTop: 4 }}>{rotuloEntrega(mesaAtual)}</span>
               <span style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 {mesaAtual.entrega_estado !== "saiu" && mesaAtual.entrega_estado !== "entregue" && <button className="secundario" style={{ fontSize: 14, padding: "9px 14px" }} onClick={() => agir({ acao: "entrega_estado", numero: mesaAtual.numero, entrega_estado: "saiu" }, "Entrega saiu para o cliente")}>Saiu para entrega</button>}
@@ -125,7 +139,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </span>
             {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700, margin: "0 0 10px", fontSize: 14 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
             {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 16, margin: "0 0 10px" }}>Aguardando limpeza. Só libera depois de limpar.</p>}
-            {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido lançado nesta mesa ainda.</p>}
+            {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido lançado {mesaAtual.tipo === "entrega" ? "nesta entrega" : mesaAtual.tipo === "balcao" ? "neste balcão" : "nesta mesa"} ainda.</p>}
             <div style={{ display: "grid", gap: 8 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false, true))}</div>
           </div>
           {mesaAtual.estado === "aberta" && <div className="modal-dono-coluna">
@@ -383,6 +397,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
             {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
             {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
+            {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", config.url_apk_garcom ? "App pronto para baixar" : "Falta o endereço do app")}
             <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
               <strong>Primeiro uso guiado</strong>
@@ -422,7 +437,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Nome<input value={pessoa.nome} onChange={(e) => setPessoa({ ...pessoa, nome: e.target.value })} /></label>
             <label>Função<select value={pessoa.papel} onChange={(e) => setPessoa({ ...pessoa, papel: e.target.value })}>{Object.entries(papeis as Record<string, string>).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select></label>
             <label>{pessoa.id ? "Novo PIN, se quiser trocar" : "PIN"}<input inputMode="numeric" type="password" value={pessoa.pin} onChange={(e) => setPessoa({ ...pessoa, pin: e.target.value.replace(/\D/g, "") })} /></label>
-            <label>Identificador: e-mail, apelido ou celular<input placeholder="Ex.: maria.caixa ou maria@email.com" autoComplete="off" value={pessoa.login || ""} onChange={(e) => setPessoa({ ...pessoa, login: e.target.value.toLowerCase().replace(/\s/g, "") })} /></label>
+            <label>Identificador: e-mail, apelido ou celular<input placeholder="Ex.: maria.caixa ou maria@email.com" autoComplete="off" value={pessoa.login && /^\d+$/.test(pessoa.login) ? formatarTelefone(pessoa.login) : pessoa.login || ""} onChange={(e) => setPessoa({ ...pessoa, login: mascaraIdentificador(e.target.value) })} /></label>
             <label>{pessoa.id ? "Nova senha, se quiser trocar" : "Senha"}<input type="password" autoComplete="new-password" placeholder="Pelo menos 6 caracteres" value={pessoa.senha || ""} onChange={(e) => setPessoa({ ...pessoa, senha: e.target.value })} /></label>
             <label>Situação<select value={pessoa.ativo ? "sim" : "nao"} onChange={(e) => setPessoa({ ...pessoa, ativo: e.target.value === "sim" })}><option value="sim">Ativo</option><option value="nao">Desativado</option></select></label>
           </div>
@@ -522,6 +537,25 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <p style={{ color: "#9ca3af" }}>No ponto fixo, vários garçons usam o mesmo aparelho sem ninguém logado: o painel fica aberto, cada um monta o pedido e confirma com o próprio PIN, e o PIN também identifica quem entregou. Quem ainda não tem senha continua entrando pelo PIN, para ninguém ficar travado. Cadastre identificador e senha de cada pessoa em Equipe.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 640)}
+        {modal === "config-app" && janela("App do garçom e cozinha", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Garçom usa o app no celular, com aviso sonoro mesmo com o app minimizado. A cozinha instala pelo navegador, sem baixar arquivo, e fica com a tela aberta o expediente todo.</p>
+          <label className="rotulo" style={{ marginTop: 0 }}>Endereço do arquivo do app do garçom</label>
+          <input placeholder="https://.../codariafood-garcom.apk" value={config.url_apk_garcom || ""} onChange={(e) => setConfig({ ...config, url_apk_garcom: e.target.value })} />
+          <p style={{ color: "#9ca3af" }}>Cole aqui o endereço onde o arquivo do app ficou guardado. Depois de salvar, o QR abaixo passa a baixar direto.</p>
+          <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Endereço do app salvo"); if (dados) setModal(null); }}>Salvar endereço</button>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 20 }}>
+            <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
+              <h3 style={{ marginTop: 0 }}>App do garçom</h3>
+              {qrApp.apk ? <img src={qrApp.apk} alt="QR para baixar o app do garçom" width={220} height={220} style={{ borderRadius: 12 }} /> : <p style={{ color: "#fde68a", fontWeight: 700 }}>Salve o endereço do app para o QR aparecer aqui.</p>}
+              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera do celular, baixe e instale. Como o app não vem da loja, o Android pode pedir para permitir a instalação: toque em permitir. Na primeira abertura, informe o endereço do caixa.</p>
+            </section>
+            <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
+              <h3 style={{ marginTop: 0 }}>Cozinha no tablet ou monitor</h3>
+              {qrApp.pwa && <img src={qrApp.pwa} alt="QR para abrir o CodariaFood e instalar a cozinha" width={220} height={220} style={{ borderRadius: 12 }} />}
+              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera, abra no navegador e toque em instalar o app ou adicionar à tela inicial. Depois entre com o PIN da cozinha. No monitor secundário do próprio caixa, use o botão Abrir cozinha na Operação, sem PIN.</p>
+            </section>
+          </div>
+        </div>, 860)}
         {modal === "config-backup" && janela("Backup automático", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Todo dia o sistema guarda sozinho uma cópia dos dados. Se o computador der problema, essa cópia recupera mesas, cardápio, equipe e financeiro.</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Backup automático diário?</label>

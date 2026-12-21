@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { mascaraIdentificador } from "@/lib/telefone";
 import TelaCozinha from "./telas/cozinha";
 import TelaDono from "./telas/dono";
 import TelaGarcom from "./telas/garcom";
@@ -56,6 +57,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [loginSenha, setLoginSenha] = useState("");
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
+  const [entregasCientes, setEntregasCientes] = useState<string[]>([]);
   useEffect(() => {
     if (!aviso) return;
     const t = setTimeout(() => setAviso(""), 4000);
@@ -135,6 +137,38 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, []);
 
   const chaveSessao = `codariafood_sessao_${rota}`;
+  function notificarPronto() {
+    const capacitor = (window as any).Capacitor;
+    const notificacoes = capacitor?.Plugins?.LocalNotifications;
+    if (notificacoes) {
+      notificacoes.schedule({ notifications: [{ id: Date.now() % 2147483647, title: "CodariaFood", body: "Pedido pronto na cozinha", schedule: { at: new Date(Date.now() + 100) } }] }).catch(() => { });
+      return;
+    }
+    if ("Notification" in window && Notification.permission === "granted") new Notification("CodariaFood", { body: "Pedido pronto na cozinha" });
+  }
+  async function abrirCozinha() {
+    const janela = window.open("about:blank", "codariafood-cozinha");
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ abrir_cozinha: true }) });
+    const dados = await r.json().catch(() => ({}));
+    if (!r.ok || !dados.token) {
+      janela?.close();
+      setErro(dados.erro || "Não foi possível abrir a cozinha");
+      return;
+    }
+    const endereco = `${dados.caminho || "/cozinha"}#token=${encodeURIComponent(dados.token)}`;
+    if (janela) janela.location.href = endereco;
+    else window.open(endereco, "codariafood-cozinha");
+    setAviso("Cozinha aberta na outra janela, sem pedir PIN");
+  }
+  useEffect(() => {
+    if (rota !== "cozinha-monitor") return;
+    const encerrar = () => {
+      const token = sessionStorage.getItem(chaveSessao);
+      if (token) fetch("/api/login", { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => { });
+    };
+    window.addEventListener("beforeunload", encerrar);
+    return () => window.removeEventListener("beforeunload", encerrar);
+  }, [rota]);
   function cabecalhos() {
     const token = rota === "geral" ? "" : sessionStorage.getItem(chaveSessao) || "";
     return { "x-codariafood-rota": rota, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
@@ -150,7 +184,12 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setConfig(dados.config);
     if (!item.categoria_id && dados.categorias[0]) setItem((atual: any) => ({ ...atual, categoria_id: dados.categorias[0].id }));
   }
-  useEffect(() => { carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (rota === "cozinha-monitor" && location.hash.startsWith("#token=")) {
+      sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
+      history.replaceState(null, "", location.pathname);
+    }
+    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -167,7 +206,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         const somLigado = ehGarcom ? atual.config.som_pronto_garcom !== "nao" : atual.config.som_pronto_pdv !== "nao";
         setAviso("Pedido pronto na cozinha");
         if (somLigado) tocarSom("pronto", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
-        if ("Notification" in window && Notification.permission === "granted") new Notification("CodariaFood", { body: "Pedido pronto na cozinha" });
+        notificarPronto();
       }
       if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") {
         setAviso("Novo pedido na fila");
@@ -188,6 +227,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setLoginSenha("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
+    (window as any).Capacitor?.Plugins?.LocalNotifications?.requestPermissions?.().catch(() => { });
     carregar();
   }
   async function abrirPainelGarcom() {
@@ -224,7 +264,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function sair() {
     if (rota === "geral") await fetch("/api/login", { method: "DELETE" });
-    else sessionStorage.removeItem(chaveSessao);
+    else {
+      const token = sessionStorage.getItem(chaveSessao);
+      if (token) await fetch("/api/login", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => { });
+      sessionStorage.removeItem(chaveSessao);
+    }
     setEstado(null);
     setAba("operacao");
     setCheckoutPdv(null);
@@ -433,7 +477,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
         {loginModo === "senha" ? <>
           <label className="rotulo">Usuário, e-mail, apelido ou celular</label>
-          <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(e.target.value.replace(/\s/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
+          <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
           <label className="rotulo">Senha</label>
           <input type="password" autoComplete="current-password" value={loginSenha} onChange={(e) => setLoginSenha(e.target.value)} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
         </> : <>
@@ -458,6 +502,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
   const controlaEstoque = estado.config.controla_estoque === "sim";
   const nomeMesa = (mesa: any) => mesa?.tipo === "balcao" ? `Balcão ${mesa.numero - 900}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : mesa?.tipo === "entrega" ? `Entrega ${mesa.numero - 950}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : `Mesa ${mesa?.numero}`;
+  const rotuloTipo = (mesa: any) => mesa?.tipo === "entrega" ? { total: "Total da entrega", itens: "Itens da entrega", nesta: "nesta entrega", conferir: "Só para conferir na entrega", entregue: "Marcar entregue" } : mesa?.tipo === "balcao" ? { total: "Total do balcão", itens: "Itens do balcão", nesta: "neste balcão", conferir: "Só para conferir no balcão", entregue: "Entreguei no balcão" } : { total: "Total da mesa", itens: "Itens da mesa", nesta: "nesta mesa", conferir: "Só para conferir na mesa", entregue: "Entreguei na mesa" };
   const rotuloEstoque = (i: any) => {
     if (!controlaEstoque || i.estoque_quantidade === null || i.estoque_quantidade === undefined) return null;
     if (i.estoque_quantidade <= 0) return { texto: "sem estoque", cor: "#fca5a5" };
@@ -536,7 +581,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     const itensRecibo = [...pedidosDaMesa.flatMap((pedido: any) => pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))), ...checkoutPdv.itensAdicionados.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))];
     const mesaRecibo = mesaAtual ? nomeMesa(mesaAtual) : `Mesa ${checkoutPdv.numero}`;
-    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais }, `Checkout da mesa ${checkoutPdv.numero} finalizado; aguardando limpeza`);
+    const pendentesCheckout = atual ? atual.pedidos.filter((pedido: any) => pedido.mesa_numero === checkoutPdv.numero && pedido.estado !== "entregue" && (!mesa?.aberta_em || pedido.feito_em >= mesa.aberta_em)).length : 0;
+    if (pendentesCheckout > 0 && mesa?.tipo !== "mesa" && !checkoutPdv.confirmouPendente) { setErro("Confirme que sabe que o pedido ainda não foi entregue para finalizar mesmo assim"); return; }
+    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais, confirmou_pendente: Boolean(checkoutPdv.confirmouPendente) }, `Checkout de ${mesa ? nomeMesa(mesa) : checkoutPdv.numero} finalizado; aguardando limpeza`);
     if (dados) {
       fecharCheckoutPdv();
       setRecibo({ titulo: "Recibo", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesaRecibo, quando: new Date().toISOString(), quem: estado.usuario.nome, itens: itensRecibo, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, formas: dados.pagamento?.formas || parciais, troco_centavos: dados.pagamento?.troco_centavos ?? null });
@@ -582,7 +629,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       {itensDoPedido(pedido, false, compacto)}
       {marcos(pedido, compacto)}
       <button className="secundario" style={{ marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
-      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>Entreguei na mesa</button>}
+      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>{pedido.mesa_numero >= 951 && pedido.mesa_numero <= 960 ? "Marcar entregue" : pedido.mesa_numero >= 901 && pedido.mesa_numero <= 910 ? "Entreguei no balcão" : "Entreguei na mesa"}</button>}
     </article>;
   }
 
@@ -654,7 +701,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <div>
             <strong style={{ fontSize: 26 }}>{nomeMesa(mesaAtual)}</strong>
             <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>
-            <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: {reais(totalMesa)}</div>
+            <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? rotuloTipo(mesaAtual).total : "Total do checkout"}: {reais(totalMesa)}</div>
             <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadosMesa[mesaAtual.estado].nome}</span>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -802,7 +849,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Crie seu acesso de dono. O identificador pode ser e-mail, apelido ou celular. A equipe você cadastra depois em Equipe.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Seu nome<input placeholder="Ex.: Maria" value={primeiroUso.donoNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoNome: e.target.value })} /></label>
-            <label>Usuário, e-mail, apelido ou celular<input placeholder="Ex.: maria.dono" value={primeiroUso.donoLogin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoLogin: e.target.value.toLowerCase().replace(/\s/g, "") })} /></label>
+            <label>Usuário, e-mail, apelido ou celular<input placeholder="Ex.: maria.dono" value={primeiroUso.donoLogin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoLogin: mascaraIdentificador(e.target.value) })} /></label>
             <label>Senha<input type="password" autoComplete="new-password" placeholder="Pelo menos 6 caracteres" value={primeiroUso.donoSenha} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoSenha: e.target.value })} /></label>
             <label>Novo PIN, se quiser trocar<input inputMode="numeric" type="password" value={primeiroUso.donoPin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoPin: e.target.value.replace(/\D/g, "") })} /></label>
           </div>
@@ -816,7 +863,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </section>
   </div> : null;
 
-  const ctx = { abrirPrimeiroUso, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
+  const ctx = { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
@@ -853,6 +900,19 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>
           {erro && <p className="cartao alerta" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)" }}>{erro}</p>}
           {aviso && <p className="cartao alerta" style={{ color: "#c4b5fd" }}>{aviso}</p>}
+          {(dono || papel === "recepcionista") && estado.mesas.filter((mesa: any) => mesa.tipo === "entrega" && mesa.estado !== "livre" && mesa.entrega_estado === "preparando" && mesa.pedidos_prontos > 0).map((mesa: any) => {
+            const chave = `${mesa.numero}:${estado.pedidos.filter((pedido: any) => pedido.mesa_numero === mesa.numero && pedido.estado === "finalizado").map((pedido: any) => pedido.id).join(",")}`;
+            if (entregasCientes.includes(chave)) return null;
+            return <section key={chave} className="cartao alerta" role="alert" style={{ borderColor: "rgba(52,211,153,.65)", background: "rgba(52,211,153,.14)", marginBottom: 12 }}>
+              <strong style={{ fontSize: 20, color: "#6ee7b7" }}>Entrega pronta: {nomeMesa(mesa)}</strong>
+              <p style={{ color: "#d1fae5", margin: "6px 0 12px", lineHeight: 1.5 }}>{mesa.pedidos_prontos} pedido(s) pronto(s) na cozinha{mesa.cliente_endereco ? ` · ${mesa.cliente_endereco}` : ""}. Confira e mande para entrega.</p>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button className="sucesso" onClick={async () => { const dados = await agir({ acao: "entrega_estado", numero: mesa.numero, entrega_estado: "saiu" }, `${nomeMesa(mesa)} saiu para entrega`); if (dados) setEntregasCientes((atual) => [...atual, chave]); }}>Saiu para entrega</button>
+                <button className="secundario" onClick={() => { setAba("operacao"); setMesaSelecionada(mesa.numero); }}>Abrir comanda</button>
+                <button className="secundario" onClick={() => setEntregasCientes((atual) => [...atual, chave])}>Ciente</button>
+              </div>
+            </section>;
+          })}
           {filaOffline.length > 0 && <section className="cartao" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
             <h2 style={{ margin: "0 0 8px", color: "#fcd34d", fontSize: 22 }}>⏳ {filaOffline.length} pedido(s) aguardando envio</h2>
             <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
@@ -878,7 +938,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </div>}
 
           {cozinha ? <TelaCozinha ctx={ctx} /> : garcom ? <TelaGarcom ctx={ctx} /> : <TelaDono ctx={ctx} />}
-          {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Checkout da mesa ${mesaAtual.numero}`} onClick={fecharCheckoutPdv}>
+          {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Checkout de ${nomeMesa(mesaAtual)}`} onClick={fecharCheckoutPdv}>
             <section className="cartao checkout-pdv" onClick={(e) => e.stopPropagation()}>
               <div className="checkout-cabecalho">
                 <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · {nomeMesa(mesaAtual)}</h2>
@@ -887,11 +947,19 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                   <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
                 </span>
               </div>
-              {(erro || pedidosDaMesa.some((p: any) => p.estado !== "entregue")) && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "8px 0 0", flex: "0 0 auto" }}>{pedidosDaMesa.some((p: any) => p.estado !== "entregue") ? "Há pedido ainda não entregue nesta mesa. Entregue antes de finalizar o checkout." : erro}</p>}
+              {pedidosDaMesa.some((p: any) => p.estado !== "entregue") && mesaAtual.tipo === "mesa" && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "8px 0 0", flex: "0 0 auto" }}>Há pedido ainda não entregue nesta mesa. Entregue antes de finalizar o checkout.</p>}
+              {pedidosDaMesa.some((p: any) => p.estado !== "entregue") && mesaAtual.tipo !== "mesa" && <div role="alert" style={{ color: "#fde68a", background: "rgba(245,158,11,.14)", border: "1px solid rgba(245,158,11,.55)", borderRadius: 12, padding: "10px 12px", marginTop: 8, flex: "0 0 auto" }}>
+                <strong>Atenção: há pedido ainda não entregue {rotuloTipo(mesaAtual).nesta}.</strong>
+                <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, fontWeight: 700, cursor: "pointer" }}>
+                  <input type="checkbox" checked={Boolean(checkoutPdv.confirmouPendente)} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, confirmouPendente: e.target.checked })} style={{ width: 22, height: 22 }} />
+                  Sei que ainda não foi entregue e quero finalizar o checkout mesmo assim
+                </label>
+              </div>}
+              {erro && !(pedidosDaMesa.some((p: any) => p.estado !== "entregue") && mesaAtual.tipo === "mesa") && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "8px 0 0", flex: "0 0 auto" }}>{erro}</p>}
               <div className="checkout-corpo">
                 <div className="checkout-coluna">
-                  <h3 className="checkout-titulo">Itens da mesa</h3>
-                  {linhasCheckout.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item lançado nesta mesa ainda.</p>}
+                  <h3 className="checkout-titulo">{rotuloTipo(mesaAtual).itens}</h3>
+                  {linhasCheckout.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item lançado {rotuloTipo(mesaAtual).nesta} ainda.</p>}
                   <div className="checkout-itens">
                     {linhasCheckout.map((linha: any, indice: number) => <div key={indice} className="checkout-linha">
                       <span><strong>{linha.quantidade}× {linha.nome}</strong>{linha.adicionado && <span style={{ color: "#6ee7b7", fontWeight: 800 }}> · adicionado</span>}<br /><small style={{ color: "#9ca3af" }}>{reais(linha.preco_centavos)} cada</small></span>
@@ -962,7 +1030,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                   </div>}
                   <div className="checkout-dupla" style={{ alignItems: "end" }}>
                     <label className="checkout-campo">Dividir entre quantas pessoas?<input inputMode="numeric" value={checkoutPdv.pessoas} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, pessoas: e.target.value.replace(/\D/g, "") })} /></label>
-                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#cbd5e1" }}>{pessoasCheckout > 1 && totalCheckout > 0 ? `${reais(porPessoaCheckout)} por pessoa${ultimaPessoaCheckout !== porPessoaCheckout ? `, última ${reais(ultimaPessoaCheckout)}` : ""}` : "Só para conferir na mesa"}</p>
+                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#cbd5e1" }}>{pessoasCheckout > 1 && totalCheckout > 0 ? `${reais(porPessoaCheckout)} por pessoa${ultimaPessoaCheckout !== porPessoaCheckout ? `, última ${reais(ultimaPessoaCheckout)}` : ""}` : rotuloTipo(mesaAtual).conferir}</p>
                   </div>
                   <div className="checkout-resumo">
                     <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>{reais(subtotalCheckout)}</strong></div>
@@ -975,7 +1043,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               </div>
               <div className="checkout-rodape">
                 <div style={{ fontSize: 24, fontWeight: 800 }}>Total <strong style={{ color: "#a78bfa" }}>{reais(Math.max(0, totalCheckout))}</strong></div>
-                <button className="sucesso" disabled={totalCheckout < 0 || restanteCheckout < 0 || pedidosDaMesa.some((p: any) => p.estado !== "entregue") || (restanteCheckout > 0 && checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
+                <button className="sucesso" disabled={totalCheckout < 0 || restanteCheckout < 0 || (pedidosDaMesa.some((p: any) => p.estado !== "entregue") && (mesaAtual.tipo === "mesa" || !checkoutPdv.confirmouPendente)) || (restanteCheckout > 0 && checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
                 <button className="secundario" style={{ fontSize: 16, padding: "13px 20px" }} onClick={fecharCheckoutPdv}>Voltar · Esc</button>
               </div>
             </section>

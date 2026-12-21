@@ -124,3 +124,9 @@ Com a flag ligada, a raiz mostra atalhos e cada URL abre em aba própria do mesm
 - `http://localhost:3100/garcom` — PIN `4001` ou `4002`; abrir a URL em duas abas permite testar garçom 1 e garçom 2 ao mesmo tempo
 
 PIN de outro papel é recusado na tela errada e as permissões continuam conferidas no servidor. Para desligar, pare o servidor e suba de novo sem `CODARIAFOOD_ROTAS_TESTE=1` ou com `CODARIAFOOD_ROTAS_TESTE=0`.
+
+## App do garçom e cozinha
+
+O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. Depois de subir o arquivo para o armazenamento escolhido, cole o endereço em Configurações → App do garçom e cozinha, no painel do dono, ou defina `CODARIAFOOD_APK_URL` no ambiente antes da primeira subida. O QR de download aparece nesse mesmo modal.
+
+A cozinha usa o próprio sistema instalável pelo navegador: abra o endereço do caixa no tablet ou monitor, toque em instalar o app ou adicionar à tela inicial e entre com o PIN da cozinha. Se a cozinha for um monitor secundário do próprio computador do caixa, não precisa de PIN: na Operação, o botão Abrir cozinha abre a tela da cozinha em outra janela já autorizada por quem está no caixa, só com permissão de ver a fila, preparar e finalizar. Fechar a janela encerra esse acesso.

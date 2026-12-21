@@ -134,6 +134,7 @@ function semear() {
     backup_automatico: "sim",
     backup_pasta: "",
     backup_retencao_dias: "14",
+    url_apk_garcom: process.env.CODARIAFOOD_APK_URL || "",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -152,6 +153,7 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_automatico','sim')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_pasta','')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_retencao_dias','14')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('url_apk_garcom',?)").run(process.env.CODARIAFOOD_APK_URL || "");
 if (!db.prepare("SELECT valor FROM configuracoes WHERE chave='primeiro_uso_concluido'").get()) {
   const nomeCasa = configValor("nome_estabelecimento", "CodariaFood");
   const donoComSenha = db.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel='dono' AND senha_hash IS NOT NULL AND senha_hash<>''").get() as { n: number };
@@ -240,6 +242,25 @@ export function criarSessaoPainelGarcom() {
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
+const sessoesRevogadas = new Set<string>();
+export function criarSessaoCozinhaDerivada(origem: Usuario) {
+  const cozinha = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE ativo=1 AND papel='cozinha' ORDER BY id LIMIT 1").get() as Usuario | undefined;
+  if (!cozinha) return null;
+  const corpo = Buffer.from(JSON.stringify({ id: cozinha.id, metodo: "cozinha_derivada", origem_id: origem.id, jti: randomBytes(16).toString("hex"), exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+  const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
+  return `${corpo}.${assinatura}`;
+}
+export function revogarSessao(token: string | undefined) {
+  if (!token) return;
+  const [corpo, assinatura] = token.split(".");
+  if (!corpo || !assinatura) return;
+  const esperada = createHmac("sha256", segredo).update(corpo).digest("base64url");
+  if (assinatura.length !== esperada.length || !timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return;
+  try {
+    const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
+    if (dados.jti) sessoesRevogadas.add(String(dados.jti));
+  } catch { }
+}
 export function garcomPorPin(pin: string): Usuario | null {
   if (!/^\d{4,8}$/.test(pin)) return null;
   const garcons = db.prepare("SELECT id,nome,papel,ativo,pin_hash FROM usuarios WHERE ativo=1 AND papel='garcom'").all() as any[];
@@ -255,6 +276,13 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
   try {
     const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
     if (dados.exp < Date.now()) return null;
+    if (dados.jti && sessoesRevogadas.has(String(dados.jti))) return null;
+    if (dados.metodo === "cozinha_derivada") {
+      const origem = db.prepare("SELECT id FROM usuarios WHERE id=? AND ativo=1 AND papel IN ('dono','recepcionista')").get(dados.origem_id);
+      if (!origem) return null;
+      const cozinha = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1 AND papel='cozinha'").get(dados.id) as Usuario | undefined;
+      return cozinha ? { ...cozinha, metodo: "cozinha_derivada" } : null;
+    }
     if (dados.metodo === "ponto_fixo" && dados.id === 0) {
       if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
       return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
@@ -276,7 +304,9 @@ export function usuarioDaRequisicao(req: { headers: Headers; cookies: { get(nome
   const token = autorizacao.startsWith("Bearer ") ? autorizacao.slice(7) : req.nextUrl?.searchParams.get("token") || undefined;
   const usuario = usuarioDaSessao(token || req.cookies.get("codariafood_sessao")?.value);
   if (!usuario) return null;
-  if (rota && rota !== "geral") {
+  if (rota === "cozinha-monitor") {
+    if (usuario.papel !== "cozinha") return null;
+  } else if (rota && rota !== "geral") {
     if (!rotasTesteAtivas()) return null;
     if (!papeisDaRota[rota]?.includes(usuario.papel)) return null;
   }

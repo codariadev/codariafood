@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, papeisDaRota, registrar, rotasTesteAtivas, Usuario } from "@/lib/db";
+import { normalizarLogin } from "@/lib/telefone";
+import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
 
 export async function GET() {
   return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha") });
@@ -11,6 +12,14 @@ export async function POST(req: NextRequest) {
   if (rota !== "geral" && !papeisDaRota[rota]) return NextResponse.json({ erro: "Rota desconhecida" }, { status: 404 });
   const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (!dentroDoLimitePublico(`login:${origem}`, 30, 60000)) return NextResponse.json({ erro: "Muitas tentativas. Espere um minuto e tente de novo." }, { status: 429 });
+  if (corpo.abrir_cozinha) {
+    const origem = usuarioDaRequisicao(req);
+    if (!origem || !["dono", "recepcionista"].includes(origem.papel)) return NextResponse.json({ erro: "Só quem está no caixa pode abrir a cozinha no monitor" }, { status: 403 });
+    const tokenCozinha = criarSessaoCozinhaDerivada(origem);
+    if (!tokenCozinha) return NextResponse.json({ erro: "Não há usuário de cozinha ativo. Cadastre em Equipe." }, { status: 400 });
+    registrar("cozinha_monitor_aberta", origem.id, `${origem.nome} abriu a cozinha no monitor do caixa`);
+    return NextResponse.json({ token: tokenCozinha, caminho: "/cozinha" });
+  }
   if (corpo.ponto_fixo) {
     if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return NextResponse.json({ erro: "O painel sem login só abre quando o dono escolhe PIN em ponto fixo" }, { status: 403 });
     if (rota !== "geral" && rota !== "garcom") return NextResponse.json({ erro: `O painel do garçom não é da tela /${rota}` }, { status: 403 });
@@ -22,7 +31,7 @@ export async function POST(req: NextRequest) {
   }
   type Linha = Usuario & { pin_hash: string; login: string | null; senha_hash: string | null };
   let usuario: Linha | undefined;
-  const login = String(corpo.usuario || "").trim().toLowerCase().replace(/\s/g, "");
+  const login = normalizarLogin(String(corpo.usuario || ""));
   const senha = String(corpo.senha || "");
   if (login || senha) {
     if (!login || !senha) return NextResponse.json({ erro: "Informe usuário e senha" }, { status: 400 });
@@ -46,7 +55,9 @@ export async function POST(req: NextRequest) {
   if (rota === "geral") res.cookies.set("codariafood_sessao", token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 12 * 60 * 60 });
   return res;
 }
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const autorizacao = req.headers.get("authorization") || "";
+  if (autorizacao.startsWith("Bearer ")) revogarSessao(autorizacao.slice(7));
   const res = NextResponse.json({ ok: true });
   res.cookies.delete("codariafood_sessao");
   return res;

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CodariaFood Garçom</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: #f8fafc; color: #f3f4f6; font-family: system-ui, sans-serif; }
+  main { width: 100%; max-width: 430px; background: #0f172a; border-radius: 24px; padding: 28px 24px; box-shadow: 0 18px 40px rgba(15,23,42,.25); }
+  h1 { margin: 14px 0 8px; font-size: 30px; }
+  p { color: #cbd5e1; line-height: 1.6; }
+  label { display: block; margin: 18px 0 6px; font-weight: 700; }
+  input { width: 100%; padding: 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: #ffffff; color: #111827; font-size: 18px; }
+  button { width: 100%; margin-top: 16px; padding: 16px; border: 0; border-radius: 12px; background: #a78bfa; color: #111827; font-size: 19px; font-weight: 800; }
+  button.secundario { background: #1e293b; color: #f3f4f6; }
+  #erro { color: #fca5a5; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <svg width="76" height="76" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0f172a"/><path d="M 392 168 A 150 150 0 1 0 392 344" fill="none" stroke="#34d399" stroke-width="52" stroke-linecap="round"/><path d="M 176 300 A 80 80 0 0 1 336 300 Z" fill="#a78bfa"/><circle cx="256" cy="204" r="16" fill="#c9a86a"/><rect x="160" y="316" width="192" height="18" rx="9" fill="#c9a86a"/></svg>
+  <h1>CodariaFood Garçom</h1>
+  <p>Informe o endereço do computador do caixa na rede do restaurante. Ele aparece na tela do caixa, por exemplo <strong>192.168.0.10:3100</strong>.</p>
+  <label for="endereco">Endereço do caixa</label>
+  <input id="endereco" inputmode="url" autocomplete="off" placeholder="192.168.0.10:3100">
+  <p id="erro"></p>
+  <button id="entrar">Entrar</button>
+  <button id="trocar" class="secundario" hidden>Usar outro endereço</button>
+</main>
+<script>
+  const chave = "codariafood_endereco_caixa";
+  const campo = document.getElementById("endereco");
+  const erro = document.getElementById("erro");
+  const salvo = localStorage.getItem(chave) || "";
+  campo.value = salvo;
+  function normalizar(valor) {
+    let texto = String(valor || "").trim();
+    if (!texto) return "";
+    if (!/^https?:\/\//i.test(texto)) texto = "http://" + texto;
+    try {
+      const url = new URL(texto);
+      if (!url.port && url.protocol === "http:") url.port = "3100";
+      return url.origin;
+    } catch {
+      return "";
+    }
+  }
+  async function entrar() {
+    const endereco = normalizar(campo.value);
+    if (!endereco) {
+      erro.textContent = "Confira o endereço do caixa e tente de novo.";
+      return;
+    }
+    erro.textContent = "Procurando o caixa...";
+    try {
+      const resposta = await fetch(endereco + "/api/login", { cache: "no-store" });
+      if (!resposta.ok) throw new Error("sem resposta");
+      localStorage.setItem(chave, endereco);
+      location.href = endereco + "/";
+    } catch {
+      erro.textContent = "Não achei o caixa nesse endereço. Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+    }
+  }
+  document.getElementById("entrar").addEventListener("click", entrar);
+  campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") entrar(); });
+  if (salvo && !location.search.includes("configurar")) entrar();
+</script>
+</body>
+</html>

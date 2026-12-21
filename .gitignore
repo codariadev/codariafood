@@ -8,3 +8,8 @@ data/*.db-*
 .env.*
 !.env.example
 tsconfig.tsbuildinfo
+app-garcom/node_modules
+app-garcom/dist
+app-garcom/android/keystore.properties
+*.keystore
+*.jks
