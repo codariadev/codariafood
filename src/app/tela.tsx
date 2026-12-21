@@ -542,7 +542,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv };
 
   return (
-    <main className={!cozinha && !garcom ? "tela-pdv" : undefined} style={{ maxWidth: cozinha ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : garcom ? 20 : "12px 20px" }}>
+    <main className={!cozinha && !garcom ? (dono ? "tela-pdv tela-dono" : "tela-pdv") : undefined} style={{ maxWidth: cozinha || dono ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : garcom ? 20 : dono ? "12px 20px 12px 244px" : "12px 20px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <div>
           <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
