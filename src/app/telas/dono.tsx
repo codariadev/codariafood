@@ -36,29 +36,37 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const mesasBalcao = estado.mesas.filter((m: any) => m.tipo === "balcao");
   const mesasEntrega = estado.mesas.filter((m: any) => m.tipo === "entrega");
   const rotuloEntrega = (mesa: any) => mesa.entrega_estado === "saiu" ? "Saiu para entrega" : mesa.entrega_estado === "entregue" ? "Entregue" : "Preparando";
-  const conteudoOperacao = <>
-  <section className="cartao" style={{ marginBottom: 12, padding: 14 }}>
+  const balcaoAbertas = mesasBalcao.filter((m: any) => m.estado !== "livre");
+  const entregasAndamento = mesasEntrega.filter((m: any) => m.estado !== "livre");
+  const conteudoBalcao = <div>
+    <p style={{ color: "#9ca3af", marginTop: 0 }}>Comanda sem mesa, para quem pede e retira.</p>
     <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
-      <div style={{ flex: "1 1 240px" }}><strong style={{ fontSize: 18 }}>Balcão / retirada</strong><div style={{ color: "#9ca3af", fontSize: 13 }}>Comanda sem mesa, para quem pede e retira.</div></div>
-      <label style={{ flex: "1 1 200px" }}>Nome do cliente, se quiser<input placeholder="Ex.: Maria" value={balcaoNome} onChange={(e) => setBalcaoNome(e.target.value)} /></label>
-      <button onClick={async () => { const livre = mesasBalcao.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: balcaoNome }, `Comanda de balcão aberta${balcaoNome ? ` para ${balcaoNome}` : ""}`); if (dados) { setBalcaoNome(""); setMesaSelecionada(livre.numero); } }}>Nova comanda de balcão</button>
+      <label style={{ flex: "1 1 220px" }}>Nome do cliente, se quiser<input placeholder="Ex.: Maria" value={balcaoNome} onChange={(e) => setBalcaoNome(e.target.value)} /></label>
+      <button onClick={async () => { const livre = mesasBalcao.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: balcaoNome }, `Comanda de balcão aberta${balcaoNome ? ` para ${balcaoNome}` : ""}`); if (dados) { setBalcaoNome(""); setModal(null); setMesaSelecionada(livre.numero); } }}>Nova comanda de balcão</button>
     </div>
-    {mesasBalcao.some((m: any) => m.estado !== "livre") && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-      {mesasBalcao.filter((m: any) => m.estado !== "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{estadosMesa[mesa.estado].nome} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
-    </div>}
-  </section>
-  <section className="cartao" style={{ marginBottom: 12, padding: 14 }}>
+    {balcaoAbertas.length > 0 ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
+      {balcaoAbertas.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{estadosMesa[mesa.estado].nome} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
+    </div> : <p style={{ color: "#9ca3af" }}>Nenhuma comanda de balcão aberta.</p>}
+  </div>;
+  const conteudoEntregas = <div>
+    <p style={{ color: "#9ca3af", marginTop: 0 }}>Comanda de delivery{Number(config.taxa_entrega_centavos || 0) > 0 ? ` · taxa ${reais(Number(config.taxa_entrega_centavos))}` : " · sem taxa configurada"}.</p>
     <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
-      <div style={{ flex: "1 1 200px" }}><strong style={{ fontSize: 18 }}>Entrega</strong><div style={{ color: "#9ca3af", fontSize: 13 }}>Comanda de delivery{Number(config.taxa_entrega_centavos || 0) > 0 ? ` · taxa ${reais(Number(config.taxa_entrega_centavos))}` : " · sem taxa configurada"}.</div></div>
       <label style={{ flex: "1 1 160px" }}>Nome do cliente<input placeholder="Ex.: Maria" value={entregaForm.nome} onChange={(e) => setEntregaForm({ ...entregaForm, nome: e.target.value })} /></label>
       <label style={{ flex: "1 1 150px" }}>Telefone<input placeholder="(48) 99999-9999" value={entregaForm.telefone} onChange={(e) => setEntregaForm({ ...entregaForm, telefone: e.target.value })} /></label>
       <label style={{ flex: "2 1 240px" }}>Endereço<input placeholder="Rua, número, bairro" value={entregaForm.endereco} onChange={(e) => setEntregaForm({ ...entregaForm, endereco: e.target.value })} /></label>
-      <button onClick={async () => { const livre = mesasEntrega.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: entregaForm.nome, cliente_telefone: entregaForm.telefone, cliente_endereco: entregaForm.endereco }, `Entrega aberta para ${entregaForm.nome}`); if (dados) { setEntregaForm({ nome: "", telefone: "", endereco: "" }); setMesaSelecionada(livre.numero); } }}>Nova entrega</button>
+      <button onClick={async () => { const livre = mesasEntrega.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: entregaForm.nome, cliente_telefone: entregaForm.telefone, cliente_endereco: entregaForm.endereco }, `Entrega aberta para ${entregaForm.nome}`); if (dados) { setEntregaForm({ nome: "", telefone: "", endereco: "" }); setModal(null); setMesaSelecionada(livre.numero); } }}>Nova entrega</button>
     </div>
-    {mesasEntrega.some((m: any) => m.estado !== "livre") && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-      {mesasEntrega.filter((m: any) => m.estado !== "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{rotuloEntrega(mesa)} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
-    </div>}
-  </section>
+    {entregasAndamento.length > 0 ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
+      {entregasAndamento.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{rotuloEntrega(mesa)} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
+    </div> : <p style={{ color: "#9ca3af" }}>Nenhuma entrega em andamento.</p>}
+  </div>;
+  const conteudoOperacao = <>
+  <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+    <button className="secundario" onClick={() => setModal("operacao-balcao")} title="Toque para abrir as comandas de balcão" style={{ minHeight: 52, fontSize: 17 }}>Balcão{balcaoAbertas.length > 0 ? ` · ${balcaoAbertas.length} aberta(s)` : ""} <span style={{ color: "#a78bfa", fontWeight: 800 }}>›</span></button>
+    <button className="secundario" onClick={() => setModal("operacao-entregas")} title="Toque para abrir as entregas" style={{ minHeight: 52, fontSize: 17 }}>Entregas{entregasAndamento.length > 0 ? ` · ${entregasAndamento.length} em andamento` : ""} <span style={{ color: "#a78bfa", fontWeight: 800 }}>›</span></button>
+  </div>
+  {modal === "operacao-balcao" && janela("Balcão / retirada", conteudoBalcao)}
+  {modal === "operacao-entregas" && janela("Entregas", conteudoEntregas)}
   <section className="cartao pdv-mesas">
     <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
     {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza, indiferente de quem abriu.</p>}
