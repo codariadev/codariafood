@@ -414,6 +414,7 @@ export function estado(usuario: Usuario) {
   const config: Record<string, string> = {};
   for (const [chave, valor] of Object.entries(configBruta)) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
+    if (chave.startsWith("assinatura_")) continue;
     config[chave] = valor;
   }
   config.sincronia_ativa = configBruta.sincronia_ativa || "nao";

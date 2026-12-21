@@ -173,6 +173,27 @@ O cliente fala com um serviço HTTP simples, com a chave do restaurante no cabe�
 
 Para ligar no Neon: falta um serviço pequeno na frente do Neon Object Storage (e, se quiser acompanhamento de fora, do banco Neon) que implemente essas três rotas, valide a chave de cada restaurante e guarde snapshot e eventos por instalação. O cliente já está pronto contra esse contrato e foi testado com servidor simulado local, incluindo offline enfileirando e online enviando sem duplicar.
 
+## Assinatura e cobrança pelo painel central
+
+O CodariaFood entra no painel central CodariaDev (leads-crm) como produto, no mesmo desenho do codaria-saas: planos e preços têm fonte única no CRM, banco compartilhado incluso e banco dedicado opcional configurável, cobrança só Efí cartão/boleto, parâmetros congelados no contrato assinado e suspensão após atraso superior ao prazo do contrato (padrão 15 dias, bloqueio no 16º). Nenhum preço fica inventado no sistema local: plano, valor, banco e vencimento chegam do CRM.
+
+A chave de acesso do restaurante é a mesma da cópia na nuvem e liga a instalação ao contrato. Na mesma conferência da sincronia, o sistema pergunta a assinatura ao serviço e mostra ao dono em Configurações → Assinatura CodariaFood: em dia, vencendo, atrasada, suspensa ou cancelada, com plano, banco, vencimento e botão de pagamento quando o CRM manda o link. Sem internet, vale a última informação conhecida; instalação nunca conferida não bloqueia nada.
+
+Inadimplência sem destruição: aviso na tela do dono antes e durante o atraso. Passado o prazo do contrato, novas comandas, novos pedidos e abertura de turno são bloqueados, mas comandas abertas podem ser encerradas normalmente, relatórios, exportação e backup continuam, e nenhum dado é apagado. Pagou e o CRM registrou, a próxima conferência libera sozinha.
+
+### Contrato para o CRM
+
+Mesmo serviço e mesma chave da sincronia, `Authorization: Bearer <chave>`:
+
+- `GET /assinatura?instalacao=<id>&produto=codariafood` responde `{ assinatura: { plano, plano_nome, valor_centavos, banco: "compartilhado" | "dedicado", banco_valor_centavos, vencimento: "AAAA-MM-DD", dias_suspensao, situacao: "ativa" | "suspensa" | "cancelada", link_pagamento, contrato } }`, sempre a partir do contrato vigente daquele restaurante no CRM.
+- O CRM cria a cobrança Efí cartão/boleto na aba Cobranças como já faz para o SaaS, com plano e banco dedicado como linhas da mesma mensalidade quando contratado, e gera o `link_pagamento` da cobrança aberta.
+- Pagamento confirmado na Efí ou registrado manualmente no CRM avança o vencimento e volta `situacao` para `ativa`; suspensão e cancelamento no CRM refletem na próxima conferência do caixa.
+- A chave é por restaurante/contrato, gerada no CRM na implantação e colada uma vez em Configurações → Cópia na nuvem. Trocar a chave no CRM exige colar a nova no caixa.
+
+Pendente do lado do CRM: cadastrar o produto CodariaFood com planos/preços e opção de banco dedicado, gerar a chave por contrato, implementar a rota `GET /assinatura` no serviço que fica na frente do Neon e ligar a cobrança Efí existente a esse produto. O lado do caixa já está pronto e testado com serviço simulado, incluindo suspensão e liberação.
+
+Exclusão do cliente no CRM: apagar o cadastro deve ser sempre permitido, mesmo com banco dedicado, inclusive quando o cliente não quer mais os serviços. O que apaga é o cadastro dele no CRM; o banco dedicado é do cliente, não é apagado, não é tocado e não bloqueia a exclusão. A confirmação precisa ser consciente e dizer isso com todas as letras antes de apagar. Histórico e contrato seguem a regra de retenção já existente no CRM, sem exceção nova por causa do dedicado.
+
 ## Som personalizado da cozinha
 
 Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado `cozinha.mp3` ou `cozinha.wav` na pasta `public/sons` do sistema instalado e reinicie o sistema. Quando o arquivo existe, ele toca no aviso da cozinha; sem arquivo, vale o bip gerado automaticamente, com a intensidade escolhida em Configurações → Avisos e impressão.

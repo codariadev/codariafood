@@ -5,6 +5,7 @@ import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
 import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
 import { agendarSincronia, enderecoValido, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
+import { assinaturaAtual, bloqueioAssinatura } from "@/lib/assinatura";
 
 agendarSincronia();
 
@@ -38,6 +39,10 @@ export async function POST(req: NextRequest) {
   let respostaExtra: Record<string, unknown> = {};
   const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
+  if (["abrir_mesa", "criar_pedido", "abrir_turno"].includes(acao)) {
+    const bloqueio = bloqueioAssinatura();
+    if (bloqueio) return erro(bloqueio, 402);
+  }
 
   try {
     if (acao === "salvar_area") {
@@ -466,7 +471,7 @@ export async function POST(req: NextRequest) {
         if (jaExiste) {
           respostaExtra = { pedido_id: jaExiste.id, duplicado: true };
           avisar(acao, usuario.nome);
-          return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });
+          return NextResponse.json({ ...estado(usuarioPainel), assinatura: assinaturaAtual(), ...respostaExtra });
         }
       }
       let feitoEm = new Date().toISOString();
@@ -546,5 +551,5 @@ export async function POST(req: NextRequest) {
     return erro(mensagem, mensagem.includes("operação em andamento") ? 409 : 500);
   }
   avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
-  return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });
+  return NextResponse.json({ ...estado(usuarioPainel), assinatura: assinaturaAtual(), ...respostaExtra });
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import pacote from "../../package.json";
 import { db, configValor, registrar, fazerBackup } from "@/lib/db";
+import { registrarAssinatura } from "@/lib/assinatura";
 
 export const versaoAtual = pacote.version;
 
@@ -87,6 +88,12 @@ async function conferirVersao() {
     gravarConfig("sincronia_versao_nova", nova && versaoMaisNova(nova, versaoAtual) ? nova : "");
   } catch { }
 }
+async function conferirAssinatura() {
+  try {
+    const dados = await chamar(`/assinatura?instalacao=${encodeURIComponent(instalacao())}&produto=codariafood`);
+    if (dados.assinatura) registrarAssinatura(dados.assinatura);
+  } catch { }
+}
 let sincronizando = false;
 export async function sincronizarAgora() {
   if (configValor("sincronia_ativa", "nao") !== "sim") return { estado: "desligada", pendentes: 0 };
@@ -116,6 +123,7 @@ export async function sincronizarAgora() {
       if (aceitos.length) registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`);
     }
     await conferirVersao();
+    await conferirAssinatura();
     gravarConfig("sincronia_ultima", new Date().toISOString());
     const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
     marcarEstado(pendentes ? "aguardando_internet" : "sincronizado");

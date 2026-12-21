@@ -407,6 +407,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
             {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
             {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", config.url_apk_garcom ? "App pronto para baixar" : "Falta o endereço do app")}
+            {cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
             {cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
             <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
@@ -568,6 +569,24 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </section>
           </div>
         </div>, 860)}
+        {modal === "config-assinatura" && janela("Assinatura CodariaFood", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Plano, preço e banco vêm do painel da Codaria, igual ao Codaria SaaS: banco compartilhado incluso, banco dedicado opcional quando contratado. Aqui o dono só acompanha e paga.</p>
+          <p style={{ fontWeight: 800, fontSize: 19, color: estado.assinatura?.suspensa ? "#fca5a5" : estado.assinatura?.estado === "atrasada" || estado.assinatura?.estado === "vencendo" ? "#fde68a" : "#6ee7b7" }}>
+            {estado.assinatura?.estado === "suspensa" ? "Assinatura suspensa por atraso" : estado.assinatura?.estado === "cancelada" ? "Assinatura cancelada" : estado.assinatura?.estado === "atrasada" ? `Mensalidade atrasada há ${estado.assinatura.dias_atraso} dia(s)` : estado.assinatura?.estado === "vencendo" ? `Mensalidade vence em ${estado.assinatura.dias_para_vencer} dia(s)` : estado.assinatura?.estado === "em_dia" ? "Assinatura em dia" : "Assinatura ainda não configurada pela Codaria"}
+          </p>
+          <div style={{ display: "grid", gap: 8, color: "#cbd5e1" }}>
+            <span>Plano: <strong>{estado.assinatura?.plano_nome || estado.assinatura?.plano || "a definir no painel"}</strong>{estado.assinatura?.valor_centavos ? ` · ${reais(estado.assinatura.valor_centavos)}/mês` : ""}</span>
+            <span>Banco: <strong>{estado.assinatura?.banco === "dedicado" ? "dedicado" : "compartilhado incluso"}</strong>{estado.assinatura?.banco_valor_centavos ? ` · ${reais(estado.assinatura.banco_valor_centavos)}/mês` : ""}</span>
+            {estado.assinatura?.vencimento && <span>Vencimento: <strong>{estado.assinatura.vencimento.slice(0, 10).split("-").reverse().join("/")}</strong></span>}
+            <span>Suspensão após {estado.assinatura?.dias_suspensao ?? 15} dias de atraso, como no contrato. Comandas abertas sempre podem ser encerradas e os dados nunca são apagados.</span>
+            {estado.assinatura?.ultima_conferencia && <span>Última conferência com a Codaria: {hora(estado.assinatura.ultima_conferencia)}</span>}
+          </div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
+            {estado.assinatura?.link_pagamento && <a href={estado.assinatura.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar mensalidade</button></a>}
+            <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Assinatura conferida com a Codaria"); }}>Conferir agora</button>
+          </div>
+          <p style={{ color: "#9ca3af" }}>A conferência usa a mesma conexão da cópia na nuvem e a mesma chave do restaurante. Sem internet, o sistema segue com a última informação conhecida.</p>
+        </div>, 760)}
         {modal === "config-sincronia" && janela("Cópia na nuvem", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>O caixa continua funcionando sem internet, do mesmo jeito. Quando a internet volta, o sistema envia sozinho uma cópia dos dados e os registros novos para a nuvem. Se o computador quebrar, essa cópia recupera o restaurante numa instalação nova.</p>
           <p style={{ fontWeight: 800, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>

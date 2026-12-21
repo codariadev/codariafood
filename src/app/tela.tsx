@@ -533,15 +533,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, [modalGarcomAberto]);
 
   if (!estado) return (
-    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 20, background: "#f8fafc" }}>
-      <section className="cartao" style={{ width: "100%", maxWidth: 430 }}>
-        <img src="/icon.svg" alt="CodariaFood" width={76} height={76} style={{ borderRadius: 18, display: "block" }} />
-        <p style={{ color: "#a78bfa", fontWeight: 800, margin: "12px 0 0", letterSpacing: 1 }}>CODARIAFOOD</p>
-        <h1 style={{ fontSize: 40, margin: "10px 0" }}>Entrar{rota !== "geral" ? ` · /${rota}` : ""}</h1>
-        <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Dono e caixa entram com usuário e senha. Garçom e cozinha podem usar o PIN rápido. O sistema registra quem fez cada ação.</p>
-        {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div style={{ background: "#1e293b", borderRadius: 16, padding: 16, marginTop: 14 }}>
+    <main className="login-pagina">
+      <section className="login-cartao">
+        <img src="/icons/icon-512.png" alt="CodariaFood" width={72} height={72} className="login-icone" />
+        <p className="login-marca-pequena">CODARIADEV</p>
+        <h1 className="login-nome">Codaria<span>Food</span></h1>
+        <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
+        <p className="login-ajuda">Dono e caixa entram com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
+        {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div className="login-ponto-fixo">
           <strong style={{ fontSize: 19 }}>Painel do garçom · ponto fixo</strong>
-          <p style={{ color: "#9ca3af", lineHeight: 1.6, margin: "6px 0 12px" }}>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
+          <p>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
           <button className="sucesso" style={{ width: "100%", fontSize: 19, padding: 15 }} onClick={abrirPainelGarcom}>Abrir painel do garçom</button>
         </div>}
         <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
@@ -549,7 +550,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <button className={loginModo === "pin" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("pin")}>PIN rápido</button>
         </div>
         {loginModo === "senha" ? <>
-          <label className="rotulo">Usuário, e-mail, apelido ou celular</label>
+          <label className="rotulo">E-mail ou usuário</label>
           <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
           <label className="rotulo">Senha</label>
           <input type="password" autoComplete="current-password" value={loginSenha} onChange={(e) => setLoginSenha(e.target.value)} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
@@ -557,9 +558,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <label className="rotulo">Seu PIN</label>
           <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
         </>}
-        {erro && <p style={{ color: "#fca5a5" }}>{erro}</p>}
+        {erro && <p className="login-erro">{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        {mostrarPinsPadrao && <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Depois cadastre usuário e senha do dono em Equipe.</p>}
+        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Depois cadastre usuário e senha do dono em Equipe.</p>}
       </section>
     </main>
   );
@@ -926,7 +927,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <h2 style={{ margin: 0, fontSize: 24 }}>Bem-vindo ao CodariaFood</h2>
           <small style={{ color: "#9ca3af" }}>Passo {primeiroUsoPasso + 1} de 4 · dá para pular e voltar depois em Configurações</small>
         </div>
-        <img src="/icon.svg" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
+        <img src="/icons/icon-512.png" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
       </div>
       <div className="modal-painel-corpo">
         {primeiroUsoPasso === 0 && <div>
@@ -979,7 +980,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
-          <img src="/icon.svg" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
+          <img src="/icons/icon-512.png" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
           <strong>{nomeCasa}</strong>
           <small>{estado.usuario.metodo === "ponto_fixo" ? "CodariaFood · Ponto fixo · sem garçom logado" : `CodariaFood · ${papeis[papel]} · ${estado.usuario.nome}`}</small>
         </div>
@@ -1002,6 +1003,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>
           {erro && <p className="cartao alerta" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)" }}>{erro}</p>}
           {aviso && <p className="cartao alerta" style={{ color: "#c4b5fd" }}>{aviso}</p>}
+          {dono && estado.assinatura && ["vencendo", "atrasada", "suspensa", "cancelada"].includes(estado.assinatura.estado) && <p className="cartao alerta" role="alert" style={{ color: estado.assinatura.suspensa ? "#fca5a5" : "#fde68a", borderColor: estado.assinatura.suspensa ? "rgba(239,68,68,.55)" : "rgba(245,158,11,.55)" }}>
+            {estado.assinatura.estado === "suspensa" ? "Assinatura suspensa por atraso: novas comandas bloqueadas, as abertas podem ser encerradas e os dados estão guardados. Pague em Configurações → Assinatura CodariaFood." : estado.assinatura.estado === "cancelada" ? "Assinatura cancelada: novas comandas bloqueadas, os dados continuam guardados. Fale com a Codaria para reativar." : estado.assinatura.estado === "atrasada" ? `Mensalidade CodariaFood atrasada há ${estado.assinatura.dias_atraso} dia(s). Pague para evitar a suspensão após ${estado.assinatura.dias_suspensao} dias.` : `Mensalidade CodariaFood vence em ${estado.assinatura.dias_para_vencer} dia(s).`}
+          </p>}
           {(dono || papel === "recepcionista") && estado.mesas.filter((mesa: any) => mesa.tipo === "entrega" && mesa.estado !== "livre" && mesa.entrega_estado === "preparando" && mesa.pedidos_prontos > 0).map((mesa: any) => {
             const chave = `${mesa.numero}:${estado.pedidos.filter((pedido: any) => pedido.mesa_numero === mesa.numero && pedido.estado === "finalizado").map((pedido: any) => pedido.id).join(",")}`;
             if (entregasCientes.includes(chave)) return null;

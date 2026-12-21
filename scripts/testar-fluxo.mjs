@@ -472,6 +472,7 @@ afirmar(Boolean(pedidoMesaPendente), "mesa continua bloqueando checkout com pedi
 const { createServer } = await import("node:http");
 const nuvemItens = new Map();
 let nuvemSnapshot = null;
+let assinaturaNuvem = null;
 const nuvem = createServer((req, res) => {
   let corpo = "";
   req.on("data", (parte) => { corpo += parte; });
@@ -490,6 +491,7 @@ const nuvem = createServer((req, res) => {
     }
     if (req.url.startsWith("/sincronia/ultimo")) return res.end(JSON.stringify({ snapshot: nuvemSnapshot }));
     if (req.url === "/sincronia/versao") return res.end(JSON.stringify({ versao: "99.0.0" }));
+    if (req.url.startsWith("/assinatura")) return res.end(JSON.stringify({ assinatura: assinaturaNuvem }));
     res.statusCode = 404;
     return res.end(JSON.stringify({ erro: "rota desconhecida" }));
   });
@@ -515,6 +517,20 @@ afirmar(nuvemItens.size <= chavesAntes + 2, "reenvio só leva registros novos, s
 await agir(dono.cookie, { acao: "restaurar_nuvem" }, 400);
 const restauracaoBloqueada = await agir(dono.cookie, { acao: "restaurar_nuvem", confirmou_restauracao: true }, 409);
 afirmar(String(restauracaoBloqueada.erro).includes("operação em andamento"), "nuvem não sobrescreve operação local em andamento");
+const dataAssinatura = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); return d.toISOString().slice(0, 10); };
+assinaturaNuvem = { plano: "essencial", plano_nome: "Essencial", valor_centavos: 20000, banco: "compartilhado", banco_valor_centavos: 0, vencimento: dataAssinatura(-20), dias_suspensao: 15, situacao: "ativa", link_pagamento: "https://exemplo.invalid/pagar", contrato: "teste" };
+const suspensa = await agir(dono.cookie, { acao: "sincronizar_agora" });
+afirmar(suspensa.assinatura.estado === "suspensa" && suspensa.assinatura.suspensa === true && suspensa.assinatura.plano_nome === "Essencial", "assinatura vencida há mais de 15 dias suspende igual ao SaaS");
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 8 }, 402);
+await agir(garcom.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] }, 402);
+afirmar(true, "suspensa bloqueia nova comanda e novo pedido sem apagar dados");
+assinaturaNuvem = { ...assinaturaNuvem, vencimento: dataAssinatura(30), situacao: "ativa" };
+const liberada = await agir(dono.cookie, { acao: "sincronizar_agora" });
+afirmar(liberada.assinatura.estado === "em_dia" && liberada.assinatura.suspensa === false, "pagamento registrado no CRM libera a assinatura na conferência");
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 8 });
+await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 8 });
+await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 8 });
+afirmar(true, "liberada volta a abrir comanda normalmente");
 await agir(dono.cookie, { acao: "salvar_config", config: { sincronia_ativa: "nao" } });
 await new Promise((resolve) => nuvem.close(resolve));
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");
