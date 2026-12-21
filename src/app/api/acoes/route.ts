@@ -3,6 +3,7 @@ import { criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPor
 import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
+import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
 const texto = (v: unknown, max = 80) => String(v || "").trim().slice(0, max);
@@ -179,16 +180,16 @@ export async function POST(req: NextRequest) {
       const destino = fazerBackup(true);
       respostaExtra = { backup: destino };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {
-      if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado da mesa", 403);
+      if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado das comandas", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
-      if (!numero) return erro("Número de mesa inválido");
+      if (!numero) return erro("Número da comanda inválido");
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
-      if (!mesa) return erro(`Mesa ${numero} não existe`);
+      if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
       const agoraIso = new Date().toISOString();
       if (acao === "abrir_mesa") {
-        if (mesa.estado === "limpeza") return erro(`Mesa ${numero} aguardando limpeza; libere após limpar antes de abrir nova comanda`);
-        if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout, aguardando confirmação do caixa`);
-        if (mesa.estado !== "livre") return erro(`Mesa ${numero} já está aberta`);
+        if (mesa.estado === "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} ${aguardandoNome(mesa.tipo).toLowerCase()}; libere antes de abrir nova comanda`);
+        if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout, aguardando confirmação do caixa`);
+        if (mesa.estado !== "livre") return erro(`${nomeComanda(numero, mesa.tipo)} já está aberta`);
         const clienteNome = texto(corpo.cliente_nome, 60);
         const clienteTelefone = somenteDigitos(texto(corpo.cliente_telefone, 30)).slice(0, 13);
         const clienteEndereco = texto(corpo.cliente_endereco, 160);
@@ -198,10 +199,10 @@ export async function POST(req: NextRequest) {
         criarComanda(numero, usuario.id, agoraIso);
         registrar("mesa_aberta", usuario.id, `${mesa.tipo === "balcao" ? `Comanda de balcão ${numero}` : mesa.tipo === "entrega" ? `Entrega ${numero}` : `Mesa ${numero}`} aberta por ${usuario.nome}${clienteNome ? ` para ${clienteNome}` : ""}${mesa.tipo === "entrega" ? ` · ${clienteEndereco} · ${clienteTelefone}` : ""}`);
       } else if (acao === "checkout_mesa") {
-        if (mesa.estado !== "aberta") return erro(`Mesa ${numero} não está aberta para checkout`);
+        if (mesa.estado !== "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} não está aberta para checkout`);
         if (usuario.papel === "garcom") {
           const cfg = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes WHERE chave IN ('pagamento_modo','fechamento_garcom')").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
-          if (cfg.pagamento_modo !== "mesa" || cfg.fechamento_garcom !== "sim") return erro("Checkout desta mesa é no caixa, conforme a configuração do dono", 403);
+          if (cfg.pagamento_modo !== "mesa" || cfg.fechamento_garcom !== "sim") return erro(`Checkout ${referenciaComanda(numero, mesa.tipo)} é no caixa, conforme a configuração do dono`, 403);
         }
         const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
         if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
@@ -210,22 +211,22 @@ export async function POST(req: NextRequest) {
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
         if (usuario.papel === "garcom") {
           db.prepare("UPDATE mesas SET estado='checkout',checkout_por=?,checkout_em=?,checkout_total_centavos=? WHERE numero=?").run(usuario.id, agoraIso, total.total, numero);
-          registrar("mesa_checkout", usuario.id, `Checkout da mesa ${numero} por ${usuario.nome}, aguardando confirmação do caixa`);
+          registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}, aguardando confirmação do caixa`);
         } else {
           db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, total.total, usuario.id, agoraIso, numero);
-          registrar("mesa_checkout", usuario.id, `Checkout da mesa ${numero} por ${usuario.nome}; aguardando limpeza`);
+          registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
         }
       } else if (acao === "confirmar_checkout") {
         if (usuario.papel === "garcom") return erro("Só o caixa confirma o checkout feito pelo garçom", 403);
-        if (mesa.estado !== "checkout") return erro(`Mesa ${numero} não está aguardando confirmação de checkout`);
+        if (mesa.estado !== "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} não está aguardando confirmação de checkout`);
         db.prepare("UPDATE mesas SET estado='limpeza',checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, numero);
-        registrar("mesa_checkout_confirmado", usuario.id, `Checkout da mesa ${numero} confirmado por ${usuario.nome}; aguardando limpeza`);
+        registrar("mesa_checkout_confirmado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} confirmado por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
       } else {
-        if (mesa.estado === "aberta") return erro(`Mesa ${numero} ainda está aberta; faça o checkout antes de liberar`);
-        if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout; o caixa precisa confirmar antes da limpeza`);
-        if (mesa.estado !== "limpeza") return erro(`Mesa ${numero} já está livre`);
+        if (mesa.estado === "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} ainda está aberta; faça o checkout antes de liberar`);
+        if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; o caixa precisa confirmar antes de liberar`);
+        if (mesa.estado !== "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} já está livre`);
         db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=?,cliente_nome='',cliente_telefone='',cliente_endereco='',entrega_estado='',taxa_entrega_centavos=0 WHERE numero=?").run(usuario.id, agoraIso, numero);
-        registrar("mesa_liberada", usuario.id, `Mesa ${numero} limpa e liberada por ${usuario.nome}`);
+        registrar("mesa_liberada", usuario.id, `${nomeComanda(numero, mesa.tipo)} ${mesa.tipo === "mesa" ? "limpa e liberada" : "liberada"} por ${usuario.nome}`);
       }
     } else if (acao === "entrega_estado") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe na entrega", 403);
@@ -240,10 +241,10 @@ export async function POST(req: NextRequest) {
     } else if (acao === "finalizar_checkout_pdv") {
       if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa finaliza o checkout do PDV", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
-      if (!numero) return erro("Número de mesa inválido");
+      if (!numero) return erro("Número da comanda inválido");
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
-      if (!mesa) return erro(`Mesa ${numero} não existe`);
-      if (!["aberta", "checkout"].includes(mesa.estado)) return erro(`Mesa ${numero} não está aberta nem em checkout`);
+      if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
+      if (!["aberta", "checkout"].includes(mesa.estado)) return erro(`${nomeComanda(numero, mesa.tipo)} não está aberta nem em checkout`);
       const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
       if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
       if (pendentes.n > 0 && corpo.confirmou_pendente !== true) return erro(`Há ${pendentes.n} pedido(s) ainda não entregue(s) nesta comanda. Confirme que quer finalizar mesmo assim.`, 409);
@@ -324,7 +325,7 @@ export async function POST(req: NextRequest) {
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, forma, formas, recebido_centavos: recebido, troco_centavos: troco, itens: adicionados } };
-      registrar("pagamento_registrado", usuario.id, `Checkout ${mesa.tipo === "entrega" ? `da entrega ${numero}` : mesa.tipo === "balcao" ? `do balcão ${numero}` : `da mesa ${numero}`} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}${pendentes.n > 0 ? `, com ${pendentes.n} pedido(s) ainda não entregue(s) e confirmação de quem finalizou` : ""}; aguardando limpeza`);
+      registrar("pagamento_registrado", usuario.id, `Checkout ${mesa.tipo === "entrega" ? `da entrega ${numero}` : mesa.tipo === "balcao" ? `do balcão ${numero}` : `da mesa ${numero}`} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}${pendentes.n > 0 ? `, com ${pendentes.n} pedido(s) ainda não entregue(s) e confirmação de quem finalizou` : ""}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
     } else if (["abrir_turno", "movimentar_caixa", "fechar_turno"].includes(acao)) {
       if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa mexe no turno", 403);
       const agoraIso = new Date().toISOString();
@@ -396,15 +397,15 @@ export async function POST(req: NextRequest) {
     } else if (acao === "mostrar_comanda" || acao === "regenerar_comanda") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mostra comanda do cliente", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
-      if (!numero) return erro("Número de mesa inválido");
+      if (!numero) return erro("Número da comanda inválido");
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
-      if (!mesa) return erro(`Mesa ${numero} não existe`);
-      if (mesa.estado === "livre") return erro(`Mesa ${numero} não tem comanda aberta`);
+      if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
+      if (mesa.estado === "livre") return erro(`${nomeComanda(numero, mesa.tipo)} não tem comanda aberta`);
       if (!mesa.comanda_id) criarComanda(numero, mesa.aberta_por ?? (usuario.id || null), mesa.aberta_em || new Date().toISOString());
       const mesaAtualizada = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
       const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(mesaAtualizada.comanda_id) as Comanda;
       const token = acao === "regenerar_comanda" ? regenerarComanda(comanda.id) : tokenDaComanda(comanda);
-      if (acao === "regenerar_comanda") registrar("comanda_qr_regenerado", usuario.id, `QR da comanda da mesa ${numero} regenerado por ${usuario.nome}; link anterior invalidado`);
+      if (acao === "regenerar_comanda") registrar("comanda_qr_regenerado", usuario.id, `QR da comanda ${referenciaComanda(numero, mesa.tipo)} regenerado por ${usuario.nome}; link anterior invalidado`);
       const caminho = `/comanda/${token}`;
       const origemBruta = texto(corpo.origem, 200);
       let url = caminho;
@@ -417,12 +418,12 @@ export async function POST(req: NextRequest) {
     } else if (acao === "criar_pedido") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não lança pedido", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
-      if (!numero) return erro("Número de mesa inválido");
-      const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as { estado: string; aberta_por: number | null } | undefined;
-      if (!mesa) return erro(`Mesa ${numero} não existe`);
-      if (mesa.estado === "limpeza") return erro(`Mesa ${numero} aguardando limpeza; não recebe pedido`);
-      if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout; não recebe pedido`);
-      if (mesa.estado !== "aberta") return erro(`Mesa ${numero} está livre; abra a mesa antes de lançar pedido`);
+      if (!numero) return erro("Número da comanda inválido");
+      const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as { estado: string; aberta_por: number | null; tipo: string } | undefined;
+      if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
+      if (mesa.estado === "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} ${aguardandoNome(mesa.tipo).toLowerCase()}; não recebe pedido`);
+      if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; não recebe pedido`);
+      if (mesa.estado !== "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} está livre; abra ${estaComanda(mesa.tipo)} antes de lançar pedido`);
       const clienteUuid = texto(corpo.cliente_uuid, 64) || null;
       if (clienteUuid) {
         const jaExiste = db.prepare("SELECT id FROM pedidos WHERE cliente_uuid=?").get(clienteUuid) as { id: number } | undefined;
@@ -477,7 +478,7 @@ export async function POST(req: NextRequest) {
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pedido_id: pedidoId, duplicado: false };
-      registrar("pedido_feito", usuario.id, `Pedido ${pedidoId} da mesa ${numero} lançado por ${usuario.nome}${corpo.feito_em ? " (sincronizado da fila offline, horário original preservado)" : ""}`);
+      registrar("pedido_feito", usuario.id, `Pedido ${pedidoId} ${referenciaComanda(numero, mesa.tipo)} lançado por ${usuario.nome}${corpo.feito_em ? " (sincronizado da fila offline, horário original preservado)" : ""}`);
     } else if (acao === "iniciar_preparo" || acao === "finalizar_pedido") {
       if (!["dono", "cozinha"].includes(usuario.papel)) return erro("Só a cozinha mexe no preparo", 403);
       const pedidoId = inteiro(corpo.pedido_id, 1, 999999999);

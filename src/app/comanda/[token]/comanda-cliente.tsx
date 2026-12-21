@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
+import { nomeComanda } from "@/lib/rotulos";
 
 const reais = (centavos: number) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const estados: Record<string, string> = {
   feito: "Aguardando preparo",
   preparo: "Em preparo",
   finalizado: "Pronto",
-  entregue: "Entregue na mesa",
+  entregue: "Entregue",
 };
 const lista = (texto: string) => (texto || "").split(",").map((x) => x.trim()).filter(Boolean);
 const hora = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "—";
@@ -77,8 +78,8 @@ export default function ComandaCliente({ token }: { token: string }) {
     <main style={{ maxWidth: 720, margin: "0 auto", padding: 18 }}>
       <header>
         <p style={{ color: "#7c3aed", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{dados?.estabelecimento || "CodariaFood"}</p>
-        <h1 style={{ fontSize: 36, margin: "8px 0", color: "#0f172a" }}>Sua comanda{dados ? ` · Mesa ${dados.mesa_numero}` : ""}</h1>
-        <p style={{ color: "#64748b", margin: 0 }}>{dados ? `${dados.area} · aberta às ${hora(dados.aberta_em)} · atualiza sozinha` : "Carregando sua comanda..."}</p>
+        <h1 style={{ fontSize: 36, margin: "8px 0", color: "#0f172a" }}>Sua comanda{dados ? ` · ${nomeComanda(dados.mesa_numero, dados.tipo, dados.cliente_nome)}` : ""}</h1>
+        <p style={{ color: "#64748b", margin: 0 }}>{dados ? `${dados.tipo === "mesa" ? `${dados.area} · ` : ""}aberta às ${hora(dados.aberta_em)} · atualiza sozinha` : "Carregando sua comanda..."}</p>
       </header>
       {erro && <p className="cartao" style={{ color: "#fca5a5", marginTop: 18 }}>{erro}</p>}
       {dados && <>

@@ -360,13 +360,15 @@ export function nomeEstabelecimento() {
   return linha?.valor?.trim() || "CodariaFood";
 }
 export function dadosComandaPublica(comanda: Comanda) {
-  const mesa = db.prepare("SELECT m.numero,m.estado,a.nome AS area FROM mesas m JOIN areas a ON a.id=m.area_id WHERE m.numero=?").get(comanda.mesa_numero) as any;
+  const mesa = db.prepare("SELECT m.numero,m.estado,m.tipo,m.cliente_nome,a.nome AS area FROM mesas m JOIN areas a ON a.id=m.area_id WHERE m.numero=?").get(comanda.mesa_numero) as any;
   const pedidosBrutos = db.prepare("SELECT id,estado,total_centavos,feito_em,preparo_em,finalizado_em,entregue_em FROM pedidos WHERE mesa_numero=? AND feito_em>=? ORDER BY id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
   const itens = db.prepare("SELECT pi.pedido_id,pi.nome,pi.preco_centavos,pi.quantidade,pi.opcionais,pi.retiradas,pi.observacao FROM pedido_itens pi JOIN pedidos p ON p.id=pi.pedido_id WHERE p.mesa_numero=? AND p.feito_em>=? ORDER BY pi.id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itens.filter((i) => i.pedido_id === p.id) }));
   return {
     estabelecimento: nomeEstabelecimento(),
     mesa_numero: comanda.mesa_numero,
+    tipo: mesa?.tipo || "mesa",
+    cliente_nome: mesa?.cliente_nome || "",
     area: mesa?.area || "",
     estado_mesa: mesa?.estado || "",
     aberta_em: comanda.aberta_em,

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatarTelefone, mascaraIdentificador, mascaraTelefone } from "@/lib/telefone";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
+  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -48,6 +48,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const centavos = (valor: string) => Math.round(Number(String(valor).replace(/\./g, "").replace(",", ".")) * 100);
   const mesasBalcao = estado.mesas.filter((m: any) => m.tipo === "balcao");
   const mesasEntrega = estado.mesas.filter((m: any) => m.tipo === "entrega");
+  const nomeComandaPagamento = (pagamento: any) => { const mesa = estado.mesas.find((m: any) => m.numero === pagamento.mesa_numero); return mesa ? nomeMesa(mesa) : pagamento.mesa_numero >= 951 && pagamento.mesa_numero <= 960 ? `Entrega ${pagamento.mesa_numero - 950}` : pagamento.mesa_numero >= 901 && pagamento.mesa_numero <= 910 ? `Balcão ${pagamento.mesa_numero - 900}` : `Mesa ${pagamento.mesa_numero}`; };
   const rotuloEntrega = (mesa: any) => mesa.entrega_estado === "saiu" ? "Saiu para entrega" : mesa.entrega_estado === "entregue" ? "Entregue" : "Preparando";
   const balcaoAbertas = mesasBalcao.filter((m: any) => m.estado !== "livre");
   const entregasAndamento = mesasEntrega.filter((m: any) => m.estado !== "livre");
@@ -58,7 +59,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       <button onClick={async () => { const livre = mesasBalcao.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: balcaoNome }, `Comanda de balcão aberta${balcaoNome ? ` para ${balcaoNome}` : ""}`); if (dados) { setBalcaoNome(""); setModal(null); setMesaSelecionada(livre.numero); } }}>Nova comanda de balcão</button>
     </div>
     {balcaoAbertas.length > 0 ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
-      {balcaoAbertas.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{estadosMesa[mesa.estado].nome} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
+      {balcaoAbertas.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{estadoNome(mesa.estado, mesa.tipo)} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
     </div> : <p style={{ color: "#9ca3af" }}>Nenhuma comanda de balcão aberta.</p>}
   </div>;
   const conteudoEntregas = <div>
@@ -70,7 +71,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       <button onClick={async () => { const livre = mesasEntrega.find((m: any) => m.estado === "livre"); if (!livre) return; const dados = await agir({ acao: "abrir_mesa", numero: livre.numero, cliente_nome: entregaForm.nome, cliente_telefone: entregaForm.telefone, cliente_endereco: entregaForm.endereco }, `Entrega aberta para ${entregaForm.nome}`); if (dados) { setEntregaForm({ nome: "", telefone: "", endereco: "" }); setModal(null); setMesaSelecionada(livre.numero); } }}>Nova entrega</button>
     </div>
     {entregasAndamento.length > 0 ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
-      {entregasAndamento.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{rotuloEntrega(mesa)} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
+      {entregasAndamento.map((mesa: any) => <button key={mesa.id} className="secundario" onClick={() => { setModal(null); setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: 52 }}>{nomeMesa(mesa)}<br /><small>{mesa.estado === "limpeza" || mesa.estado === "checkout" ? estadoNome(mesa.estado, mesa.tipo) : rotuloEntrega(mesa)} · {reais(mesa.total_centavos || 0)}{mesa.pedidos_prontos > 0 ? ` · ${mesa.pedidos_prontos} pronto(s)` : ""}</small></button>)}
     </div> : <p style={{ color: "#9ca3af" }}>Nenhuma entrega em andamento.</p>}
   </div>;
   const conteudoOperacao = <>
@@ -83,7 +84,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   {modal === "operacao-entregas" && janela("Entregas", conteudoEntregas)}
   <section className="cartao pdv-mesas">
     <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
-    {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza, indiferente de quem abriu.</p>}
+    {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza ou liberação, indiferente de quem abriu.</p>}
     {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no momento.</p>}
     {estado.areas.filter((area: any) => area.nome !== "Balcão / retirada" && area.nome !== "Entrega").map((area: any) => {
       const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
@@ -93,7 +94,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
           {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
             Mesa {mesa.numero}<br />
-            <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
+            <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadoNome(mesa.estado, mesa.tipo)} · ${reais(mesa.total_centavos || 0)}`}</small>
             {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
           </button>)}
         </div>
@@ -102,7 +103,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     {garcom && <details style={{ marginTop: 22 }}>
       <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-        {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+        {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo === "mesa").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
       </div>
     </details>}
   </section>
@@ -110,15 +111,15 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   {mesaAtual && !garcom && <div className="modal-fundo" style={{ zIndex: 70, placeItems: "center", padding: 12 }} onClick={() => setMesaSelecionada(null)}>
     <section className="cartao modal-dono" onClick={(e) => e.stopPropagation()}>
       <div className="modal-dono-cabecalho" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-        <h2 style={{ margin: 0, fontSize: 24 }}>{nomeMesa(mesaAtual)}{mesaAtual.tipo !== "balcao" ? ` · ${mesaAtual.area}` : ""}</h2>
+        <h2 style={{ margin: 0, fontSize: 24 }}>{nomeMesa(mesaAtual)}{mesaAtual.tipo === "mesa" ? ` · ${mesaAtual.area}` : ""}</h2>
         <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadosMesa[mesaAtual.estado].nome}</span>
+          <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadoNome(mesaAtual.estado, mesaAtual.tipo)}</span>
           <button className="secundario" aria-label="Fechar" onClick={() => setMesaSelecionada(null)} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
         </span>
       </div>
       {mesaAtual.estado === "livre" ? <div className="modal-dono-corpo" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
         <div className="modal-dono-coluna">
-          <button style={{ fontSize: 17, padding: "13px 24px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} aberta`)}>Abrir mesa {mesaAtual.numero}</button>
+          <button style={{ fontSize: 17, padding: "13px 24px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `${nomeMesa(mesaAtual)} aberta`)}>{abrirBotao(mesaAtual)}</button>
         </div>
       </div> : <>
         <div className="modal-dono-corpo" style={mesaAtual.estado === "aberta" ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
@@ -138,7 +139,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
               <button className="secundario" style={{ fontSize: 14, padding: "9px 14px" }} onClick={imprimirComandaMesa}>Imprimir comanda</button>
             </span>
             {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700, margin: "0 0 10px", fontSize: 14 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
-            {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 16, margin: "0 0 10px" }}>Aguardando limpeza. Só libera depois de limpar.</p>}
+            {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 16, margin: "0 0 10px" }}>{mesaAtual.tipo === "mesa" ? "Aguardando limpeza. Só libera depois de limpar." : "Aguardando liberação da comanda."}</p>}
             {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido lançado {mesaAtual.tipo === "entrega" ? "nesta entrega" : mesaAtual.tipo === "balcao" ? "neste balcão" : "nesta mesa"} ainda.</p>}
             <div style={{ display: "grid", gap: 8 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false, true))}</div>
           </div>
@@ -149,7 +150,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         <div className="modal-dono-rodape">
           {mesaAtual.estado === "aberta" && <button style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
           {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Confirmar checkout no PDV</button>}
-          {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) setMesaSelecionada(null); }}>Mesa limpa / Liberar</button>}
+          {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual)); if (dados) setMesaSelecionada(null); }}>{liberarBotao(mesaAtual.tipo)}</button>}
         </div>
       </>}
     </section>
@@ -277,7 +278,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {financeiro.recentes.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pagamento registrado ainda.</p>}
         <div className="painel-lista">
           {financeiro.recentes.map((pagamento: any) => <div key={pagamento.id} className="painel-linha">
-            <span><strong>Mesa {pagamento.mesa_numero}</strong> · {new Date(pagamento.criado_em).toLocaleDateString("pt-BR")} às {hora(pagamento.criado_em)}</span>
+            <span><strong>{nomeComandaPagamento(pagamento)}</strong> · {new Date(pagamento.criado_em).toLocaleDateString("pt-BR")} às {hora(pagamento.criado_em)}</span>
             <span>{pagamento.formas?.length ? pagamento.formas.map((f: any) => `${formas[f.forma] || f.forma} ${reais(f.valor_centavos)}`).join(" + ") : formas[pagamento.forma] || pagamento.forma}</span>
             <span style={{ color: "#9ca3af" }}>{pagamento.usuario_nome || ""}{pagamento.troco_centavos ? ` · troco ${reais(pagamento.troco_centavos)}` : ""}{pagamento.desconto_centavos ? ` · desconto ${reais(pagamento.desconto_centavos)}` : ""}</span>
             <strong style={{ color: "#a78bfa" }}>{reais(pagamento.total_centavos)}</strong>

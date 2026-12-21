@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { mascaraIdentificador } from "@/lib/telefone";
+import { abrirBotao, aguardandoNome, estadoNome, estaComanda, liberadaMensagem, liberarBotao, nomeComanda, nomeDeComanda, referenciaComanda } from "@/lib/rotulos";
 import TelaCozinha from "./telas/cozinha";
 import TelaDono from "./telas/dono";
 import TelaGarcom from "./telas/garcom";
@@ -344,7 +345,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         if (r.ok) {
           guardarFila(filaRef.current.filter((atual) => atual.cliente_uuid !== item.cliente_uuid));
           aplicar(dados);
-          setAviso(`Pedido da mesa ${item.numero} sincronizado e enviado para a cozinha`);
+          setAviso(`Pedido ${referenciaComanda(item.numero)} sincronizado e enviado para a cozinha`);
         } else {
           guardarFila(filaRef.current.map((atual) => atual.cliente_uuid === item.cliente_uuid ? { ...atual, erro: dados.erro || "O servidor recusou este pedido" } : atual));
         }
@@ -366,24 +367,24 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         return { erro: mensagemErro };
       }
       aplicar(dados);
-      setAviso(`Pedido da mesa ${numero} enviado para a cozinha`);
+      setAviso(`Pedido ${referenciaComanda(numero)} enviado para a cozinha`);
       return { dados };
     } catch {
       const item = { cliente_uuid: clienteUuid, numero, itens, feito_em: feitoEm, garcom_nome: pinGarcom ? "garçom identificado pelo PIN" : estadoRef.current?.usuario?.nome || "", pin_garcom: pinGarcom || undefined };
       guardarFila([...filaRef.current, item]);
-      setAviso(`Sem conexão: pedido da mesa ${numero} aguardando envio. A cozinha ainda não recebeu.`);
+      setAviso(`Sem conexão: pedido ${referenciaComanda(numero)} aguardando envio. A cozinha ainda não recebeu.`);
       return { dados: { offline: true } };
     }
   }
   async function confirmarPedido(numero: number, itens: any[]) {
     if (estadoRef.current?.usuario?.metodo === "ponto_fixo") {
-      return pedirPin("Quem está lançando este pedido?", `Digite seu PIN para confirmar o pedido da mesa ${numero}. O pedido fica no seu nome e o painel continua aberto.`, (pin) => enviarPedido(numero, itens, pin));
+      return pedirPin("Quem está lançando este pedido?", `Digite seu PIN para confirmar o pedido ${referenciaComanda(numero)}. O pedido fica no seu nome e o painel continua aberto.`, (pin) => enviarPedido(numero, itens, pin));
     }
     const resultado = await enviarPedido(numero, itens);
     return resultado.dados || null;
   }
   async function mostrarComanda(numero: number, regenerar = false) {
-    const dados = await agir({ acao: regenerar ? "regenerar_comanda" : "mostrar_comanda", numero, origem: window.location.origin }, regenerar ? `Novo QR da mesa ${numero} gerado; o anterior não vale mais` : `Comanda digital da mesa ${numero}`);
+    const dados = await agir({ acao: regenerar ? "regenerar_comanda" : "mostrar_comanda", numero, origem: window.location.origin }, regenerar ? `Novo QR ${referenciaComanda(numero)} gerado; o anterior não vale mais` : `Comanda digital ${referenciaComanda(numero)}`);
     if (dados?.comanda) setComandaQr(dados.comanda);
   }
   useEffect(() => {
@@ -434,7 +435,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         const mesa = atual?.mesas.find((m: any) => m.numero === mesaSelecionada);
         if (!mesa) return;
         if (mesa.estado === "aberta" || mesa.estado === "checkout") abrirCheckoutPdv(mesa.numero);
-        else if (mesa.estado === "limpeza") agir({ acao: "liberar_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} limpa e liberada`);
+        else if (mesa.estado === "limpeza") agir({ acao: "liberar_mesa", numero: mesa.numero }, liberadaMensagem(mesa));
         return;
       }
       if (e.key !== "Enter" || !numeroDigitado) return;
@@ -451,11 +452,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         else setAviso(`Pedido ${numero} já está pronto`);
       } else {
         const mesa = atual.mesas.find((m: any) => m.numero === numero);
-        if (!mesa) { setErro(`Mesa ${numero} não existe`); return; }
+        if (!mesa) { setErro(`${nomeComanda(numero)} não existe`); return; }
         setMesaSelecionada(numero);
         setAba("operacao");
-        if (mesa.estado === "livre") agir({ acao: "abrir_mesa", numero }, `Mesa ${numero} aberta`);
-        else setAviso(`Mesa ${numero}: ${estadosMesa[mesa.estado]?.nome || mesa.estado}`);
+        if (mesa.estado === "livre") agir({ acao: "abrir_mesa", numero }, `${nomeComanda(numero, mesa.tipo)} aberta`);
+        else setAviso(`${nomeComanda(numero, mesa.tipo)}: ${estadoNome(mesa.estado, mesa.tipo)}`);
       }
     }
     window.addEventListener("keydown", tecla);
@@ -483,7 +484,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Dono e caixa entram com usuário e senha. Garçom e cozinha podem usar o PIN rápido. O sistema registra quem fez cada ação.</p>
         {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div style={{ background: "#1e293b", borderRadius: 16, padding: 16, marginTop: 14 }}>
           <strong style={{ fontSize: 19 }}>Painel do garçom · ponto fixo</strong>
-          <p style={{ color: "#9ca3af", lineHeight: 1.6, margin: "6px 0 12px" }}>Sem garçom logado: selecione a mesa, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
+          <p style={{ color: "#9ca3af", lineHeight: 1.6, margin: "6px 0 12px" }}>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
           <button className="sucesso" style={{ width: "100%", fontSize: 19, padding: 15 }} onClick={abrirPainelGarcom}>Abrir painel do garçom</button>
         </div>}
         <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
@@ -516,7 +517,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0) + (mesaAtual?.taxa_entrega_centavos || 0);
   const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
   const controlaEstoque = estado.config.controla_estoque === "sim";
-  const nomeMesa = (mesa: any) => mesa?.tipo === "balcao" ? `Balcão ${mesa.numero - 900}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : mesa?.tipo === "entrega" ? `Entrega ${mesa.numero - 950}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : `Mesa ${mesa?.numero}`;
+  const nomeMesa = nomeDeComanda;
   const rotuloTipo = (mesa: any) => mesa?.tipo === "entrega" ? { total: "Total da entrega", itens: "Itens da entrega", nesta: "nesta entrega", conferir: "Só para conferir na entrega", entregue: "Marcar entregue" } : mesa?.tipo === "balcao" ? { total: "Total do balcão", itens: "Itens do balcão", nesta: "neste balcão", conferir: "Só para conferir no balcão", entregue: "Entreguei no balcão" } : { total: "Total da mesa", itens: "Itens da mesa", nesta: "nesta mesa", conferir: "Só para conferir na mesa", entregue: "Entreguei na mesa" };
   const rotuloEstoque = (i: any) => {
     if (!controlaEstoque || i.estoque_quantidade === null || i.estoque_quantidade === undefined) return null;
@@ -530,7 +531,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   function imprimirPedido(pedido: any) {
     const mesa = estado.mesas.find((m: any) => m.numero === pedido.mesa_numero);
-    imprimir({ titulo: "Pedido para a cozinha", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesa ? nomeMesa(mesa) : `Mesa ${pedido.mesa_numero}`, pedido_id: pedido.id, quando: pedido.feito_em, quem: pedido.garcom_nome, itens: pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos, detalhe: [...lista(i.retiradas).map((r: string) => `SEM ${r.toUpperCase()}`), ...lista(i.opcionais).map((o: string) => `+ ${o}`), i.observacao].filter(Boolean).join(" · ") })), total_centavos: pedido.total_centavos });
+    imprimir({ titulo: "Pedido para a cozinha", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesa ? nomeMesa(mesa) : nomeComanda(pedido.mesa_numero), pedido_id: pedido.id, quando: pedido.feito_em, quem: pedido.garcom_nome, itens: pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos, detalhe: [...lista(i.retiradas).map((r: string) => `SEM ${r.toUpperCase()}`), ...lista(i.opcionais).map((o: string) => `+ ${o}`), i.observacao].filter(Boolean).join(" · ") })), total_centavos: pedido.total_centavos });
   }
   function imprimirComandaMesa() {
     if (!mesaAtual) return;
@@ -595,10 +596,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       parciais.push({ forma: checkoutPdv.forma, valor_centavos: valorForma, recebido_centavos: recebidoParte });
     }
     const itensRecibo = [...pedidosDaMesa.flatMap((pedido: any) => pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))), ...checkoutPdv.itensAdicionados.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))];
-    const mesaRecibo = mesaAtual ? nomeMesa(mesaAtual) : `Mesa ${checkoutPdv.numero}`;
+    const mesaRecibo = mesaAtual ? nomeMesa(mesaAtual) : nomeComanda(checkoutPdv.numero);
     const pendentesCheckout = atual ? atual.pedidos.filter((pedido: any) => pedido.mesa_numero === checkoutPdv.numero && pedido.estado !== "entregue" && (!mesa?.aberta_em || pedido.feito_em >= mesa.aberta_em)).length : 0;
     if (pendentesCheckout > 0 && mesa?.tipo !== "mesa" && !checkoutPdv.confirmouPendente) { setErro("Confirme que sabe que o pedido ainda não foi entregue para finalizar mesmo assim"); return; }
-    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais, confirmou_pendente: Boolean(checkoutPdv.confirmouPendente) }, `Checkout de ${mesa ? nomeMesa(mesa) : checkoutPdv.numero} finalizado; aguardando limpeza`);
+    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais, confirmou_pendente: Boolean(checkoutPdv.confirmouPendente) }, `Checkout de ${mesa ? nomeMesa(mesa) : nomeComanda(checkoutPdv.numero)} finalizado; ${aguardandoNome(mesa?.tipo).toLowerCase()}`);
     if (dados) {
       fecharCheckoutPdv();
       setRecibo({ titulo: "Recibo", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesaRecibo, quando: new Date().toISOString(), quem: estado.usuario.nome, itens: itensRecibo, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, formas: dados.pagamento?.formas || parciais, troco_centavos: dados.pagamento?.troco_centavos ?? null });
@@ -637,7 +638,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const espera = minutos(pedido.feito_em, pedido.finalizado_em);
     return <article key={pedido.id} className="cartao" style={{ padding: compacto ? 10 : 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · ${pedido.mesa_numero >= 901 && pedido.mesa_numero <= 910 ? `Balcão ${pedido.mesa_numero - 900}` : `Mesa ${pedido.mesa_numero}`}` : ""}</strong>
+        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · ${nomeComanda(pedido.mesa_numero)}` : ""}</strong>
         <span className="selo" style={{ color: selo.cor, background: selo.fundo }}>{selo.nome}</span>
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
@@ -710,14 +711,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (!garcom || !mesaAtual || mesaAtual.estado === "livre") return null;
     const categoriaAtual = estado.categorias.find((c: any) => c.id === categoriaSelecionada) || estado.categorias[0];
     const itensCategoria = categoriaAtual ? estado.itens.filter((i: any) => i.categoria_id === categoriaAtual.id) : [];
-    return <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={`Mesa ${mesaAtual.numero}`} onClick={fecharModalGarcom}>
+    return <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={nomeMesa(mesaAtual)} onClick={fecharModalGarcom}>
       <section className="modal-garcom" onClick={(e) => e.stopPropagation()}>
         <header className="modal-cabecalho">
           <div>
             <strong style={{ fontSize: 26 }}>{nomeMesa(mesaAtual)}</strong>
-            <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>
+            {mesaAtual.tipo === "mesa" && <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>}
             <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? rotuloTipo(mesaAtual).total : "Total do checkout"}: {reais(totalMesa)}</div>
-            <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadosMesa[mesaAtual.estado].nome}</span>
+            <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadoNome(mesaAtual.estado, mesaAtual.tipo)}</span>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button className="secundario" onClick={() => mostrarComanda(mesaAtual.numero)}>QR comanda</button>
@@ -731,7 +732,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </div>)}
         </div>}
         {mesaAtual.estado === "checkout" && <div className="modal-pedidos" style={{ color: "#fdba74", fontWeight: 800, fontSize: 19 }}>Checkout feito por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}. Leve a comanda ou o dinheiro ao caixa para confirmar.</div>}
-        {mesaAtual.estado === "limpeza" && <div className="modal-pedidos" style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Checkout confirmado{mesaAtual.checkout_confirmado_por_nome ? ` por ${mesaAtual.checkout_confirmado_por_nome}` : ""} às {hora(mesaAtual.checkout_confirmado_em)}. Mesa aguardando limpeza.</div>}
+        {mesaAtual.estado === "limpeza" && <div className="modal-pedidos" style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Checkout confirmado{mesaAtual.checkout_confirmado_por_nome ? ` por ${mesaAtual.checkout_confirmado_por_nome}` : ""} às {hora(mesaAtual.checkout_confirmado_em)}. {nomeMesa(mesaAtual)} {aguardandoNome(mesaAtual.tipo).toLowerCase()}.</div>}
         {mesaAtual.estado === "aberta" && !itemMontando && <>
           <nav className="modal-categorias">
             {estado.categorias.map((cat: any) => <button key={cat.id} className={categoriaAtual?.id === cat.id ? "" : "secundario"} onClick={() => setCategoriaSelecionada(cat.id)}>{cat.nome}</button>)}
@@ -784,10 +785,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               const dados = await confirmarPedido(mesaAtual.numero, rascunho);
               if (dados) fecharModalGarcom();
             }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
-            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout da mesa ${mesaAtual.numero} aguardando o caixa`, "Quem está fechando esta mesa?"); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span style={{ color: "#9ca3af", fontWeight: 700, alignSelf: "center" }}>Checkout no caixa</span>}
+            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa`, `Quem está fechando ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span style={{ color: "#9ca3af", fontWeight: 700, alignSelf: "center" }}>Checkout no caixa</span>}
           </>}
           {mesaAtual.estado === "checkout" && <span style={{ color: "#fdba74", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando confirmação do caixa</span>}
-          {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await acaoGarcom({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`, "Quem liberou esta mesa?"); if (dados) fecharModalGarcom(); }}>Mesa limpa / Liberar</button>}
+          {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await acaoGarcom({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual), `Quem liberou ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{liberarBotao(mesaAtual.tipo)}</button>}
         </footer>
       </section>
     </div>;
@@ -878,16 +879,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </section>
   </div> : null;
 
-  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
+  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
     : cozinha ? [["operacao", "Cozinha"]]
-      : garcom ? [["operacao", "Mesas abertas"], ["cardapio", "Cardápio"]]
+      : garcom ? [["operacao", "Comandas abertas"], ["cardapio", "Cardápio"]]
         : [["operacao", "Operação"], ["caixa", "Caixa"], ["cardapio", "Cardápio"]];
   const nomeCasa = estado.config.nome_estabelecimento?.trim() || "CodariaFood";
   const tituloSecao = secoesNav.find(([valor]) => valor === aba)?.[1] || "Operação";
-  const subtitulo = cozinha ? "Fila de pedidos · digite o número e Enter" : garcom && estado.usuario.metodo === "ponto_fixo" ? "Ponto fixo sem garçom logado · seu PIN confirma e entrega" : garcom ? "Todas as mesas abertas, sem poluição" : dono ? "Operação, financeiro e configurações do restaurante" : "PDV do caixa · digite o número da mesa e Enter";
+  const subtitulo = cozinha ? "Fila de pedidos · digite o número e Enter" : garcom && estado.usuario.metodo === "ponto_fixo" ? "Ponto fixo sem garçom logado · seu PIN confirma e entrega" : garcom ? "Mesas, balcão e entregas abertas, sem poluição" : dono ? "Operação, financeiro e configurações do restaurante" : "PDV do caixa · digite o número da mesa e Enter";
   return (<>
     <main className="shell">
       {!cozinha && <aside className="sidebar">
@@ -899,7 +900,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <nav className="sidebar-nav" aria-label="sec">
           {secoesNav.map(([valor, nome]) => <button key={valor} className={aba === valor ? "ativo" : ""} onClick={() => setAba(valor)}><Icone nome={cozinha ? "cozinha" : valor} />{nome}</button>)}
         </nav>
-        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na mesa." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
+        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na comanda." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
       </aside>}
       <div className="conteudo-wrap">
         <header className="topbar">
@@ -933,9 +934,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
             <div style={{ display: "grid", gap: 10 }}>
               {filaOffline.map((item: any) => <div key={item.cliente_uuid} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
-                <strong>Mesa {item.numero} · lançado às {hora(item.feito_em)}</strong>
+                <strong>{nomeComanda(item.numero)} · lançado às {hora(item.feito_em)}</strong>
                 <div style={{ color: "#d1d5db", marginTop: 6 }}>{item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
-                {item.erro && <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{item.erro}. Confira a mesa e, se já lançou no papel, descarte este item.</p>}
+                {item.erro && <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{item.erro}. Confira a comanda e, se já lançou no papel, descarte este item.</p>}
                 <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
                   <button className="secundario" onClick={() => sincronizarFila()}>Tentar enviar agora</button>
                   <button className="perigo" onClick={() => guardarFila(filaOffline.filter((atual: any) => atual.cliente_uuid !== item.cliente_uuid))}>Descartar</button>
@@ -958,7 +959,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               <div className="checkout-cabecalho">
                 <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · {nomeMesa(mesaAtual)}</h2>
                 <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{estadosMesa[mesaAtual.estado].nome}</span>
+                  <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{estadoNome(mesaAtual.estado, mesaAtual.tipo)}</span>
                   <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
                 </span>
               </div>
@@ -1073,11 +1074,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               </div>
             </section>
           </div>}
-          {comandaQr && <div className="modal-fundo" style={{ zIndex: 999, placeItems: "center" }} role="dialog" aria-modal="true" aria-label={`QR da comanda da mesa ${comandaQr.numero}`} onClick={() => setComandaQr(null)}>
+          {comandaQr && <div className="modal-fundo" style={{ zIndex: 999, placeItems: "center" }} role="dialog" aria-modal="true" aria-label={`QR da comanda ${referenciaComanda(comandaQr.numero)}`} onClick={() => setComandaQr(null)}>
             <section className="cartao" style={{ width: "min(92vw, 520px)", textAlign: "center", maxHeight: "92dvh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-              <h2 style={{ margin: "0 0 8px", fontSize: 28 }}>Comanda da mesa {comandaQr.numero}</h2>
+              <h2 style={{ margin: "0 0 8px", fontSize: 28 }}>Comanda {referenciaComanda(comandaQr.numero)}</h2>
               <p style={{ color: "#9ca3af", lineHeight: 1.6, marginTop: 0 }}>Mostre para o cliente escanear e acompanhar a comanda no celular. O link expira 10 minutos depois do checkout.</p>
-              <img src={comandaQr.qr} alt={`QR code da comanda da mesa ${comandaQr.numero}`} style={{ width: "min(78vw, 380px)", height: "auto", background: "#fff", borderRadius: 18, padding: 12 }} />
+              <img src={comandaQr.qr} alt={`QR code da comanda ${referenciaComanda(comandaQr.numero)}`} style={{ width: "min(78vw, 380px)", height: "auto", background: "#fff", borderRadius: 18, padding: 12 }} />
               <p style={{ color: "#6b7280", fontSize: 13, wordBreak: "break-all" }}>{comandaQr.url}</p>
               <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 14 }}>
                 <button className="secundario" onClick={() => mostrarComanda(comandaQr.numero, true)}>Gerar novo QR</button>
