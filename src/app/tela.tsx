@@ -322,7 +322,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   if (!estado) return (
     <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 20, background: "#f8fafc" }}>
       <section className="cartao" style={{ width: "100%", maxWidth: 430 }}>
-        <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
+        <img src="/icon.svg" alt="CodariaFood" width={76} height={76} style={{ borderRadius: 18, display: "block" }} />
+        <p style={{ color: "#a78bfa", fontWeight: 800, margin: "12px 0 0", letterSpacing: 1 }}>CODARIAFOOD</p>
         <h1 style={{ fontSize: 40, margin: "10px 0" }}>Entrar com PIN{rota !== "geral" ? ` · /${rota}` : ""}</h1>
         <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Cada pessoa tem o próprio PIN. O sistema registra quem fez cada ação.</p>
         <label className="rotulo">Seu PIN</label>
@@ -630,6 +631,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
+          <img src="/icon.svg" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
           <strong>{nomeCasa}</strong>
           <small>CodariaFood · {papeis[papel]} · {estado.usuario.nome}</small>
         </div>
