@@ -73,6 +73,13 @@ export async function POST(req: NextRequest) {
       const ativo = corpo.ativo === false ? 0 : 1;
       if (id === null || !nome || !["dono", "recepcionista", "cozinha", "garcom"].includes(papel)) return erro("Confira nome e função");
       if (id === usuario.id && (!ativo || papel !== "dono")) return erro("Você não pode desativar nem rebaixar o próprio login de dono");
+      if (id > 0 && (!ativo || papel !== "dono")) {
+        const atual = db.prepare("SELECT papel,ativo FROM usuarios WHERE id=?").get(id) as { papel: string; ativo: number } | undefined;
+        if (atual?.papel === "dono" && atual.ativo) {
+          const donosAtivos = (db.prepare("SELECT COUNT(*) AS total FROM usuarios WHERE papel='dono' AND ativo=1").get() as { total: number }).total;
+          if (donosAtivos <= 1) return erro("Não dá para remover o último dono ativo do restaurante");
+        }
+      }
       const outros = db.prepare("SELECT id,pin_hash FROM usuarios WHERE ativo=1 AND id<>?").all(id) as { id: number; pin_hash: string }[];
       const { conferirPin } = await import("@/lib/db");
       if (pin && outros.some((u) => conferirPin(pin, u.pin_hash))) return erro("Este PIN já é de outra pessoa; cada login precisa de PIN próprio");

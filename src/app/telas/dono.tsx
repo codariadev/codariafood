@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
   const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
@@ -8,6 +8,28 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [caixaForm, setCaixaForm] = useState({ fundo: "", tipo: "sangria", valor: "", motivo: "", informado: "" });
   const [balcaoNome, setBalcaoNome] = useState("");
   const [despesaForm, setDespesaForm] = useState({ descricao: "", valor: "", vencimento: new Date().toISOString().slice(0, 10) });
+  const [modal, setModal] = useState<string | null>(null);
+  const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
+  useEffect(() => {
+    if (!modal) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setModal(null); };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [modal]);
+  const janela = (titulo: string, conteudo: any, largura = 860) => <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} onClick={() => setModal(null)}>
+    <section className="cartao modal-painel" style={{ width: `min(96vw, ${largura}px)` }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
+      <div className="modal-painel-cabecalho">
+        <h2 style={{ margin: 0, fontSize: 22 }}>{titulo}</h2>
+        <button className="secundario" aria-label="Fechar" onClick={() => setModal(null)} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
+      </div>
+      <div className="modal-painel-corpo">{conteudo}</div>
+    </section>
+  </div>;
+  const cartaoAcao = (chave: string, titulo: string, detalhe: string, valor?: string) => <button key={chave} className="acao-cartao" onClick={() => setModal(chave)}>
+    <strong>{titulo}</strong>
+    <span>{detalhe}</span>
+    {valor && <em>{valor}</em>}
+  </button>;
   const centavos = (valor: string) => Math.round(Number(String(valor).replace(/\./g, "").replace(",", ".")) * 100);
   const mesasBalcao = estado.mesas.filter((m: any) => m.tipo === "balcao");
   const conteudoOperacao = <>
@@ -86,22 +108,26 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     </section>
   </div>}
   </>;
-  const listaCardapio = <section className="cartao pdv-rolagem">
-        <h2 style={{ marginTop: 0 }}>Cardápio</h2>
-        {estado.categorias.map((cat: any) => <div key={cat.id}>
-          <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
-            {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1e293b", borderRadius: 16, padding: 16, minHeight: 132 }}>
-              <strong style={{ fontSize: 19 }}>{i.nome}</strong>
-              <p style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</p>
-              {(() => { const estoque = rotuloEstoque(i); return estoque ? <p style={{ color: estoque.cor, fontWeight: 800 }}>{estoque.texto}</p> : null; })()}
-              {i.opcionais && <p style={{ color: "#9ca3af" }}>Adicionais: {i.opcionais}</p>}
-              {i.retiradas && <p style={{ color: "#fca5a5", fontWeight: 700 }}>Pode tirar: {i.retiradas}</p>}
-              {dono && <div style={{ display: "flex", gap: 8 }}>
-                <button className="secundario" onClick={() => { setItem({ id: i.id, categoria_id: i.categoria_id, nome: i.nome, preco: (i.preco_centavos / 100).toFixed(2).replace(".", ","), opcionais: i.opcionais, retiradas: i.retiradas, estoque_quantidade: i.estoque_quantidade ?? "", estoque_minimo: i.estoque_minimo || "" }); setAba("cardapio"); }}>Editar</button>
-                <button className="perigo" onClick={() => agir({ acao: "excluir_item", id: i.id }, "Item retirado do cardápio")}>Excluir</button>
-              </div>}
-            </article>)}
+  const listaCardapio = <section className="cartao pdv-rolagem" style={{ padding: 16 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <h2 style={{ margin: 0 }}>Cardápio</h2>
+          {dono && <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="secundario" style={{ padding: "9px 14px" }} onClick={() => setModal("categoria")}>Nova categoria</button>
+            <button style={{ padding: "9px 14px" }} onClick={() => { setItem({ id: 0, categoria_id: estado.categorias[0]?.id || "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" }); setModal("item"); }}>Novo item</button>
+          </span>}
+        </div>
+        {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: 14 }}>
+          <h3 style={{ color: "#94a3b8", margin: "0 0 6px", fontSize: 14, textTransform: "uppercase", letterSpacing: .6 }}>{cat.nome}</h3>
+          <div style={{ display: "grid", gap: 6 }}>
+            {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => { const estoque = rotuloEstoque(i); return <article key={i.id} className="linha-registro">
+              <span className="linha-principal"><strong>{i.nome}</strong><small>{[i.opcionais ? `Adicionais: ${i.opcionais}` : "", i.retiradas ? `Pode tirar: ${i.retiradas}` : ""].filter(Boolean).join(" · ") || cat.nome}</small></span>
+              {estoque ? <span style={{ color: estoque.cor, fontWeight: 800, fontSize: 13, whiteSpace: "nowrap" }}>{estoque.texto}</span> : <span />}
+              <strong style={{ color: "#a78bfa", whiteSpace: "nowrap" }}>{reais(i.preco_centavos)}</strong>
+              {dono && <span style={{ display: "flex", gap: 6 }}>
+                <button className="secundario linha-botao" onClick={() => { setItem({ id: i.id, categoria_id: i.categoria_id, nome: i.nome, preco: (i.preco_centavos / 100).toFixed(2).replace(".", ","), opcionais: i.opcionais, retiradas: i.retiradas, estoque_quantidade: i.estoque_quantidade ?? "", estoque_minimo: i.estoque_minimo || "" }); setModal("item"); }}>Editar</button>
+                <button className="perigo linha-botao" onClick={() => agir({ acao: "excluir_item", id: i.id }, "Item retirado do cardápio")}>Excluir</button>
+              </span>}
+            </article>; })}
           </div>
         </div>)}
       </section>;
@@ -157,26 +183,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     <div style={{ fontSize: 28, fontWeight: 800, color: "#a78bfa", marginTop: 4 }}>{valor}</div>
     {detalhe && <div style={{ color: "#9ca3af", fontSize: 13, marginTop: 2 }}>{detalhe}</div>}
   </article>;
-  const secaoFinanceiro = <div className="pdv-rolagem painel-secao">
-    <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-      <nav style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {[["hoje", "Hoje"], ["7", "7 dias"], ["30", "30 dias"]].map(([valor, nome]) => <button key={valor} className={periodo === valor ? "" : "secundario"} onClick={() => setPeriodo(valor)}>{nome}</button>)}
-        <a href={`/api/exportar?tipo=csv&periodo=${periodo}`}><button className="secundario">Exportar planilha CSV</button></a>
-        <a href="/api/exportar?tipo=backup"><button className="secundario">Baixar backup</button></a>
-      </nav>
-    </div>
-    <p style={{ margin: 0, color: "#64748b", fontSize: 13 }}>A planilha traz pagamentos e despesas do período. O backup é uma cópia completa dos dados: guarde em lugar seguro, ele tem tudo do restaurante.</p>
-    {secaoCaixa}
-    {!resumo ? <p style={{ color: "#9ca3af" }}>Sem dados financeiros ainda. Finalize um checkout no PDV para ver os números aqui.</p> : <>
-      <div className="painel-grade">
-        {cartaoResumo("Total vendido", reais(resumo.total_centavos), `${resumo.checkouts} checkout(s) no período`)}
-        {cartaoResumo("Ticket médio", reais(resumo.ticket_medio_centavos), "por mesa fechada")}
-        {cartaoResumo("Descontos dados", reais(resumo.desconto_centavos))}
-        {cartaoResumo("Acréscimos", reais(resumo.acrescimo_centavos))}
-        {cartaoResumo("Despesas pagas", reais(resumo.despesas_pagas_centavos || 0), resumo.despesas_abertas_centavos ? `${reais(resumo.despesas_abertas_centavos)} ainda a pagar no período` : "nada a pagar no período")}
-        {cartaoResumo("Resultado do período", reais(resumo.resultado_centavos ?? resumo.total_centavos), "vendido menos despesas pagas")}
-      </div>
-      <section className="cartao" style={{ marginTop: 14 }}>
+  const blocoFormas = <section className="cartao" style={{ marginTop: 0 }}>
         <h3 style={{ marginTop: 0 }}>Por forma de pagamento</h3>
         <div className="painel-grade">
           {Object.entries(formas).map(([valor, nome]) => {
@@ -188,9 +195,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </article>;
           })}
         </div>
-      </section>
-
-      <section className="cartao" style={{ marginTop: 14 }}>
+      </section>;
+  const blocoRepasse = <><section className="cartao" style={{ marginTop: 0 }}>
         <h3 style={{ marginTop: 0 }}>Repasse dos garçons</h3>
         {financeiro.repasse?.[periodo] ? <>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>{financeiro.repasse[periodo].percentual}% sobre {reais(financeiro.repasse[periodo].base_centavos)} ({financeiro.repasse[periodo].base === "pedido" ? "pedidos entregues" : financeiro.repasse[periodo].base === "mesa" ? "total das mesas fechadas" : "total do período"}) = <strong style={{ color: "#a78bfa" }}>{reais(financeiro.repasse[periodo].total_centavos)}</strong> para dividir {financeiro.repasse[periodo].modo === "compartilhado" ? "entre os garçons que trabalharam no período" : financeiro.repasse[periodo].modo === "quem_abriu" ? "para quem abriu a mesa" : "para quem entregou"}.</p>
@@ -205,8 +211,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         <div className="painel-lista">
           {financeiro.repasses_pagos.map((repassePago: any) => <div key={repassePago.id} className="painel-linha"><span><strong>{repassePago.garcom_nome}</strong> · {repassePago.periodo === "hoje" ? "dia" : `${repassePago.periodo} dias`} a partir de {new Date(`${repassePago.inicio}T12:00:00`).toLocaleDateString("pt-BR")}</span><span style={{ color: "#9ca3af" }}>pago em {new Date(repassePago.pago_em).toLocaleDateString("pt-BR")}{repassePago.pago_por_nome ? ` por ${repassePago.pago_por_nome}` : ""}</span><strong style={{ color: "#34d399" }}>{reais(repassePago.valor_centavos)}</strong></div>)}
         </div>
-      </section>}
-      <section className="cartao" style={{ marginTop: 14 }}>
+      </section>}</>;
+  const blocoDespesas = <section className="cartao" style={{ marginTop: 0 }}>
         <h3 style={{ marginTop: 0 }}>Despesas e contas a pagar</h3>
         <p style={{ color: "#9ca3af", marginTop: 0 }}>Despesa não sai da gaveta do caixa: ela entra no resultado do período quando você marca como paga.</p>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10, alignItems: "end" }}>
@@ -218,8 +224,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {financeiro.despesas?.length > 0 && <div className="painel-lista" style={{ marginTop: 12 }}>
           {financeiro.despesas.map((despesa: any) => <div key={despesa.id} className="painel-linha"><span><strong>{despesa.descricao}</strong> · vence {new Date(`${despesa.vencimento}T12:00:00`).toLocaleDateString("pt-BR")}</span><span style={{ display: "flex", gap: 8, alignItems: "center" }}><strong style={{ color: despesa.paga ? "#34d399" : "#fde68a" }}>{reais(despesa.valor_centavos)} {despesa.paga ? "· paga" : "· a pagar"}</strong>{!despesa.paga && <button className="secundario" style={{ padding: "7px 12px", fontSize: 14 }} onClick={() => agir({ acao: "pagar_despesa", id: despesa.id }, "Despesa marcada como paga")}>Marcar paga</button>}<button className="perigo" style={{ padding: "7px 12px", fontSize: 14 }} onClick={() => agir({ acao: "excluir_despesa", id: despesa.id }, "Despesa excluída")}>Excluir</button></span></div>)}
         </div>}
-      </section>
-      <section className="cartao" style={{ marginTop: 14 }}>
+      </section>;
+  const blocoRecentes = <section className="cartao" style={{ marginTop: 0 }}>
         <h3 style={{ marginTop: 0 }}>Pagamentos recentes</h3>
         {financeiro.recentes.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pagamento registrado ainda.</p>}
         <div className="painel-lista">
@@ -230,7 +236,34 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <strong style={{ color: "#a78bfa" }}>{reais(pagamento.total_centavos)}</strong>
           </div>)}
         </div>
-      </section>
+      </section>;
+  const blocoExportar = <div style={{ display: "grid", gap: 12 }}>
+    <p style={{ color: "#9ca3af", margin: 0 }}>A planilha traz pagamentos e despesas do período escolhido no Financeiro. O backup é uma cópia completa dos dados: guarde em lugar seguro, ele tem tudo do restaurante.</p>
+    <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <a href={`/api/exportar?tipo=csv&periodo=${periodo}`}><button>Exportar planilha CSV</button></a>
+      <a href="/api/exportar?tipo=backup"><button className="secundario">Baixar backup completo</button></a>
+    </span>
+  </div>;
+  const secaoFinanceiro = <div className="painel-secao">
+    <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <nav style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {[["hoje", "Hoje"], ["7", "7 dias"], ["30", "30 dias"]].map(([valor, nome]) => <button key={valor} className={periodo === valor ? "" : "secundario"} onClick={() => setPeriodo(valor)}>{nome}</button>)}
+      </nav>
+    </div>
+    {!resumo ? <p style={{ color: "#64748b" }}>Sem dados financeiros ainda. Finalize um checkout no PDV para ver os números aqui.</p> : <>
+      <div className="painel-grade">
+        {cartaoResumo("Total vendido", reais(resumo.total_centavos), `${resumo.checkouts} checkout(s) · ticket médio ${reais(resumo.ticket_medio_centavos)}`)}
+        {cartaoResumo("Resultado do período", reais(resumo.resultado_centavos ?? resumo.total_centavos), "vendido menos despesas pagas")}
+        {cartaoResumo("Despesas pagas", reais(resumo.despesas_pagas_centavos || 0), resumo.despesas_abertas_centavos ? `${reais(resumo.despesas_abertas_centavos)} ainda a pagar` : "nada a pagar no período")}
+        {cartaoResumo("Descontos e acréscimos", `${reais(resumo.desconto_centavos)} / ${reais(resumo.acrescimo_centavos)}`, "descontos dados / acréscimos")}
+      </div>
+      <div className="acao-grade">
+        {cartaoAcao("caixa", "Caixa do turno", turno ? `Aberto por ${turno.aberto_por_nome} · esperado na gaveta` : "Nenhum turno aberto", turno ? reais(turno.dinheiro_esperado_centavos) : "Abrir turno")}
+        {cartaoAcao("recentes", "Pagamentos", "Por forma e pagamentos recentes", reais(resumo.total_centavos))}
+        {cartaoAcao("repasse", "Repasse dos garçons", "Valor por garçom e marcar como pago", financeiro.repasse?.[periodo] ? reais(financeiro.repasse[periodo].total_centavos) : undefined)}
+        {cartaoAcao("despesas", "Despesas", "Contas a pagar e despesas do período", resumo.despesas_abertas_centavos ? `${reais(resumo.despesas_abertas_centavos)} a pagar` : "Em dia")}
+        {cartaoAcao("exportar", "Exportar e backup", "Planilha CSV do período e cópia completa dos dados")}
+      </div>
     </>}
   </div>;
   const tempo = (valor: any) => valor?.media_minutos === null || valor?.media_minutos === undefined ? "—" : `${String(valor.media_minutos).replace(".", ",")} min`;
@@ -283,10 +316,45 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {aba === "operacao" && conteudoOperacao}
         {aba === "financeiro" && secaoFinanceiro}
         {aba === "relatorios" && secaoRelatorios}
-        {aba === "cardapio" && <div className="pdv-rolagem painel-secao">
-          {listaCardapio}
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>{item.id ? "Editar item" : "Novo item do cardápio"}</h2>
+        {aba === "cardapio" && listaCardapio}
+        {aba === "equipe" && <section className="cartao pdv-rolagem" style={{ padding: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0 }}>Equipe</h2>
+            <button style={{ padding: "9px 14px" }} onClick={() => { setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true }); setModal("pessoa"); }}>Nova pessoa</button>
+          </div>
+          <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
+            {[...estado.usuarios].sort((a: any, b: any) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome)).map((u: any) => <article key={u.id} className="linha-registro" style={{ opacity: u.ativo ? 1 : .55 }}>
+              <span className="linha-principal"><strong>{u.nome}</strong><small>{papeis[u.papel]}</small></span>
+              <span className="selo" style={{ color: u.ativo ? "#34d399" : "#94a3b8", background: u.ativo ? "rgba(52,211,153,.15)" : "rgba(148,163,184,.15)" }}>{u.ativo ? "Ativo" : "Desativado"}</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button className="secundario linha-botao" onClick={() => { setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: Boolean(u.ativo) }); setModal("pessoa"); }}>Editar</button>
+                {u.ativo ? (confirmarRemover === u.id ? <>
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>Remover {u.nome}?</span>
+                  <button className="perigo linha-botao" onClick={async () => { const dados = await agir({ acao: "salvar_usuario", id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: false }, `${u.nome} removido da equipe`); if (dados) setConfirmarRemover(null); }}>Sim, remover</button>
+                  <button className="secundario linha-botao" onClick={() => setConfirmarRemover(null)}>Cancelar</button>
+                </> : <button className="perigo linha-botao" onClick={() => setConfirmarRemover(u.id)}>Remover</button>)
+                : <button className="secundario linha-botao" onClick={() => agir({ acao: "salvar_usuario", id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: true }, `${u.nome} reativado`)}>Reativar</button>}
+              </span>
+            </article>)}
+          </div>
+          <p style={{ color: "#64748b", fontSize: 13, margin: "12px 0 0" }}>Remover só desativa o login: pedidos, entregas e repasses antigos continuam no histórico.</p>
+        </section>}
+        {aba === "config" && <div className="painel-secao">
+          <div className="acao-grade">
+            {cartaoAcao("config-estabelecimento", "Estabelecimento", "Nome que aparece nas telas e na comanda", config.nome_estabelecimento || "CodariaFood")}
+            {cartaoAcao("config-mesas", "Mesas e áreas", "Numeração das áreas interna e externa")}
+            {cartaoAcao("config-pagamento", "Pagamento e checkout", "Onde o cliente paga e quem fecha a mesa")}
+            {cartaoAcao("config-repasse", "Repasse dos garçons", "Porcentagem, divisão e limites por garçom", `${config.repasse_percentual || 0}%`)}
+            {cartaoAcao("config-estoque", "Estoque", "Controlar quantidade dos itens ou não", config.controla_estoque === "sim" ? "Ligado" : "Desligado")}
+            {cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
+          </div>
+        </div>}
+        {modal === "caixa" && janela("Caixa do turno", secaoCaixa, 980)}
+        {modal === "recentes" && janela("Pagamentos", <div style={{ display: "grid", gap: 14 }}>{blocoFormas}{blocoRecentes}</div>, 980)}
+        {modal === "repasse" && janela("Repasse dos garçons", blocoRepasse, 860)}
+        {modal === "despesas" && janela("Despesas e contas a pagar", blocoDespesas, 980)}
+        {modal === "exportar" && janela("Exportar e backup", blocoExportar, 640)}
+        {modal === "item" && janela(item.id ? "Editar item" : "Novo item do cardápio", <div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Categoria<select value={item.categoria_id} onChange={(e) => setItem({ ...item, categoria_id: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
             <label>Nome<input value={item.nome} onChange={(e) => setItem({ ...item, nome: e.target.value })} /></label>
@@ -297,22 +365,18 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Avisar quando chegar em<input inputMode="numeric" placeholder="Ex.: 5" value={item.estoque_minimo} onChange={(e) => setItem({ ...item, estoque_minimo: e.target.value.replace(/\D/g, "") })} /></label></>}
           </div>
           <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-            <button onClick={() => agir({ acao: "salvar_item", id: item.id, categoria_id: Number(item.categoria_id), nome: item.nome, preco_centavos: Math.round(Number(String(item.preco).replace(",", ".")) * 100), opcionais: item.opcionais, retiradas: item.retiradas, estoque_quantidade: controlaEstoque && item.estoque_quantidade !== "" ? Number(item.estoque_quantidade) : null, estoque_minimo: controlaEstoque && item.estoque_minimo !== "" ? Number(item.estoque_minimo) : 0 }, "Item salvo no cardápio")}>Salvar item</button>
-            <button className="secundario" onClick={() => setItem({ id: 0, categoria_id: estado.categorias[0]?.id || "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" })}>Limpar</button>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_item", id: item.id, categoria_id: Number(item.categoria_id), nome: item.nome, preco_centavos: Math.round(Number(String(item.preco).replace(",", ".")) * 100), opcionais: item.opcionais, retiradas: item.retiradas, estoque_quantidade: controlaEstoque && item.estoque_quantidade !== "" ? Number(item.estoque_quantidade) : null, estoque_minimo: controlaEstoque && item.estoque_minimo !== "" ? Number(item.estoque_minimo) : 0 }, "Item salvo no cardápio"); if (dados) setModal(null); }}>Salvar item</button>
+            <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-          <div style={{ display: "flex", gap: 10, marginTop: 22, flexWrap: "wrap" }}>
-            <input placeholder="Nova categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} style={{ maxWidth: 320 }} />
-            <button className="secundario" onClick={() => { agir({ acao: "salvar_categoria", nome: categoria }, "Categoria criada"); setCategoria(""); }}>Criar categoria</button>
+        </div>, 760)}
+        {modal === "categoria" && janela("Nova categoria", <div>
+          <label>Nome da categoria<input placeholder="Ex.: Lanches" value={categoria} onChange={(e) => setCategoria(e.target.value)} /></label>
+          <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_categoria", nome: categoria }, "Categoria criada"); if (dados) { setCategoria(""); setModal(null); } }}>Criar categoria</button>
+            <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-        </section>
-        </div>}
-        {aba === "equipe" && <div className="pdv-rolagem painel-secao">
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>Pessoas e PINs</h2>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10 }}>
-            {estado.usuarios.map((u: any) => <button key={u.id} className="secundario" onClick={() => setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: Boolean(u.ativo) })} style={{ textAlign: "left", minHeight: 76 }}>{u.nome}<br /><small>{papeis[u.papel]} · {u.ativo ? "ativo" : "desativado"}</small></button>)}
-          </div>
-          <h3>{pessoa.id ? "Editar pessoa" : "Nova pessoa"}</h3>
+        </div>, 520)}
+        {modal === "pessoa" && janela(pessoa.id ? "Editar pessoa" : "Nova pessoa", <div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Nome<input value={pessoa.nome} onChange={(e) => setPessoa({ ...pessoa, nome: e.target.value })} /></label>
             <label>Função<select value={pessoa.papel} onChange={(e) => setPessoa({ ...pessoa, papel: e.target.value })}>{Object.entries(papeis as Record<string, string>).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select></label>
@@ -320,28 +384,27 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Situação<select value={pessoa.ativo ? "sim" : "nao"} onChange={(e) => setPessoa({ ...pessoa, ativo: e.target.value === "sim" })}><option value="sim">Ativo</option><option value="nao">Desativado</option></select></label>
           </div>
           <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-            <button onClick={() => agir({ acao: "salvar_usuario", ...pessoa }, "Pessoa salva")}>Salvar pessoa</button>
-            <button className="secundario" onClick={() => setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true })}>Nova pessoa</button>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_usuario", ...pessoa }, "Pessoa salva"); if (dados) setModal(null); }}>Salvar pessoa</button>
+            <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-        </section>
-        </div>}
-        {aba === "config" && <div className="pdv-rolagem painel-secao">
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>Mesas internas e externas</h2>
-          <p style={{ color: "#9ca3af" }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35.</p>
-          {areas.filter((area: any) => area.nome !== "Balcão / retirada").map((area: any) => { const indice = areas.findIndex((a: any) => a.id === area.id); return ( <div key={area.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12, alignItems: "end", marginTop: 14 }}>
+        </div>, 700)}
+        {modal === "config-estabelecimento" && janela("Estabelecimento", <div>
+          <label className="rotulo" style={{ marginTop: 0 }}>Nome do estabelecimento</label>
+          <input placeholder="Ex.: Restaurante da Praça" value={config.nome_estabelecimento || ""} onChange={(e) => setConfig({ ...config, nome_estabelecimento: e.target.value })} />
+          <p style={{ color: "#9ca3af", margin: "6px 0 0" }}>Aparece na barra lateral, no topo da tela e na comanda do cliente.</p>
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 560)}
+        {modal === "config-mesas" && janela("Mesas e áreas", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35.</p>
+          {areas.filter((area: any) => area.nome !== "Balcão / retirada").map((area: any) => { const indice = areas.findIndex((a: any) => a.id === area.id); return ( <div key={area.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, alignItems: "end", marginTop: 14 }}>
             <label>Nome da área<input value={area.nome} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, nome: e.target.value } : a))} /></label>
             <label>Primeiro número<input inputMode="numeric" value={area.numero_inicial} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, numero_inicial: e.target.value } : a))} /></label>
             <label>Quantidade de mesas<input inputMode="numeric" value={area.quantidade} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, quantidade: e.target.value } : a))} /></label>
             <button onClick={() => agir({ acao: "salvar_area", ...area }, `Área ${area.nome} atualizada`)}>Salvar área</button>
           </div>); })}
-        </section>
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>Como o restaurante trabalha</h2>
-          <label className="rotulo">Nome do estabelecimento</label>
-          <input placeholder="Ex.: Restaurante da Praça" value={config.nome_estabelecimento || ""} onChange={(e) => setConfig({ ...config, nome_estabelecimento: e.target.value })} />
-          <p style={{ color: "#9ca3af", margin: "6px 0 0" }}>Aparece na barra lateral, no topo da tela e na comanda do cliente.</p>
-          <label className="rotulo">Onde o cliente paga?</label>
+        </div>, 860)}
+        {modal === "config-pagamento" && janela("Pagamento e checkout", <div>
+          <label className="rotulo" style={{ marginTop: 0 }}>Onde o cliente paga?</label>
           <select value={config.pagamento_modo} onChange={(e) => setConfig({ ...config, pagamento_modo: e.target.value })}>
             <option value="caixa">Cliente paga no caixa e o caixa fecha a mesa</option>
             <option value="mesa">Cliente pode pagar na mesa com o garçom</option>
@@ -351,7 +414,10 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <option value="nao">Não, só o caixa fecha</option>
             <option value="sim">Sim, e o caixa confirma quando receber a comanda ou o dinheiro</option>
           </select>
-          <label className="rotulo">Como divide a porcentagem dos garçons?</label>
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 640)}
+        {modal === "config-repasse" && janela("Repasse dos garçons", <div>
+          <label className="rotulo" style={{ marginTop: 0 }}>Como divide a porcentagem dos garçons?</label>
           <select value={config.repasse_modo} onChange={(e) => setConfig({ ...config, repasse_modo: e.target.value })}>
             <option value="compartilhado">Divide entre todos os garçons do turno</option>
             <option value="quem_abriu">Quem abriu a mesa ganha</option>
@@ -363,22 +429,15 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <option value="mesa">Total da mesa: mesa de R$ 100 a 10% = R$ 10</option>
             <option value="turno">Total do turno: turno de R$ 2.000 a 10% = R$ 200 para dividir</option>
           </select>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12, marginTop: 12 }}>
             <label>Porcentagem<input inputMode="numeric" value={config.repasse_percentual} onChange={(e) => setConfig({ ...config, repasse_percentual: e.target.value })} /></label>
             <label>Espera para o mesmo garçom abrir outra mesa, em minutos<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
             <label>Máximo de mesas abertas por garçom<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
           </div>
-          <label className="rotulo">Avisar quem quando o pedido ficar pronto?</label>
-          <select value={config.notificar} onChange={(e) => setConfig({ ...config, notificar: e.target.value })}>
-            <option value="garcom_e_pdv">Garçom e caixa</option>
-            <option value="garcom">Só o garçom</option>
-            <option value="pdv">Só o caixa</option>
-          </select>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-            <label>Imprimir pedidos quando não houver tela na cozinha?<select value={config.impressora_pedidos} onChange={(e) => setConfig({ ...config, impressora_pedidos: e.target.value })}><option value="nao">Não</option><option value="sim">Sim</option></select></label>
-            <label>Imprimir prestação no fechamento?<select value={config.impressora_fechamento} onChange={(e) => setConfig({ ...config, impressora_fechamento: e.target.value })}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
-          </div>
-          <label className="rotulo">Controlar estoque dos itens?</label>
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 760)}
+        {modal === "config-estoque" && janela("Estoque", <div>
+          <label className="rotulo" style={{ marginTop: 0 }}>Controlar estoque dos itens?</label>
           <select value={config.controla_estoque || "nao"} onChange={(e) => setConfig({ ...config, controla_estoque: e.target.value })}>
             <option value="nao">Não, meu estabelecimento não controla quantidade</option>
             <option value="sim">Sim, quero quantidade por item com baixa automática</option>
@@ -389,9 +448,21 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <option value="sim">Sim, não deixar lançar sem estoque</option>
           </select>
           <p style={{ color: "#9ca3af" }}>A quantidade de cada item fica no Cardápio, ao editar o item. Item sem quantidade preenchida não é controlado.</p></>}
-          <button style={{ marginTop: 18 }} onClick={() => agir({ acao: "salvar_config", config }, "Configurações salvas")}>Salvar configurações</button>
-        </section>
-        </div>}
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 640)}
+        {modal === "config-avisos" && janela("Avisos e impressão", <div>
+          <label className="rotulo" style={{ marginTop: 0 }}>Avisar quem quando o pedido ficar pronto?</label>
+          <select value={config.notificar} onChange={(e) => setConfig({ ...config, notificar: e.target.value })}>
+            <option value="garcom_e_pdv">Garçom e caixa</option>
+            <option value="garcom">Só o garçom</option>
+            <option value="pdv">Só o caixa</option>
+          </select>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12, marginTop: 12 }}>
+            <label>Imprimir pedidos quando não houver tela na cozinha?<select value={config.impressora_pedidos} onChange={(e) => setConfig({ ...config, impressora_pedidos: e.target.value })}><option value="nao">Não</option><option value="sim">Sim</option></select></label>
+            <label>Imprimir prestação no fechamento?<select value={config.impressora_fechamento} onChange={(e) => setConfig({ ...config, impressora_fechamento: e.target.value })}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
+          </div>
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 700)}
     </div>
   );
 }

@@ -650,7 +650,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </div>
         </header>
         <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>
-          {dono && estado.pins_padrao?.length > 0 && <p className="cartao alerta" style={{ color: "#fecaca", borderColor: "rgba(239,68,68,.7)", background: "rgba(127,29,29,.35)", fontWeight: 800 }}>Atenção: ainda há PIN padrão de fábrica em uso ({estado.pins_padrao.map((u: any) => `${u.nome} (${papeis[u.papel]})`).join(", ")}). Troque em Equipe antes de usar no restaurante.</p>}
           {erro && <p className="cartao alerta" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)" }}>{erro}</p>}
           {aviso && <p className="cartao alerta" style={{ color: "#c4b5fd" }}>{aviso}</p>}
           {filaOffline.length > 0 && <section className="cartao" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
