@@ -109,3 +109,29 @@ summary { list-style: none; }
   .checkout-resumo { margin-top: 0; padding: 10px 12px; font-size: 15px; }
   .checkout-rodape { flex-wrap: wrap; }
 }
+
+.dono-layout { flex: 1 1 auto; min-height: 0; display: flex; gap: 16px; margin-top: 12px; }
+.dono-sidebar { flex: 0 0 224px; display: flex; flex-direction: column; gap: 12px; background: #111827; border: 1px solid rgba(255,255,255,.09); border-radius: 20px; padding: 16px; box-shadow: 0 18px 40px rgba(0,0,0,.28); }
+.dono-sidebar-titulo { color: #a78bfa; font-weight: 800; letter-spacing: .4px; }
+.dono-nav { display: grid; gap: 8px; }
+.dono-nav button { text-align: left; padding: 12px 14px; font-size: 16px; }
+.dono-nav button.dono-nav-ativo { background: #a78bfa; color: #111827; }
+.dono-sidebar-rodape { margin-top: auto; color: #6b7280; font-size: 13px; line-height: 1.5; }
+.dono-conteudo { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dono-conteudo .pdv-mesas { margin-top: 0; }
+.painel-secao { margin-top: 0; display: flex; flex-direction: column; gap: 14px; padding-right: 2px; }
+.painel-secao > section { margin-top: 0 !important; flex: 0 0 auto; }
+.painel-secao > .pdv-rolagem { flex: 0 0 auto; overflow: visible; margin-top: 0; }
+.painel-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.painel-cartao { padding: 16px; }
+.painel-linha-cartao { background: #1f2937; border-radius: 14px; padding: 14px 16px; display: grid; gap: 2px; }
+.painel-duas-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+.painel-lista { display: grid; gap: 6px; max-height: 38dvh; overflow-y: auto; }
+.painel-linha { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; background: #1f2937; border-radius: 10px; padding: 8px 12px; font-size: 15px; }
+@media (max-width: 900px) {
+  .dono-layout { flex-direction: column; gap: 10px; }
+  .dono-sidebar { flex: 0 0 auto; padding: 10px 12px; }
+  .dono-nav { display: flex; overflow-x: auto; }
+  .dono-nav button { white-space: nowrap; }
+  .dono-sidebar-rodape { display: none; }
+}

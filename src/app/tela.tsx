@@ -123,6 +123,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (rota === "geral") await fetch("/api/login", { method: "DELETE" });
     else sessionStorage.removeItem(chaveSessao);
     setEstado(null);
+    setAba("operacao");
     setCheckoutPdv(null);
     setMesaSelecionada(null);
     setPedidoSelecionado(null);
@@ -237,6 +238,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       }
       const alvo = e.target as HTMLElement;
       if (alvo && ["INPUT", "SELECT", "TEXTAREA"].includes(alvo.tagName)) return;
+      if (papel !== "cozinha" && aba !== "operacao") return;
       if (/^\d$/.test(e.key)) { setNumeroDigitado((n) => (n + e.key).slice(0, 6)); return; }
       if (e.key === "Backspace") { setNumeroDigitado((n) => n.slice(0, -1)); return; }
       if (e.key === "Escape") { setNumeroDigitado(""); setMesaSelecionada(null); setRascunho([]); setItemMontando(null); return; }
@@ -271,7 +273,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv]);
+  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv, aba]);
 
   const modalGarcomAberto = papel === "garcom" && mesaSelecionada !== null;
   useEffect(() => {
@@ -545,7 +547,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <div>
           <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
           <h1 style={{ margin: "6px 0" }}>{estado.usuario.nome} · {papeis[papel]}</h1>
-          <p style={{ color: "#9ca3af", margin: 0 }}>{cozinha ? "Fila de pedidos da cozinha." : garcom ? "Todas as mesas abertas, sem poluição." : "PDV do caixa · digite o número da mesa e Enter."}</p>
+          <p style={{ color: "#9ca3af", margin: 0 }}>{cozinha ? "Fila de pedidos da cozinha." : garcom ? "Todas as mesas abertas, sem poluição." : dono ? "Operação, financeiro e configurações do restaurante." : "PDV do caixa · digite o número da mesa e Enter."}</p>
         </div>
         <button className="secundario" onClick={sair}>Sair</button>
       </header>

@@ -219,5 +219,90 @@ export function estado(usuario: Usuario) {
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();
   const usuarios = usuario.papel === "dono" ? db.prepare("SELECT id,nome,papel,ativo FROM usuarios ORDER BY papel,nome").all() : [];
   const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
-  return { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
+  const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
+  if (usuario.papel !== "dono") return base;
+  return { ...base, financeiro: financeiroDono(), relatorios: relatoriosDono() };
+}
+
+function inicioDoPeriodo(dias: number) {
+  const data = new Date();
+  data.setHours(0, 0, 0, 0);
+  data.setDate(data.getDate() - (dias - 1));
+  return data.toISOString();
+}
+function resumoPagamentos(linhas: any[]) {
+  const porForma: Record<string, { total_centavos: number; quantidade: number }> = {
+    dinheiro: { total_centavos: 0, quantidade: 0 },
+    cartao: { total_centavos: 0, quantidade: 0 },
+    pix: { total_centavos: 0, quantidade: 0 },
+  };
+  let total = 0;
+  let subtotal = 0;
+  let desconto = 0;
+  let acrescimo = 0;
+  for (const linha of linhas) {
+    total += linha.total_centavos;
+    subtotal += linha.subtotal_centavos;
+    desconto += linha.desconto_centavos;
+    acrescimo += linha.acrescimo_centavos;
+    if (!porForma[linha.forma]) porForma[linha.forma] = { total_centavos: 0, quantidade: 0 };
+    porForma[linha.forma].total_centavos += linha.total_centavos;
+    porForma[linha.forma].quantidade += 1;
+  }
+  return {
+    total_centavos: total,
+    subtotal_centavos: subtotal,
+    desconto_centavos: desconto,
+    acrescimo_centavos: acrescimo,
+    checkouts: linhas.length,
+    ticket_medio_centavos: linhas.length ? Math.round(total / linhas.length) : 0,
+    por_forma: porForma,
+  };
+}
+function financeiroDono() {
+  const linhas = db.prepare("SELECT p.id,p.mesa_numero,p.subtotal_centavos,p.desconto_centavos,p.acrescimo_centavos,p.total_centavos,p.forma,p.recebido_centavos,p.troco_centavos,p.criado_em,u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.criado_em>=? ORDER BY p.id DESC").all(inicioDoPeriodo(30)) as any[];
+  const desde = (dias: number) => linhas.filter((linha) => linha.criado_em >= inicioDoPeriodo(dias));
+  return {
+    periodos: {
+      hoje: resumoPagamentos(desde(1)),
+      "7": resumoPagamentos(desde(7)),
+      "30": resumoPagamentos(linhas),
+    },
+    recentes: linhas.slice(0, 40),
+  };
+}
+function mediaMinutos(linhas: any[], de: string, ate: string) {
+  const valores = linhas.filter((linha) => linha[de] && linha[ate]).map((linha) => Math.max(0, (new Date(linha[ate]).getTime() - new Date(linha[de]).getTime()) / 60000));
+  return {
+    media_minutos: valores.length ? Math.round((valores.reduce((soma, valor) => soma + valor, 0) / valores.length) * 10) / 10 : null,
+    quantidade: valores.length,
+  };
+}
+function relatoriosDono() {
+  const desde = inicioDoPeriodo(30);
+  const pedidos = db.prepare("SELECT p.id,p.total_centavos,p.feito_em,p.preparo_em,p.finalizado_em,p.entregue_em,g.nome AS garcom_nome,e.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios e ON e.id=p.entregue_por WHERE p.feito_em>=?").all(desde) as any[];
+  const porGarcom = new Map<string, { nome: string; pedidos: number; entregas: number; total_centavos: number }>();
+  for (const pedido of pedidos) {
+    const lancou = porGarcom.get(pedido.garcom_nome) || { nome: pedido.garcom_nome, pedidos: 0, entregas: 0, total_centavos: 0 };
+    lancou.pedidos += 1;
+    lancou.total_centavos += pedido.total_centavos;
+    porGarcom.set(pedido.garcom_nome, lancou);
+    if (pedido.entregue_por_nome) {
+      const entregou = porGarcom.get(pedido.entregue_por_nome) || { nome: pedido.entregue_por_nome, pedidos: 0, entregas: 0, total_centavos: 0 };
+      entregou.entregas += 1;
+      porGarcom.set(pedido.entregue_por_nome, entregou);
+    }
+  }
+  const itens = db.prepare("SELECT pi.nome AS nome,SUM(pi.quantidade) AS quantidade,SUM(pi.quantidade*pi.preco_centavos) AS total_centavos FROM pedido_itens pi JOIN pedidos p ON p.id=pi.pedido_id WHERE p.feito_em>=? GROUP BY pi.nome ORDER BY quantidade DESC,total_centavos DESC LIMIT 10").all(desde) as any[];
+  return {
+    pedidos_30d: pedidos.length,
+    tempos: {
+      espera_preparo: mediaMinutos(pedidos, "feito_em", "preparo_em"),
+      preparo: mediaMinutos(pedidos, "preparo_em", "finalizado_em"),
+      entrega: mediaMinutos(pedidos, "finalizado_em", "entregue_em"),
+      total: mediaMinutos(pedidos, "feito_em", "entregue_em"),
+    },
+    por_garcom: [...porGarcom.values()].sort((a, b) => b.pedidos - a.pedidos),
+    itens_mais_vendidos: itens,
+  };
 }

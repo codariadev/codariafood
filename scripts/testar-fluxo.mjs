@@ -173,4 +173,10 @@ afirmar((await estadoRota("garcom", sessaoGarcom2.token)).usuario.nome === "Gar�
 await estadoRota("cozinha", sessaoGarcom.token, 401);
 await entrarRota("cozinha", "4001", 403);
 await entrarRota("garcom", "3000", 403);
-console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo e rotas de teste aprovado");
+const estadoDonoFinanceiro = await estado(dono.cookie);
+afirmar(Boolean(estadoDonoFinanceiro.financeiro?.periodos?.hoje) && estadoDonoFinanceiro.financeiro.periodos.hoje.checkouts >= 1 && estadoDonoFinanceiro.financeiro.periodos.hoje.total_centavos > 0, "dono recebe financeiro com checkouts de hoje");
+afirmar(estadoDonoFinanceiro.financeiro.recentes.length >= 1 && Boolean(estadoDonoFinanceiro.financeiro.recentes[0].usuario_nome), "dono vê pagamentos recentes com quem finalizou");
+afirmar(Boolean(estadoDonoFinanceiro.relatorios?.tempos) && estadoDonoFinanceiro.relatorios.itens_mais_vendidos.length >= 1, "dono recebe relatórios de tempos e itens mais vendidos");
+afirmar(!("financeiro" in await estado(recepcao.cookie)) && !("relatorios" in await estado(recepcao.cookie)), "recepcionista não recebe financeiro nem relatórios");
+afirmar(!("financeiro" in await estado(garcom.cookie)) && !("financeiro" in await estado(cozinha.cookie)), "garçom e cozinha não recebem financeiro");
+console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");
