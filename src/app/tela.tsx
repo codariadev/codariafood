@@ -65,7 +65,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, [erro]);
   const [areas, setAreas] = useState<any[]>([]);
   const [config, setConfig] = useState<any>({});
-  const [item, setItem] = useState<any>({ id: 0, categoria_id: "", nome: "", preco: "", opcionais: "", retiradas: "" });
+  const [item, setItem] = useState<any>({ id: 0, categoria_id: "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" });
   const [categoria, setCategoria] = useState("");
   const [pessoa, setPessoa] = useState<any>({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true });
   const [aba, setAba] = useState("operacao");
@@ -79,6 +79,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [filaOffline, setFilaOffline] = useState<any[]>([]);
   const [comandaQr, setComandaQr] = useState<any>(null);
   const [checkoutPdv, setCheckoutPdv] = useState<any>(null);
+  const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
+  const [impressao, setImpressao] = useState<any>(null);
+  const [recibo, setRecibo] = useState<any>(null);
   const sincronizandoRef = useRef(false);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
@@ -100,7 +103,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setConfig(dados.config);
     if (!item.categoria_id && dados.categorias[0]) setItem((atual: any) => ({ ...atual, categoria_id: dados.categorias[0].id }));
   }
-  useEffect(() => { carregar(); }, []);
+  useEffect(() => { carregar(); fetch("/api/login").then((r) => r.json()).then((d) => setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao))).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -254,6 +257,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   useEffect(() => {
     if (!estado || papel === "garcom") return;
     function tecla(e: KeyboardEvent) {
+      if (recibo) {
+        if (e.key === "Enter" || e.key === "Escape") setRecibo(null);
+        return;
+      }
       if (checkoutPdv) {
         if (e.key === "Escape") { fecharCheckoutPdv(); return; }
         const alvoCheckout = e.target as HTMLElement;
@@ -298,7 +305,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv, aba]);
+  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv, aba, recibo]);
 
   const modalGarcomAberto = papel === "garcom" && mesaSelecionada !== null;
   useEffect(() => {
@@ -322,7 +329,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
         {erro && <p style={{ color: "#fca5a5" }}>{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Troque os PINs nas configurações do dono.</p>
+        {mostrarPinsPadrao && <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Troque os PINs nas configurações do dono.</p>}
       </section>
     </main>
   );
@@ -336,6 +343,26 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero && (!mesaAtual.aberta_em || p.feito_em >= mesaAtual.aberta_em)) : [];
   const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0);
   const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
+  const controlaEstoque = estado.config.controla_estoque === "sim";
+  const nomeMesa = (mesa: any) => mesa?.tipo === "balcao" ? `Balcão ${mesa.numero - 900}${mesa.cliente_nome ? ` · ${mesa.cliente_nome}` : ""}` : `Mesa ${mesa?.numero}`;
+  const rotuloEstoque = (i: any) => {
+    if (!controlaEstoque || i.estoque_quantidade === null || i.estoque_quantidade === undefined) return null;
+    if (i.estoque_quantidade <= 0) return { texto: "sem estoque", cor: "#fca5a5" };
+    if (i.estoque_quantidade <= (i.estoque_minimo || 0)) return { texto: `acabando: ${i.estoque_quantidade}`, cor: "#fde68a" };
+    return { texto: `estoque: ${i.estoque_quantidade}`, cor: "#9ca3af" };
+  };
+  function imprimir(dados: any) {
+    setImpressao(dados);
+    setTimeout(() => window.print(), 80);
+  }
+  function imprimirPedido(pedido: any) {
+    const mesa = estado.mesas.find((m: any) => m.numero === pedido.mesa_numero);
+    imprimir({ titulo: "Pedido para a cozinha", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesa ? nomeMesa(mesa) : `Mesa ${pedido.mesa_numero}`, pedido_id: pedido.id, quando: pedido.feito_em, quem: pedido.garcom_nome, itens: pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos, detalhe: [...lista(i.retiradas).map((r: string) => `SEM ${r.toUpperCase()}`), ...lista(i.opcionais).map((o: string) => `+ ${o}`), i.observacao].filter(Boolean).join(" · ") })), total_centavos: pedido.total_centavos });
+  }
+  function imprimirComandaMesa() {
+    if (!mesaAtual) return;
+    imprimir({ titulo: "Comanda", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: nomeMesa(mesaAtual), quando: new Date().toISOString(), quem: estado.usuario.nome, itens: pedidosDaMesa.flatMap((pedido: any) => pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))), total_centavos: totalMesa });
+  }
   const fila = estado.pedidos.filter((p: any) => p.estado !== "entregue");
   const pedidoAtual = estado.pedidos.find((p: any) => p.id === pedidoSelecionado) || fila[0] || null;
   const totalRascunho = rascunho.reduce((s, l) => s + l.preco_centavos * l.quantidade, 0);
@@ -347,12 +374,19 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const descontoCheckout = checkoutPdv ? paraCentavos(checkoutPdv.desconto) ?? 0 : 0;
   const acrescimoCheckout = checkoutPdv ? paraCentavos(checkoutPdv.acrescimo) ?? 0 : 0;
   const totalCheckout = subtotalCheckout - descontoCheckout + acrescimoCheckout;
+  const parciaisCheckout: any[] = checkoutPdv?.parciais || [];
+  const pagoParcialCheckout = parciaisCheckout.reduce((soma: number, parte: any) => soma + parte.valor_centavos, 0);
+  const restanteCheckout = totalCheckout - pagoParcialCheckout;
   const recebidoCheckout = checkoutPdv && checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
-  const trocoCheckout = recebidoCheckout === null ? null : recebidoCheckout - totalCheckout;
+  const valorFormaCheckout = checkoutPdv && checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : null;
+  const trocoCheckout = recebidoCheckout === null || !checkoutPdv || checkoutPdv.forma !== "dinheiro" ? null : recebidoCheckout - (valorFormaCheckout ?? Math.max(0, restanteCheckout));
+  const pessoasCheckout = Math.max(1, Math.min(99, Number(checkoutPdv?.pessoas) || 1));
+  const porPessoaCheckout = totalCheckout > 0 ? Math.ceil(totalCheckout / pessoasCheckout) : 0;
+  const ultimaPessoaCheckout = totalCheckout > 0 ? totalCheckout - porPessoaCheckout * (pessoasCheckout - 1) : 0;
 
   function abrirCheckoutPdv(numero: number) {
     setErro("");
-    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: "dinheiro", recebido: "", avulsoNome: "", avulsoPreco: "" });
+    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: "dinheiro", recebido: "", valorForma: "", parciais: [], pessoas: "1", avulsoNome: "", avulsoPreco: "" });
   }
   function fecharCheckoutPdv() {
     setCheckoutPdv(null);
@@ -368,14 +402,30 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const subtotal = base + checkoutPdv.itensAdicionados.reduce((soma: number, linha: any) => soma + linha.preco_centavos * linha.quantidade, 0);
     const total = subtotal - desconto + acrescimo;
     if (total < 0) { setErro("Desconto maior que o subtotal mais acréscimo"); return; }
-    let recebido: number | null = null;
-    if (checkoutPdv.forma === "dinheiro") {
-      recebido = checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
-      if (recebido === null) { setErro("Informe o valor recebido em dinheiro"); return; }
-      if (recebido < total) { setErro("Valor recebido menor que o total do checkout"); return; }
+    const parciais = [...(checkoutPdv.parciais || [])];
+    const pagoParcial = parciais.reduce((soma: number, parte: any) => soma + parte.valor_centavos, 0);
+    const restante = total - pagoParcial;
+    if (restante < 0) { setErro("Os pagamentos parciais passam do total; remova uma parte"); return; }
+    if (restante > 0) {
+      const valorForma = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : restante;
+      if (valorForma === null || valorForma <= 0) { setErro("Informe o valor desta forma de pagamento"); return; }
+      if (valorForma < restante) { setErro(`Ainda faltam ${reais(restante - valorForma)}: adicione esta parte e complete com outra forma`); return; }
+      if (valorForma > restante) { setErro("Esta parte passa do restante do checkout"); return; }
+      let recebidoParte: number | null = null;
+      if (checkoutPdv.forma === "dinheiro") {
+        recebidoParte = checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
+        if (recebidoParte === null) { setErro("Informe o valor recebido em dinheiro"); return; }
+        if (recebidoParte < valorForma) { setErro("Valor recebido menor que a parte em dinheiro"); return; }
+      }
+      parciais.push({ forma: checkoutPdv.forma, valor_centavos: valorForma, recebido_centavos: recebidoParte });
     }
-    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, forma: checkoutPdv.forma, recebido_centavos: recebido }, `Checkout da mesa ${checkoutPdv.numero} finalizado; aguardando limpeza`);
-    if (dados) fecharCheckoutPdv();
+    const itensRecibo = [...pedidosDaMesa.flatMap((pedido: any) => pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))), ...checkoutPdv.itensAdicionados.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))];
+    const mesaRecibo = mesaAtual ? nomeMesa(mesaAtual) : `Mesa ${checkoutPdv.numero}`;
+    const dados = await agir({ acao: "finalizar_checkout_pdv", numero: checkoutPdv.numero, itens_adicionados: checkoutPdv.itensAdicionados, desconto_centavos: desconto, acrescimo_centavos: acrescimo, formas: parciais }, `Checkout da mesa ${checkoutPdv.numero} finalizado; aguardando limpeza`);
+    if (dados) {
+      fecharCheckoutPdv();
+      setRecibo({ titulo: "Recibo", estabelecimento: estado.config.nome_estabelecimento || "CodariaFood", mesa: mesaRecibo, quando: new Date().toISOString(), quem: estado.usuario.nome, itens: itensRecibo, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, total_centavos: total, formas: dados.pagamento?.formas || parciais, troco_centavos: dados.pagamento?.troco_centavos ?? null });
+    }
   }
 
   function marcos(pedido: any, compacto = false) {
@@ -410,12 +460,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const espera = minutos(pedido.feito_em, pedido.finalizado_em);
     return <article key={pedido.id} className="cartao" style={{ padding: compacto ? 10 : 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · Mesa ${pedido.mesa_numero}` : ""}</strong>
+        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · ${pedido.mesa_numero >= 901 && pedido.mesa_numero <= 910 ? `Balcão ${pedido.mesa_numero - 900}` : `Mesa ${pedido.mesa_numero}`}` : ""}</strong>
         <span className="selo" style={{ color: selo.cor, background: selo.fundo }}>{selo.nome}</span>
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
       {itensDoPedido(pedido, false, compacto)}
       {marcos(pedido, compacto)}
+      <button className="secundario" style={{ marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
       {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => agir({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`)}>Entreguei na mesa</button>}
     </article>;
   }
@@ -423,13 +474,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   function montadorPedido(compacto = false) {
     if (!mesaAtual || mesaAtual.estado !== "aberta") return null;
     return <section className="cartao" style={{ marginTop: compacto ? 0 : 16, padding: compacto ? 12 : undefined }}>
-      <h3 style={{ margin: compacto ? "0 0 4px" : undefined, marginTop: 0, fontSize: compacto ? 17 : 22 }}>Novo pedido · Mesa {mesaAtual.numero}</h3>
+      <h3 style={{ margin: compacto ? "0 0 4px" : undefined, marginTop: 0, fontSize: compacto ? 17 : 22 }}>Novo pedido · {nomeMesa(mesaAtual)}</h3>
       {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: compacto ? 8 : 14 }}>
         <h4 style={{ color: "#9ca3af", margin: compacto ? "0 0 6px" : "0 0 8px", fontSize: compacto ? 13 : undefined }}>{cat.nome}</h4>
         <div style={{ display: "grid", gridTemplateColumns: compacto ? "repeat(auto-fill,minmax(104px,1fr))" : "repeat(auto-fill,minmax(128px,1fr))", gap: compacto ? 6 : 8 }}>
-          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: compacto ? 44 : 58, textAlign: "left", fontSize: compacto ? 13 : 15, padding: compacto ? "6px 8px" : "8px 10px" }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
-            {i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800, fontSize: compacto ? 12 : undefined }}>{reais(i.preco_centavos)}</small>
-          </button>)}
+          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => { const estoque = rotuloEstoque(i); const semEstoque = controlaEstoque && estado.config.bloqueio_estoque === "sim" && i.estoque_quantidade !== null && i.estoque_quantidade !== undefined && i.estoque_quantidade <= 0; return <button key={i.id} disabled={semEstoque} className="secundario" style={{ minHeight: compacto ? 44 : 58, textAlign: "left", fontSize: compacto ? 13 : 15, padding: compacto ? "6px 8px" : "8px 10px" }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
+            {i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800, fontSize: compacto ? 12 : undefined }}>{reais(i.preco_centavos)}</small>{estoque && <><br /><small style={{ color: estoque.cor, fontWeight: 800, fontSize: compacto ? 11 : 12 }}>{estoque.texto}</small></>}
+          </button>; })}
         </div>
       </div>)}
       {itemMontando && <div style={{ marginTop: compacto ? 10 : 18, background: "#1e293b", borderRadius: compacto ? 12 : 16, padding: compacto ? 10 : 18 }}>
@@ -486,7 +537,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       <section className="modal-garcom" onClick={(e) => e.stopPropagation()}>
         <header className="modal-cabecalho">
           <div>
-            <strong style={{ fontSize: 26 }}>Mesa {mesaAtual.numero}</strong>
+            <strong style={{ fontSize: 26 }}>{nomeMesa(mesaAtual)}</strong>
             <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>
             <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: {reais(totalMesa)}</div>
             <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadosMesa[mesaAtual.estado].nome}</span>
@@ -509,10 +560,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             {estado.categorias.map((cat: any) => <button key={cat.id} className={categoriaAtual?.id === cat.id ? "" : "secundario"} onClick={() => setCategoriaSelecionada(cat.id)}>{cat.nome}</button>)}
           </nav>
           <div className="modal-itens">
-            {itensCategoria.map((i: any) => <button key={i.id} className="secundario modal-item" onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
+            {itensCategoria.map((i: any) => { const estoque = rotuloEstoque(i); const semEstoque = controlaEstoque && estado.config.bloqueio_estoque === "sim" && i.estoque_quantidade !== null && i.estoque_quantidade !== undefined && i.estoque_quantidade <= 0; return <button key={i.id} disabled={semEstoque} className="secundario modal-item" onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
               <span>{i.nome}</span>
               <small>{reais(i.preco_centavos)}</small>
-            </button>)}
+              {estoque && <small style={{ color: estoque.cor }}>{estoque.texto}</small>}
+            </button>; })}
             {itensCategoria.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item nesta categoria.</p>}
           </div>
         </>}
@@ -564,7 +616,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </div>;
   }
 
-  const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv };
+  const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
@@ -574,7 +626,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const nomeCasa = estado.config.nome_estabelecimento?.trim() || "CodariaFood";
   const tituloSecao = secoesNav.find(([valor]) => valor === aba)?.[1] || "Operação";
   const subtitulo = cozinha ? "Fila de pedidos · digite o número e Enter" : garcom ? "Todas as mesas abertas, sem poluição" : dono ? "Operação, financeiro e configurações do restaurante" : "PDV do caixa · digite o número da mesa e Enter";
-  return (
+  return (<>
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
@@ -598,6 +650,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </div>
         </header>
         <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>
+          {dono && estado.pins_padrao?.length > 0 && <p className="cartao alerta" style={{ color: "#fecaca", borderColor: "rgba(239,68,68,.7)", background: "rgba(127,29,29,.35)", fontWeight: 800 }}>Atenção: ainda há PIN padrão de fábrica em uso ({estado.pins_padrao.map((u: any) => `${u.nome} (${papeis[u.papel]})`).join(", ")}). Troque em Equipe antes de usar no restaurante.</p>}
           {erro && <p className="cartao alerta" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)" }}>{erro}</p>}
           {aviso && <p className="cartao alerta" style={{ color: "#c4b5fd" }}>{aviso}</p>}
           {filaOffline.length > 0 && <section className="cartao" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
@@ -628,7 +681,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Checkout da mesa ${mesaAtual.numero}`} onClick={fecharCheckoutPdv}>
             <section className="cartao checkout-pdv" onClick={(e) => e.stopPropagation()}>
               <div className="checkout-cabecalho">
-                <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · Mesa {mesaAtual.numero}</h2>
+                <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · {nomeMesa(mesaAtual)}</h2>
                 <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{estadosMesa[mesaAtual.estado].nome}</span>
                   <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
@@ -677,14 +730,40 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                     <label className="checkout-campo">Desconto em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.desconto} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, desconto: e.target.value })} /></label>
                     <label className="checkout-campo">Acréscimo em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.acrescimo} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, acrescimo: e.target.value })} /></label>
                   </div>
-                  <h3 className="checkout-titulo">Forma de pagamento</h3>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ flex: 1, fontSize: 16, padding: "11px 10px" }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
-                  </div>
-                  {checkoutPdv.forma === "dinheiro" && <div className="checkout-dupla" style={{ alignItems: "end" }}>
-                    <label className="checkout-campo">Valor recebido em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label>
-                    <p style={{ margin: 0, fontSize: 18, fontWeight: 800, color: trocoCheckout !== null && trocoCheckout >= 0 ? "#6ee7b7" : "#fca5a5" }}>{trocoCheckout === null ? "Informe o valor recebido" : trocoCheckout >= 0 ? `Troco: ${reais(trocoCheckout)}` : `Faltam ${reais(-trocoCheckout)}`}</p>
+                  <h3 className="checkout-titulo">Pagamento{parciaisCheckout.length > 0 ? ` · restante ${reais(Math.max(0, restanteCheckout))}` : ""}</h3>
+                  {parciaisCheckout.length > 0 && <div className="checkout-parciais">
+                    {parciaisCheckout.map((parte: any, indice: number) => <div key={indice} className="checkout-linha" style={{ padding: "5px 10px", fontSize: 14 }}>
+                      <span><strong>{{ dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" }[parte.forma as string] || parte.forma}</strong>{parte.forma === "dinheiro" && parte.recebido_centavos > parte.valor_centavos ? ` · troco ${reais(parte.recebido_centavos - parte.valor_centavos)}` : ""}</span>
+                      <span style={{ display: "flex", gap: 6, alignItems: "center" }}><strong>{reais(parte.valor_centavos)}</strong><button className="perigo checkout-mini" aria-label="Remover parte" onClick={() => setCheckoutPdv({ ...checkoutPdv, parciais: parciaisCheckout.filter((_: any, i: number) => i !== indice) })}>✕</button></span>
+                    </div>)}
                   </div>}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px" }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
+                  </div>
+                  <div className="checkout-dupla" style={{ alignItems: "end" }}>
+                    <label className="checkout-campo">Valor nesta forma, em reais<input inputMode="decimal" placeholder={reais(Math.max(0, restanteCheckout)).replace("R$", "").trim()} value={checkoutPdv.valorForma} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, valorForma: e.target.value })} /></label>
+                    {checkoutPdv.forma === "dinheiro" ? <label className="checkout-campo">Recebido em dinheiro<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label> : <button className="secundario" style={{ minHeight: 42 }} onClick={() => {
+                      const valor = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : Math.max(0, restanteCheckout);
+                      if (!valor || valor <= 0 || valor > restanteCheckout) { setErro("Informe um valor válido, sem passar do restante"); return; }
+                      setErro("");
+                      setCheckoutPdv({ ...checkoutPdv, valorForma: "", recebido: "", parciais: [...parciaisCheckout, { forma: checkoutPdv.forma, valor_centavos: valor, recebido_centavos: null }] });
+                    }}>Adicionar parte</button>}
+                  </div>
+                  {checkoutPdv.forma === "dinheiro" && <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+                    <p style={{ margin: 0, fontSize: 16, fontWeight: 800, color: trocoCheckout !== null && trocoCheckout >= 0 ? "#6ee7b7" : "#fca5a5" }}>{trocoCheckout === null ? "Informe o valor recebido" : trocoCheckout >= 0 ? `Troco: ${reais(trocoCheckout)}` : `Faltam ${reais(-trocoCheckout)}`}</p>
+                    <button className="secundario" style={{ minHeight: 40, padding: "8px 14px" }} onClick={() => {
+                      const valor = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : Math.max(0, restanteCheckout);
+                      const recebido = checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
+                      if (!valor || valor <= 0 || valor > restanteCheckout) { setErro("Informe um valor válido, sem passar do restante"); return; }
+                      if (recebido === null || recebido < valor) { setErro("Valor recebido menor que a parte em dinheiro"); return; }
+                      setErro("");
+                      setCheckoutPdv({ ...checkoutPdv, valorForma: "", recebido: "", parciais: [...parciaisCheckout, { forma: "dinheiro", valor_centavos: valor, recebido_centavos: recebido }] });
+                    }}>Adicionar parte</button>
+                  </div>}
+                  <div className="checkout-dupla" style={{ alignItems: "end" }}>
+                    <label className="checkout-campo">Dividir entre quantas pessoas?<input inputMode="numeric" value={checkoutPdv.pessoas} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, pessoas: e.target.value.replace(/\D/g, "") })} /></label>
+                    <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#cbd5e1" }}>{pessoasCheckout > 1 && totalCheckout > 0 ? `${reais(porPessoaCheckout)} por pessoa${ultimaPessoaCheckout !== porPessoaCheckout ? `, última ${reais(ultimaPessoaCheckout)}` : ""}` : "Só para conferir na mesa"}</p>
+                  </div>
                   <div className="checkout-resumo">
                     <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>{reais(subtotalCheckout)}</strong></div>
                     <div style={{ display: "flex", justifyContent: "space-between", color: "#6ee7b7" }}><span>Desconto</span><strong>− {reais(descontoCheckout)}</strong></div>
@@ -695,8 +774,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               </div>
               <div className="checkout-rodape">
                 <div style={{ fontSize: 24, fontWeight: 800 }}>Total <strong style={{ color: "#a78bfa" }}>{reais(Math.max(0, totalCheckout))}</strong></div>
-                <button className="sucesso" disabled={totalCheckout < 0 || pedidosDaMesa.some((p: any) => p.estado !== "entregue") || (checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
+                <button className="sucesso" disabled={totalCheckout < 0 || restanteCheckout < 0 || pedidosDaMesa.some((p: any) => p.estado !== "entregue") || (restanteCheckout > 0 && checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
                 <button className="secundario" style={{ fontSize: 16, padding: "13px 20px" }} onClick={fecharCheckoutPdv}>Voltar · Esc</button>
+              </div>
+            </section>
+          </div>}
+          {recibo && <div className="modal-fundo" style={{ zIndex: 90, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Checkout finalizado" onClick={() => setRecibo(null)}>
+            <section className="cartao" style={{ width: "min(92vw, 460px)", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ marginTop: 0 }}>Checkout finalizado</h2>
+              <p style={{ color: "#9ca3af" }}>{recibo.mesa} · total <strong style={{ color: "#a78bfa" }}>{reais(recibo.total_centavos)}</strong>{recibo.troco_centavos ? ` · troco ${reais(recibo.troco_centavos)}` : ""}</p>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+                <button onClick={() => imprimir(recibo)}>Imprimir recibo</button>
+                <button className="secundario" onClick={() => setRecibo(null)}>Fechar · Enter</button>
               </div>
             </section>
           </div>}
@@ -716,5 +805,22 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
       </div>
     </main>
-  );
+  {impressao && <div className="area-impressao" aria-hidden="true">
+    <h1>{impressao.estabelecimento}</h1>
+    <p><strong>{impressao.titulo}</strong></p>
+    <p>{impressao.mesa}{impressao.pedido_id ? ` · Pedido ${impressao.pedido_id}` : ""}</p>
+    <p>{new Date(impressao.quando).toLocaleString("pt-BR")}{impressao.quem ? ` · ${impressao.quem}` : ""}</p>
+    <hr />
+    {impressao.itens.map((i: any, indice: number) => <div key={indice} className="impressao-linha"><span>{i.quantidade}× {i.nome}{i.detalhe ? <><br /><small>{i.detalhe}</small></> : null}</span><span>{reais(i.preco_centavos * i.quantidade)}</span></div>)}
+    <hr />
+    {impressao.subtotal_centavos !== undefined && <div className="impressao-linha"><span>Subtotal</span><span>{reais(impressao.subtotal_centavos)}</span></div>}
+    {impressao.desconto_centavos > 0 && <div className="impressao-linha"><span>Desconto</span><span>− {reais(impressao.desconto_centavos)}</span></div>}
+    {impressao.acrescimo_centavos > 0 && <div className="impressao-linha"><span>Acréscimo</span><span>+ {reais(impressao.acrescimo_centavos)}</span></div>}
+    <div className="impressao-linha impressao-total"><span>Total</span><span>{reais(impressao.total_centavos)}</span></div>
+    {impressao.formas?.map((f: any, indice: number) => <div key={indice} className="impressao-linha"><span>{{ dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" }[f.forma as string] || f.forma}</span><span>{reais(f.valor_centavos)}</span></div>)}
+    {impressao.troco_centavos > 0 && <div className="impressao-linha"><span>Troco</span><span>{reais(impressao.troco_centavos)}</span></div>}
+    <hr />
+    <p>Obrigado pela preferência</p>
+  </div>}
+  </>);
 }

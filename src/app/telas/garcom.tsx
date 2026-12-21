@@ -1,5 +1,5 @@
 export default function TelaGarcom({ ctx }: { ctx: any }) {
-  const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom } = ctx;
+  const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, nomeMesa } = ctx;
   const dono = false;
   const garcom = true;
 
@@ -22,7 +22,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
                 <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
                 <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
                   {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
-                    Mesa {mesa.numero}<br />
+                    {nomeMesa(mesa)}<br />
                     <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
                     {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
                   </button>)}
@@ -32,7 +32,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             {garcom && <details style={{ marginTop: 22 }}>
               <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-                {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+                {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo !== "balcao").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
               </div>
             </details>}
           </section>

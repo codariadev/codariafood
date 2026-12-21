@@ -24,16 +24,30 @@ CREATE TABLE IF NOT EXISTS comandas (id INTEGER PRIMARY KEY, mesa_numero INTEGER
 CREATE TABLE IF NOT EXISTS pagamentos (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, comanda_id INTEGER REFERENCES comandas(id), subtotal_centavos INTEGER NOT NULL, desconto_centavos INTEGER NOT NULL DEFAULT 0, acrescimo_centavos INTEGER NOT NULL DEFAULT 0, total_centavos INTEGER NOT NULL, forma TEXT NOT NULL, recebido_centavos INTEGER, troco_centavos INTEGER, itens_adicionados TEXT NOT NULL DEFAULT '[]', usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turnos_caixa (id INTEGER PRIMARY KEY, aberto_por INTEGER REFERENCES usuarios(id), aberto_em TEXT NOT NULL, fundo_centavos INTEGER NOT NULL DEFAULT 0, fechado_por INTEGER REFERENCES usuarios(id), fechado_em TEXT, dinheiro_informado_centavos INTEGER, dinheiro_esperado_centavos INTEGER, diferenca_centavos INTEGER);
 CREATE TABLE IF NOT EXISTS movimentacoes_caixa (id INTEGER PRIMARY KEY, turno_id INTEGER NOT NULL REFERENCES turnos_caixa(id), tipo TEXT NOT NULL, valor_centavos INTEGER NOT NULL, motivo TEXT NOT NULL DEFAULT '', usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pagamentos_formas (id INTEGER PRIMARY KEY, pagamento_id INTEGER NOT NULL REFERENCES pagamentos(id), forma TEXT NOT NULL, valor_centavos INTEGER NOT NULL, recebido_centavos INTEGER);
+CREATE TABLE IF NOT EXISTS repasses_pagos (id INTEGER PRIMARY KEY, garcom_id INTEGER NOT NULL REFERENCES usuarios(id), periodo TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT NOT NULL, valor_centavos INTEGER NOT NULL, pago_por INTEGER REFERENCES usuarios(id), pago_em TEXT NOT NULL, UNIQUE(garcom_id,periodo,inicio));
+CREATE TABLE IF NOT EXISTS despesas (id INTEGER PRIMARY KEY, descricao TEXT NOT NULL, valor_centavos INTEGER NOT NULL, vencimento TEXT NOT NULL, paga INTEGER NOT NULL DEFAULT 0, paga_em TEXT, criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
 `);
+function adicionarColuna(tabela: string, coluna: string, tipo: string) {
+  const colunas = new Set((db.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name));
+  if (colunas.has(coluna)) return;
+  try { db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${tipo}`); } catch (e) { if (!String(e).includes("duplicate column")) throw e; }
+}
 const colunasMesas = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
 for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_em", "TEXT"], ["checkout_total_centavos", "INTEGER"], ["checkout_confirmado_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_confirmado_em", "TEXT"], ["liberada_por", "INTEGER REFERENCES usuarios(id)"], ["liberada_em", "TEXT"], ["comanda_id", "INTEGER REFERENCES comandas(id)"]] as const) {
-  if (!colunasMesas.has(coluna)) db.exec(`ALTER TABLE mesas ADD COLUMN ${coluna} ${tipo}`);
+  adicionarColuna("mesas", coluna, tipo);
 }
 const colunasPedidos = new Set((db.prepare("PRAGMA table_info(pedidos)").all() as { name: string }[]).map((c) => c.name));
-if (!colunasPedidos.has("cliente_uuid")) db.exec("ALTER TABLE pedidos ADD COLUMN cliente_uuid TEXT");
+adicionarColuna("pedidos", "cliente_uuid", "TEXT");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS pedidos_cliente_uuid ON pedidos(cliente_uuid) WHERE cliente_uuid IS NOT NULL");
 const colunasPagamentos = new Set((db.prepare("PRAGMA table_info(pagamentos)").all() as { name: string }[]).map((c) => c.name));
-if (!colunasPagamentos.has("turno_id")) db.exec("ALTER TABLE pagamentos ADD COLUMN turno_id INTEGER REFERENCES turnos_caixa(id)");
+adicionarColuna("pagamentos", "turno_id", "INTEGER REFERENCES turnos_caixa(id)");
+const colunasItens = new Set((db.prepare("PRAGMA table_info(itens)").all() as { name: string }[]).map((c) => c.name));
+adicionarColuna("itens", "estoque_quantidade", "INTEGER");
+adicionarColuna("itens", "estoque_minimo", "INTEGER NOT NULL DEFAULT 0");
+const colunasMesasTipo = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
+adicionarColuna("mesas", "tipo", "TEXT NOT NULL DEFAULT 'mesa'");
+adicionarColuna("mesas", "cliente_nome", "TEXT NOT NULL DEFAULT ''");
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -91,6 +105,8 @@ function semear() {
     impressora_fechamento: "sim",
     fechamento_garcom: "nao",
     nome_estabelecimento: "CodariaFood",
+    bloqueio_estoque: "nao",
+    controla_estoque: "nao",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -98,6 +114,30 @@ function semear() {
   } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 semear();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('bloqueio_estoque','nao')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('controla_estoque','nao')").run();
+function garantirBalcao() {
+  const existe = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE tipo='balcao'").get() as { n: number };
+  if (existe.n > 0) return;
+  let area = db.prepare("SELECT id FROM areas WHERE nome='Balcão / retirada'").get() as { id: number } | undefined;
+  if (!area) {
+    const r = db.prepare("INSERT INTO areas(nome,numero_inicial,quantidade) VALUES('Balcão / retirada',901,10)").run();
+    area = { id: Number(r.lastInsertRowid) };
+  }
+  for (let i = 0; i < 10; i++) db.prepare("INSERT OR IGNORE INTO mesas(area_id,numero,tipo) VALUES(?,?,'balcao')").run(area.id, 901 + i);
+  db.prepare("UPDATE mesas SET tipo='balcao',area_id=? WHERE numero BETWEEN 901 AND 910").run(area.id);
+}
+garantirBalcao();
+export const caminhoBanco = path.join(dir, "codariafood.db");
+const pinsDeFabrica = ["1000", "2000", "3000", "4001", "4002"];
+export function pinsPadraoAtivos() {
+  const usuarios = db.prepare("SELECT id,nome,papel,pin_hash FROM usuarios WHERE ativo=1 ORDER BY papel,nome").all() as any[];
+  return usuarios.filter((u) => pinsDeFabrica.some((pin) => conferirPin(pin, u.pin_hash))).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel }));
+}
+export function donoUsaPinPadrao() {
+  const donos = db.prepare("SELECT pin_hash FROM usuarios WHERE ativo=1 AND papel='dono'").all() as any[];
+  return donos.some((u) => conferirPin("1000", u.pin_hash));
+}
 
 const segredo = process.env.SESSION_SECRET || "codariafood-local-troque-esta-chave";
 export function criarSessao(usuario: Usuario) {
@@ -232,7 +272,7 @@ export function estado(usuario: Usuario) {
   const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
   if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };
   if (usuario.papel !== "dono") return base;
-  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono() };
+  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos() };
 }
 
 function inicioDoPeriodo(dias: number) {
@@ -256,9 +296,12 @@ function resumoPagamentos(linhas: any[]) {
     subtotal += linha.subtotal_centavos;
     desconto += linha.desconto_centavos;
     acrescimo += linha.acrescimo_centavos;
-    if (!porForma[linha.forma]) porForma[linha.forma] = { total_centavos: 0, quantidade: 0 };
-    porForma[linha.forma].total_centavos += linha.total_centavos;
-    porForma[linha.forma].quantidade += 1;
+    const formasLinha = linha.formas?.length ? linha.formas : [{ forma: linha.forma, valor_centavos: linha.total_centavos }];
+    for (const parte of formasLinha) {
+      if (!porForma[parte.forma]) porForma[parte.forma] = { total_centavos: 0, quantidade: 0 };
+      porForma[parte.forma].total_centavos += parte.valor_centavos;
+      porForma[parte.forma].quantidade += 1;
+    }
   }
   return {
     total_centavos: total,
@@ -270,15 +313,40 @@ function resumoPagamentos(linhas: any[]) {
     por_forma: porForma,
   };
 }
+export function pagamentosComFormas(desdeIso: string) {
+  const linhas = db.prepare("SELECT p.id,p.mesa_numero,p.subtotal_centavos,p.desconto_centavos,p.acrescimo_centavos,p.total_centavos,p.forma,p.recebido_centavos,p.troco_centavos,p.criado_em,p.turno_id,u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.criado_em>=? ORDER BY p.id DESC").all(desdeIso) as any[];
+  const formas = db.prepare("SELECT pagamento_id,forma,valor_centavos,recebido_centavos FROM pagamentos_formas ORDER BY id").all() as any[];
+  for (const linha of linhas) {
+    const partes = formas.filter((f) => f.pagamento_id === linha.id);
+    linha.formas = partes.length ? partes.map((f) => ({ forma: f.forma, valor_centavos: f.valor_centavos, recebido_centavos: f.recebido_centavos })) : [{ forma: linha.forma, valor_centavos: linha.total_centavos, recebido_centavos: linha.recebido_centavos }];
+  }
+  return linhas;
+}
 function financeiroDono() {
-  const linhas = db.prepare("SELECT p.id,p.mesa_numero,p.subtotal_centavos,p.desconto_centavos,p.acrescimo_centavos,p.total_centavos,p.forma,p.recebido_centavos,p.troco_centavos,p.criado_em,u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.criado_em>=? ORDER BY p.id DESC").all(inicioDoPeriodo(30)) as any[];
+  const linhas = pagamentosComFormas(inicioDoPeriodo(30));
   const desde = (dias: number) => linhas.filter((linha) => linha.criado_em >= inicioDoPeriodo(dias));
+  const despesas = db.prepare("SELECT d.*,u.nome AS criado_por_nome FROM despesas d LEFT JOIN usuarios u ON u.id=d.criado_por ORDER BY d.paga,d.vencimento,d.id DESC LIMIT 100").all() as any[];
+  const resumoDespesa = (dias: number) => {
+    const inicio = inicioDoPeriodo(dias).slice(0, 10);
+    const doPeriodo = despesas.filter((d) => d.vencimento >= inicio);
+    const total = doPeriodo.reduce((soma, d) => soma + d.valor_centavos, 0);
+    const pagas = doPeriodo.filter((d) => d.paga).reduce((soma, d) => soma + d.valor_centavos, 0);
+    return { despesas_centavos: total, despesas_pagas_centavos: pagas, despesas_abertas_centavos: total - pagas };
+  };
+  const periodo = (dias: number) => {
+    const resumo = resumoPagamentos(desde(dias));
+    const despesa = resumoDespesa(dias);
+    return { ...resumo, ...despesa, resultado_centavos: resumo.total_centavos - despesa.despesas_pagas_centavos };
+  };
+  const repassesPagos = db.prepare("SELECT r.*,g.nome AS garcom_nome,p.nome AS pago_por_nome FROM repasses_pagos r JOIN usuarios g ON g.id=r.garcom_id LEFT JOIN usuarios p ON p.id=r.pago_por ORDER BY r.id DESC LIMIT 40").all();
   return {
     repasse: repasseGarcons(),
+    repasses_pagos: repassesPagos,
+    despesas,
     periodos: {
-      hoje: resumoPagamentos(desde(1)),
-      "7": resumoPagamentos(desde(7)),
-      "30": resumoPagamentos(linhas),
+      hoje: periodo(1),
+      "7": periodo(7),
+      "30": periodo(30),
     },
     recentes: linhas.slice(0, 40),
   };
@@ -323,9 +391,12 @@ export function turnoAberto() {
   return (db.prepare("SELECT * FROM turnos_caixa WHERE fechado_em IS NULL ORDER BY id DESC LIMIT 1").get() as any) || null;
 }
 export function resumoTurno(turno: any) {
-  const vendas = db.prepare("SELECT forma,COALESCE(SUM(total_centavos),0) AS total,COUNT(*) AS quantidade FROM pagamentos WHERE turno_id=? GROUP BY forma").all(turno.id) as any[];
+  const pagamentosTurno = db.prepare("SELECT id,forma,total_centavos FROM pagamentos WHERE turno_id=?").all(turno.id) as any[];
+  const formasTurno = db.prepare("SELECT pf.forma,pf.valor_centavos FROM pagamentos_formas pf JOIN pagamentos p ON p.id=pf.pagamento_id WHERE p.turno_id=?").all(turno.id) as any[];
+  const comFormas = new Set((db.prepare("SELECT DISTINCT pagamento_id FROM pagamentos_formas").all() as any[]).map((f) => f.pagamento_id));
   const porForma: Record<string, { total_centavos: number; quantidade: number }> = { dinheiro: { total_centavos: 0, quantidade: 0 }, cartao: { total_centavos: 0, quantidade: 0 }, pix: { total_centavos: 0, quantidade: 0 } };
-  for (const venda of vendas) porForma[venda.forma] = { total_centavos: venda.total, quantidade: venda.quantidade };
+  for (const parte of formasTurno) { if (!porForma[parte.forma]) porForma[parte.forma] = { total_centavos: 0, quantidade: 0 }; porForma[parte.forma].total_centavos += parte.valor_centavos; porForma[parte.forma].quantidade += 1; }
+  for (const pagamento of pagamentosTurno) if (!comFormas.has(pagamento.id)) { if (!porForma[pagamento.forma]) porForma[pagamento.forma] = { total_centavos: 0, quantidade: 0 }; porForma[pagamento.forma].total_centavos += pagamento.total_centavos; porForma[pagamento.forma].quantidade += 1; }
   const movimentos = db.prepare("SELECT m.*,u.nome AS usuario_nome FROM movimentacoes_caixa m LEFT JOIN usuarios u ON u.id=m.usuario_id WHERE m.turno_id=? ORDER BY m.id DESC").all(turno.id) as any[];
   const sangrias = movimentos.filter((m) => m.tipo === "sangria").reduce((soma, m) => soma + m.valor_centavos, 0);
   const suprimentos = movimentos.filter((m) => m.tipo === "suprimento").reduce((soma, m) => soma + m.valor_centavos, 0);
@@ -359,7 +430,7 @@ function distribuir(total: number, pesos: Map<number, number>) {
   }
   return resultado;
 }
-function repassePeriodo(desde: string, config: Record<string, string>) {
+function repassePeriodo(desde: string, config: Record<string, string>, periodo = "hoje") {
   const percentual = Math.min(100, Math.max(0, Number(config.repasse_percentual) || 0));
   const modo = config.repasse_modo || "compartilhado";
   const base = config.repasse_base || "mesa";
@@ -418,17 +489,21 @@ function repassePeriodo(desde: string, config: Record<string, string>) {
   }
   const totalRepasse = Math.round((baseCentavos * percentual) / 100);
   const valores = distribuir(totalRepasse, pesos);
+  const pagos = db.prepare("SELECT * FROM repasses_pagos WHERE periodo=? AND inicio=?").all(periodo, desde.slice(0, 10)) as any[];
   return {
+    periodo,
+    inicio: desde.slice(0, 10),
+    fim: new Date().toISOString().slice(0, 10),
     modo,
     base,
     percentual,
     base_centavos: baseCentavos,
     total_centavos: totalRepasse,
     mesas_fora_da_regra: mesasForaDaRegra,
-    por_garcom: garcons.map((g) => ({ id: g.id, nome: g.nome, valor_centavos: valores.get(g.id) || 0 })).sort((a, b) => b.valor_centavos - a.valor_centavos),
+    por_garcom: garcons.map((g) => { const pago = pagos.find((r) => r.garcom_id === g.id); return { id: g.id, nome: g.nome, valor_centavos: valores.get(g.id) || 0, pago: Boolean(pago), pago_em: pago?.pago_em || null, valor_pago_centavos: pago?.valor_centavos ?? null }; }).sort((a, b) => b.valor_centavos - a.valor_centavos),
   };
 }
 function repasseGarcons() {
   const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
-  return { hoje: repassePeriodo(inicioDoPeriodo(1), config), "7": repassePeriodo(inicioDoPeriodo(7), config), "30": repassePeriodo(inicioDoPeriodo(30), config) };
+  return { hoje: repassePeriodo(inicioDoPeriodo(1), config, "hoje"), "7": repassePeriodo(inicioDoPeriodo(7), config, "7"), "30": repassePeriodo(inicioDoPeriodo(30), config, "30") };
 }

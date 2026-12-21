@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { conferirPin, criarSessao, db, papeisDaRota, registrar, rotasTesteAtivas, Usuario } from "@/lib/db";
+import { conferirPin, criarSessao, db, donoUsaPinPadrao, papeisDaRota, registrar, rotasTesteAtivas, Usuario } from "@/lib/db";
 
+export async function GET() {
+  return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao() });
+}
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));
   const pin = corpo.pin;
