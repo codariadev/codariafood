@@ -5,6 +5,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
+  const [caixaForm, setCaixaForm] = useState({ fundo: "", tipo: "sangria", valor: "", motivo: "", informado: "" });
+  const centavos = (valor: string) => Math.round(Number(String(valor).replace(/\./g, "").replace(",", ".")) * 100);
   const conteudoOperacao = <>
   <section className="cartao pdv-mesas">
     <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
@@ -87,6 +89,48 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </div>)}
       </section>;
 
+
+  const caixa = estado.caixa;
+  const turno = caixa?.turno;
+  const secaoCaixa = <section className="cartao" style={{ marginTop: 14 }}>
+    <h3 style={{ marginTop: 0 }}>Caixa do turno</h3>
+    {!turno ? <>
+      <p style={{ color: "#9ca3af" }}>Nenhum turno aberto. Abra o turno com o fundo de caixa para as vendas em dinheiro entrarem na conferência.</p>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+        <label>Fundo de caixa em reais<input inputMode="decimal" placeholder="100,00" value={caixaForm.fundo} onChange={(e) => setCaixaForm({ ...caixaForm, fundo: e.target.value })} style={{ maxWidth: 220 }} /></label>
+        <button onClick={() => agir({ acao: "abrir_turno", fundo_centavos: centavos(caixaForm.fundo || "0") }, "Turno de caixa aberto")}>Abrir turno</button>
+      </div>
+    </> : <>
+      <p style={{ color: "#9ca3af", marginTop: 0 }}>Aberto por {turno.aberto_por_nome} às {hora(turno.aberto_em)} · fundo de {reais(turno.fundo_centavos)}</p>
+      <div className="painel-grade">
+        <article className="painel-linha-cartao"><strong>Dinheiro vendido</strong><span style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(turno.por_forma.dinheiro.total_centavos)}</span><small style={{ color: "#9ca3af" }}>{turno.por_forma.dinheiro.quantidade} pagamento(s)</small></article>
+        <article className="painel-linha-cartao"><strong>Cartão e Pix</strong><span style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(turno.por_forma.cartao.total_centavos + turno.por_forma.pix.total_centavos)}</span><small style={{ color: "#9ca3af" }}>não entra na gaveta</small></article>
+        <article className="painel-linha-cartao"><strong>Sangrias / suprimentos</strong><span style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(turno.sangrias_centavos)} / {reais(turno.suprimentos_centavos)}</span><small style={{ color: "#9ca3af" }}>retiradas e reforços</small></article>
+        <article className="painel-linha-cartao"><strong>Dinheiro esperado na gaveta</strong><span style={{ color: "#34d399", fontWeight: 800 }}>{reais(turno.dinheiro_esperado_centavos)}</span><small style={{ color: "#9ca3af" }}>fundo + dinheiro + suprimentos − sangrias</small></article>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10, alignItems: "end", marginTop: 14 }}>
+        <label>O que registrar?<select value={caixaForm.tipo} onChange={(e) => setCaixaForm({ ...caixaForm, tipo: e.target.value })}><option value="sangria">Sangria, tirar dinheiro</option><option value="suprimento">Suprimento, reforçar o caixa</option></select></label>
+        <label>Valor em reais<input inputMode="decimal" placeholder="50,00" value={caixaForm.valor} onChange={(e) => setCaixaForm({ ...caixaForm, valor: e.target.value })} /></label>
+        <label>Motivo<input placeholder="Ex.: depósito no banco" value={caixaForm.motivo} onChange={(e) => setCaixaForm({ ...caixaForm, motivo: e.target.value })} /></label>
+        <button className="secundario" onClick={async () => { const dados = await agir({ acao: "movimentar_caixa", tipo: caixaForm.tipo, valor_centavos: centavos(caixaForm.valor), motivo: caixaForm.motivo }, caixaForm.tipo === "sangria" ? "Sangria registrada" : "Suprimento registrado"); if (dados) setCaixaForm({ ...caixaForm, valor: "", motivo: "" }); }}>Registrar</button>
+      </div>
+      {turno.movimentacoes.length > 0 && <div className="painel-lista" style={{ marginTop: 12 }}>
+        {turno.movimentacoes.map((movimento: any) => <div key={movimento.id} className="painel-linha"><span><strong>{movimento.tipo === "sangria" ? "Sangria" : "Suprimento"}</strong> · {hora(movimento.criado_em)} · {movimento.usuario_nome}</span><span style={{ color: "#9ca3af" }}>{movimento.motivo}</span><strong style={{ color: movimento.tipo === "sangria" ? "#fca5a5" : "#34d399" }}>{movimento.tipo === "sangria" ? "−" : "+"} {reais(movimento.valor_centavos)}</strong></div>)}
+      </div>}
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end", marginTop: 16, borderTop: "1px solid rgba(255,255,255,.12)", paddingTop: 14 }}>
+        <label>Dinheiro contado na gaveta, em reais<input inputMode="decimal" placeholder="0,00" value={caixaForm.informado} onChange={(e) => setCaixaForm({ ...caixaForm, informado: e.target.value })} style={{ maxWidth: 260 }} /></label>
+        <button className="sucesso" onClick={async () => { const dados = await agir({ acao: "fechar_turno", dinheiro_informado_centavos: centavos(caixaForm.informado || "0") }, "Turno fechado"); if (dados) setCaixaForm({ ...caixaForm, informado: "" }); }}>Fechar turno e conferir</button>
+        {caixaForm.informado && <span style={{ fontWeight: 800, color: centavos(caixaForm.informado) - turno.dinheiro_esperado_centavos === 0 ? "#34d399" : "#fca5a5" }}>Diferença: {reais(centavos(caixaForm.informado) - turno.dinheiro_esperado_centavos)}</span>}
+      </div>
+    </>}
+    {dono && caixa?.historico?.length > 0 && <>
+      <h4 style={{ marginBottom: 8 }}>Turnos fechados</h4>
+      <div className="painel-lista">
+        {caixa.historico.map((fechado: any) => <div key={fechado.id} className="painel-linha"><span><strong>{new Date(fechado.aberto_em).toLocaleDateString("pt-BR")}</strong> {hora(fechado.aberto_em)}–{hora(fechado.fechado_em)} · {fechado.aberto_por_nome} → {fechado.fechado_por_nome}</span><span style={{ color: "#9ca3af" }}>esperado {reais(fechado.dinheiro_esperado_centavos)} · contado {reais(fechado.dinheiro_informado_centavos)}</span><strong style={{ color: fechado.diferenca_centavos === 0 ? "#34d399" : "#fca5a5" }}>diferença {reais(fechado.diferenca_centavos)}</strong></div>)}
+      </div>
+    </>}
+  </section>;
+
   const financeiro = estado.financeiro;
   const relatorios = estado.relatorios;
   const resumo = financeiro?.periodos?.[periodo];
@@ -102,6 +146,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {[["hoje", "Hoje"], ["7", "7 dias"], ["30", "30 dias"]].map(([valor, nome]) => <button key={valor} className={periodo === valor ? "" : "secundario"} onClick={() => setPeriodo(valor)}>{nome}</button>)}
       </nav>
     </div>
+    {secaoCaixa}
     {!resumo ? <p style={{ color: "#9ca3af" }}>Sem dados financeiros ainda. Finalize um checkout no PDV para ver os números aqui.</p> : <>
       <div className="painel-grade">
         {cartaoResumo("Total vendido", reais(resumo.total_centavos), `${resumo.checkouts} checkout(s) no período`)}
@@ -121,6 +166,17 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </article>;
           })}
         </div>
+      </section>
+
+      <section className="cartao" style={{ marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Repasse dos garçons</h3>
+        {financeiro.repasse?.[periodo] ? <>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>{financeiro.repasse[periodo].percentual}% sobre {reais(financeiro.repasse[periodo].base_centavos)} ({financeiro.repasse[periodo].base === "pedido" ? "pedidos entregues" : financeiro.repasse[periodo].base === "mesa" ? "total das mesas fechadas" : "total do período"}) = <strong style={{ color: "#a78bfa" }}>{reais(financeiro.repasse[periodo].total_centavos)}</strong> para dividir {financeiro.repasse[periodo].modo === "compartilhado" ? "entre os garçons que trabalharam no período" : financeiro.repasse[periodo].modo === "quem_abriu" ? "para quem abriu a mesa" : "para quem entregou"}.</p>
+          {financeiro.repasse[periodo].mesas_fora_da_regra > 0 && <p style={{ color: "#fde68a", fontWeight: 700 }}>{financeiro.repasse[periodo].mesas_fora_da_regra} mesa(s) ficaram fora do repasse pela espera ou pelo máximo de mesas abertas por garçom.</p>}
+          <div className="painel-lista">
+            {financeiro.repasse[periodo].por_garcom.map((linha: any) => <div key={linha.id} className="painel-linha"><strong>{linha.nome}</strong><strong style={{ color: "#a78bfa" }}>{reais(linha.valor_centavos)}</strong></div>)}
+          </div>
+        </> : <p style={{ color: "#9ca3af", margin: 0 }}>Sem repasse calculado ainda.</p>}
       </section>
       <section className="cartao" style={{ marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Pagamentos recentes</h3>
@@ -177,6 +233,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   if (!dono) return (
     <div className="pdv-corpo">
       {aba === "operacao" && conteudoOperacao}
+      {aba === "caixa" && <div className="pdv-rolagem painel-secao">{secaoCaixa}</div>}
       {aba === "cardapio" && listaCardapio}
     </div>
   );
@@ -238,6 +295,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </section>
         <section className="cartao" style={{ marginTop: 20 }}>
           <h2 style={{ marginTop: 0 }}>Como o restaurante trabalha</h2>
+          <label className="rotulo">Nome do estabelecimento</label>
+          <input placeholder="Ex.: Restaurante da Praça" value={config.nome_estabelecimento || ""} onChange={(e) => setConfig({ ...config, nome_estabelecimento: e.target.value })} />
+          <p style={{ color: "#9ca3af", margin: "6px 0 0" }}>Aparece na barra lateral, no topo da tela e na comanda do cliente.</p>
           <label className="rotulo">Onde o cliente paga?</label>
           <select value={config.pagamento_modo} onChange={(e) => setConfig({ ...config, pagamento_modo: e.target.value })}>
             <option value="caixa">Cliente paga no caixa e o caixa fecha a mesa</option>

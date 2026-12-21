@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { criarComanda, db, estado, hashPin, marcarCheckoutComanda, regenerarComanda, registrar, tokenDaComanda, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { criarComanda, db, estado, hashPin, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { avisar } from "@/lib/eventos";
 
@@ -97,6 +97,12 @@ export async function POST(req: NextRequest) {
         cooldown_teto_mesas: [0, 100],
       };
       for (const [chave, valor] of Object.entries(corpo.config || {})) {
+        if (chave === "nome_estabelecimento") {
+          const nome = texto(valor, 60);
+          if (!nome) return erro("Informe o nome do estabelecimento");
+          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, nome);
+          continue;
+        }
         const v = texto(valor, 40);
         if (permitidas[chave] && !permitidas[chave].includes(v)) return erro(`Valor inválido em ${chave}`);
         if (numericas[chave]) {
@@ -206,7 +212,8 @@ export async function POST(req: NextRequest) {
           const pedidoId = Number(r.lastInsertRowid);
           for (const linha of adicionados) db.prepare("INSERT INTO pedido_itens(pedido_id,item_id,nome,preco_centavos,quantidade,opcionais,retiradas,observacao) VALUES(?,?,?,?,?,'','','Adicionado no checkout do PDV')").run(pedidoId, linha.item_id, linha.nome, linha.preco_centavos, linha.quantidade);
         }
-        const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(numero, mesa.comanda_id ?? null, subtotal, desconto, acrescimo, total, forma, recebido, troco, JSON.stringify(adicionados), usuario.id, agoraIso);
+        const turno = turnoAberto();
+        const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em,turno_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(numero, mesa.comanda_id ?? null, subtotal, desconto, acrescimo, total, forma, recebido, troco, JSON.stringify(adicionados), usuario.id, agoraIso, turno?.id ?? null);
         pagamentoId = Number(rp.lastInsertRowid);
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
         if (mesa.estado === "checkout") db.prepare("UPDATE mesas SET estado='limpeza',checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(total, usuario.id, agoraIso, numero);
@@ -215,6 +222,39 @@ export async function POST(req: NextRequest) {
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, total_centavos: total, forma, recebido_centavos: recebido, troco_centavos: troco } };
       registrar("pagamento_registrado", usuario.id, `Checkout da mesa ${numero} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}; aguardando limpeza`);
+    } else if (["abrir_turno", "movimentar_caixa", "fechar_turno"].includes(acao)) {
+      if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa mexe no turno", 403);
+      const agoraIso = new Date().toISOString();
+      if (acao === "abrir_turno") {
+        if (turnoAberto()) return erro("Já existe um turno de caixa aberto");
+        const fundo = inteiro(corpo.fundo_centavos ?? 0, 0, 100000000);
+        if (fundo === null) return erro("Informe o fundo de caixa");
+        const r = db.prepare("INSERT INTO turnos_caixa(aberto_por,aberto_em,fundo_centavos) VALUES(?,?,?)").run(usuario.id, agoraIso, fundo);
+        respostaExtra = { turno: { id: Number(r.lastInsertRowid), fundo_centavos: fundo } };
+        registrar("turno_aberto", usuario.id, `Turno de caixa aberto por ${usuario.nome} com fundo de ${fundo} centavos`);
+      } else if (acao === "movimentar_caixa") {
+        const turno = turnoAberto();
+        if (!turno) return erro("Abra o turno de caixa antes de registrar sangria ou suprimento");
+        const tipo = texto(corpo.tipo, 20);
+        const valor = inteiro(corpo.valor_centavos, 1, 100000000);
+        const motivo = texto(corpo.motivo, 120);
+        if (!["sangria", "suprimento"].includes(tipo)) return erro("Escolha sangria ou suprimento");
+        if (valor === null) return erro("Informe o valor");
+        if (!motivo) return erro("Informe o motivo");
+        if (tipo === "sangria" && valor > resumoTurno(turno).dinheiro_esperado_centavos) return erro("Sangria maior que o dinheiro esperado no caixa");
+        db.prepare("INSERT INTO movimentacoes_caixa(turno_id,tipo,valor_centavos,motivo,usuario_id,criado_em) VALUES(?,?,?,?,?,?)").run(turno.id, tipo, valor, motivo, usuario.id, agoraIso);
+        registrar(tipo === "sangria" ? "sangria_caixa" : "suprimento_caixa", usuario.id, `${tipo === "sangria" ? "Sangria" : "Suprimento"} de ${valor} centavos por ${usuario.nome}: ${motivo}`);
+      } else {
+        const turno = turnoAberto();
+        if (!turno) return erro("Não existe turno de caixa aberto para fechar");
+        const informado = inteiro(corpo.dinheiro_informado_centavos, 0, 100000000);
+        if (informado === null) return erro("Conte o dinheiro da gaveta e informe o valor");
+        const esperado = resumoTurno(turno).dinheiro_esperado_centavos;
+        const diferenca = informado - esperado;
+        db.prepare("UPDATE turnos_caixa SET fechado_por=?,fechado_em=?,dinheiro_informado_centavos=?,dinheiro_esperado_centavos=?,diferenca_centavos=? WHERE id=?").run(usuario.id, agoraIso, informado, esperado, diferenca, turno.id);
+        respostaExtra = { fechamento: { turno_id: turno.id, dinheiro_esperado_centavos: esperado, dinheiro_informado_centavos: informado, diferenca_centavos: diferenca } };
+        registrar("turno_fechado", usuario.id, `Turno de caixa fechado por ${usuario.nome}: esperado ${esperado}, contado ${informado}, diferença ${diferenca} centavos`);
+      }
     } else if (acao === "mostrar_comanda" || acao === "regenerar_comanda") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mostra comanda do cliente", 403);
       const numero = inteiro(corpo.numero, 1, 9999);

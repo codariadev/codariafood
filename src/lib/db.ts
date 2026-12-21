@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS pedidos (id INTEGER PRIMARY KEY, mesa_numero INTEGER 
 CREATE TABLE IF NOT EXISTS pedido_itens (id INTEGER PRIMARY KEY, pedido_id INTEGER NOT NULL REFERENCES pedidos(id), item_id INTEGER, nome TEXT NOT NULL, preco_centavos INTEGER NOT NULL, quantidade INTEGER NOT NULL DEFAULT 1, opcionais TEXT NOT NULL DEFAULT '', retiradas TEXT NOT NULL DEFAULT '', observacao TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS comandas (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, aberta_por INTEGER REFERENCES usuarios(id), aberta_em TEXT NOT NULL, versao INTEGER NOT NULL DEFAULT 1, token_hash TEXT NOT NULL DEFAULT '', checkout_em TEXT, expira_em TEXT);
 CREATE TABLE IF NOT EXISTS pagamentos (id INTEGER PRIMARY KEY, mesa_numero INTEGER NOT NULL, comanda_id INTEGER REFERENCES comandas(id), subtotal_centavos INTEGER NOT NULL, desconto_centavos INTEGER NOT NULL DEFAULT 0, acrescimo_centavos INTEGER NOT NULL DEFAULT 0, total_centavos INTEGER NOT NULL, forma TEXT NOT NULL, recebido_centavos INTEGER, troco_centavos INTEGER, itens_adicionados TEXT NOT NULL DEFAULT '[]', usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS turnos_caixa (id INTEGER PRIMARY KEY, aberto_por INTEGER REFERENCES usuarios(id), aberto_em TEXT NOT NULL, fundo_centavos INTEGER NOT NULL DEFAULT 0, fechado_por INTEGER REFERENCES usuarios(id), fechado_em TEXT, dinheiro_informado_centavos INTEGER, dinheiro_esperado_centavos INTEGER, diferenca_centavos INTEGER);
+CREATE TABLE IF NOT EXISTS movimentacoes_caixa (id INTEGER PRIMARY KEY, turno_id INTEGER NOT NULL REFERENCES turnos_caixa(id), tipo TEXT NOT NULL, valor_centavos INTEGER NOT NULL, motivo TEXT NOT NULL DEFAULT '', usuario_id INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
 `);
 const colunasMesas = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
 for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_em", "TEXT"], ["checkout_total_centavos", "INTEGER"], ["checkout_confirmado_por", "INTEGER REFERENCES usuarios(id)"], ["checkout_confirmado_em", "TEXT"], ["liberada_por", "INTEGER REFERENCES usuarios(id)"], ["liberada_em", "TEXT"], ["comanda_id", "INTEGER REFERENCES comandas(id)"]] as const) {
@@ -30,6 +32,8 @@ for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"
 const colunasPedidos = new Set((db.prepare("PRAGMA table_info(pedidos)").all() as { name: string }[]).map((c) => c.name));
 if (!colunasPedidos.has("cliente_uuid")) db.exec("ALTER TABLE pedidos ADD COLUMN cliente_uuid TEXT");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS pedidos_cliente_uuid ON pedidos(cliente_uuid) WHERE cliente_uuid IS NOT NULL");
+const colunasPagamentos = new Set((db.prepare("PRAGMA table_info(pagamentos)").all() as { name: string }[]).map((c) => c.name));
+if (!colunasPagamentos.has("turno_id")) db.exec("ALTER TABLE pagamentos ADD COLUMN turno_id INTEGER REFERENCES turnos_caixa(id)");
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -86,6 +90,7 @@ function semear() {
     impressora_pedidos: "nao",
     impressora_fechamento: "sim",
     fechamento_garcom: "nao",
+    nome_estabelecimento: "CodariaFood",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -172,12 +177,17 @@ export function comandaPorToken(token: string): { comanda: Comanda } | { encerra
   if (comanda.expira_em && new Date(comanda.expira_em).getTime() <= Date.now()) return { encerrada: true };
   return { comanda };
 }
+export function nomeEstabelecimento() {
+  const linha = db.prepare("SELECT valor FROM configuracoes WHERE chave='nome_estabelecimento'").get() as { valor: string } | undefined;
+  return linha?.valor?.trim() || "CodariaFood";
+}
 export function dadosComandaPublica(comanda: Comanda) {
   const mesa = db.prepare("SELECT m.numero,m.estado,a.nome AS area FROM mesas m JOIN areas a ON a.id=m.area_id WHERE m.numero=?").get(comanda.mesa_numero) as any;
   const pedidosBrutos = db.prepare("SELECT id,estado,total_centavos,feito_em,preparo_em,finalizado_em,entregue_em FROM pedidos WHERE mesa_numero=? AND feito_em>=? ORDER BY id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
   const itens = db.prepare("SELECT pi.pedido_id,pi.nome,pi.preco_centavos,pi.quantidade,pi.opcionais,pi.retiradas,pi.observacao FROM pedido_itens pi JOIN pedidos p ON p.id=pi.pedido_id WHERE p.mesa_numero=? AND p.feito_em>=? ORDER BY pi.id").all(comanda.mesa_numero, comanda.aberta_em) as any[];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itens.filter((i) => i.pedido_id === p.id) }));
   return {
+    estabelecimento: nomeEstabelecimento(),
     mesa_numero: comanda.mesa_numero,
     area: mesa?.area || "",
     estado_mesa: mesa?.estado || "",
@@ -220,8 +230,9 @@ export function estado(usuario: Usuario) {
   const usuarios = usuario.papel === "dono" ? db.prepare("SELECT id,nome,papel,ativo FROM usuarios ORDER BY papel,nome").all() : [];
   const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
   const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
+  if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };
   if (usuario.papel !== "dono") return base;
-  return { ...base, financeiro: financeiroDono(), relatorios: relatoriosDono() };
+  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono() };
 }
 
 function inicioDoPeriodo(dias: number) {
@@ -263,6 +274,7 @@ function financeiroDono() {
   const linhas = db.prepare("SELECT p.id,p.mesa_numero,p.subtotal_centavos,p.desconto_centavos,p.acrescimo_centavos,p.total_centavos,p.forma,p.recebido_centavos,p.troco_centavos,p.criado_em,u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.criado_em>=? ORDER BY p.id DESC").all(inicioDoPeriodo(30)) as any[];
   const desde = (dias: number) => linhas.filter((linha) => linha.criado_em >= inicioDoPeriodo(dias));
   return {
+    repasse: repasseGarcons(),
     periodos: {
       hoje: resumoPagamentos(desde(1)),
       "7": resumoPagamentos(desde(7)),
@@ -305,4 +317,118 @@ function relatoriosDono() {
     por_garcom: [...porGarcom.values()].sort((a, b) => b.pedidos - a.pedidos),
     itens_mais_vendidos: itens,
   };
+}
+
+export function turnoAberto() {
+  return (db.prepare("SELECT * FROM turnos_caixa WHERE fechado_em IS NULL ORDER BY id DESC LIMIT 1").get() as any) || null;
+}
+export function resumoTurno(turno: any) {
+  const vendas = db.prepare("SELECT forma,COALESCE(SUM(total_centavos),0) AS total,COUNT(*) AS quantidade FROM pagamentos WHERE turno_id=? GROUP BY forma").all(turno.id) as any[];
+  const porForma: Record<string, { total_centavos: number; quantidade: number }> = { dinheiro: { total_centavos: 0, quantidade: 0 }, cartao: { total_centavos: 0, quantidade: 0 }, pix: { total_centavos: 0, quantidade: 0 } };
+  for (const venda of vendas) porForma[venda.forma] = { total_centavos: venda.total, quantidade: venda.quantidade };
+  const movimentos = db.prepare("SELECT m.*,u.nome AS usuario_nome FROM movimentacoes_caixa m LEFT JOIN usuarios u ON u.id=m.usuario_id WHERE m.turno_id=? ORDER BY m.id DESC").all(turno.id) as any[];
+  const sangrias = movimentos.filter((m) => m.tipo === "sangria").reduce((soma, m) => soma + m.valor_centavos, 0);
+  const suprimentos = movimentos.filter((m) => m.tipo === "suprimento").reduce((soma, m) => soma + m.valor_centavos, 0);
+  const esperado = turno.fundo_centavos + porForma.dinheiro.total_centavos + suprimentos - sangrias;
+  return { ...turno, por_forma: porForma, sangrias_centavos: sangrias, suprimentos_centavos: suprimentos, dinheiro_esperado_centavos: esperado, movimentacoes: movimentos };
+}
+function caixaAtual(comHistorico = false) {
+  const turno = turnoAberto();
+  const historico = comHistorico ? (db.prepare("SELECT t.*,a.nome AS aberto_por_nome,f.nome AS fechado_por_nome FROM turnos_caixa t LEFT JOIN usuarios a ON a.id=t.aberto_por LEFT JOIN usuarios f ON f.id=t.fechado_por WHERE t.fechado_em IS NOT NULL ORDER BY t.id DESC LIMIT 20").all() as any[]).map((t) => { const resumo = resumoTurno(t); return { ...resumo, movimentacoes: undefined }; }) : [];
+  if (!turno) return { turno: null, historico };
+  const nomes = db.prepare("SELECT a.nome AS aberto_por_nome FROM turnos_caixa t LEFT JOIN usuarios a ON a.id=t.aberto_por WHERE t.id=?").get(turno.id) as any;
+  return { turno: { ...resumoTurno(turno), aberto_por_nome: nomes?.aberto_por_nome || "" }, historico };
+}
+function distribuir(total: number, pesos: Map<number, number>) {
+  const somaPesos = [...pesos.values()].reduce((soma, valor) => soma + valor, 0);
+  const resultado = new Map<number, number>();
+  if (!total || !somaPesos) return resultado;
+  let distribuido = 0;
+  const restos: [number, number][] = [];
+  for (const [id, peso] of pesos) {
+    const exato = (total * peso) / somaPesos;
+    const piso = Math.floor(exato);
+    resultado.set(id, piso);
+    distribuido += piso;
+    restos.push([id, exato - piso]);
+  }
+  restos.sort((a, b) => b[1] - a[1]);
+  for (let i = 0; distribuido < total && restos.length; i = (i + 1) % restos.length) {
+    resultado.set(restos[i][0], (resultado.get(restos[i][0]) || 0) + 1);
+    distribuido += 1;
+  }
+  return resultado;
+}
+function repassePeriodo(desde: string, config: Record<string, string>) {
+  const percentual = Math.min(100, Math.max(0, Number(config.repasse_percentual) || 0));
+  const modo = config.repasse_modo || "compartilhado";
+  const base = config.repasse_base || "mesa";
+  const garcons = db.prepare("SELECT id,nome FROM usuarios WHERE papel='garcom' AND ativo=1 ORDER BY nome").all() as any[];
+  const nomes = new Map(garcons.map((g) => [g.id, g.nome]));
+  const pesos = new Map<number, number>();
+  const somar = (id: number | null, valor: number) => { if (id && nomes.has(id) && valor > 0) pesos.set(id, (pesos.get(id) || 0) + valor); };
+  const pagamentos = db.prepare("SELECT * FROM pagamentos WHERE criado_em>=? ORDER BY id").all(desde) as any[];
+  const pedidosEntregues = db.prepare("SELECT * FROM pedidos WHERE estado='entregue' AND entregue_em>=? ORDER BY id").all(desde) as any[];
+  const comandas = db.prepare("SELECT * FROM comandas ORDER BY aberta_em,id").all() as any[];
+  const comandaDoPagamento = (pagamento: any) => comandas.find((c) => c.id === pagamento.comanda_id) || comandas.filter((c) => c.mesa_numero === pagamento.mesa_numero && c.aberta_em <= pagamento.criado_em).pop();
+  const comandaDoPedido = (pedido: any) => comandas.filter((c) => c.mesa_numero === pedido.mesa_numero && c.aberta_em <= pedido.feito_em).pop();
+  let mesasForaDaRegra = 0;
+  const comandasQueContam = new Set<number>();
+  if (modo === "quem_abriu") {
+    const esperaMs = Math.max(0, Number(config.cooldown_minutos) || 0) * 60000;
+    const teto = Math.max(0, Number(config.cooldown_teto_mesas) || 0);
+    const porGarcom = new Map<number, any[]>();
+    for (const comanda of comandas) if (comanda.aberta_por && nomes.has(comanda.aberta_por)) porGarcom.set(comanda.aberta_por, [...(porGarcom.get(comanda.aberta_por) || []), comanda]);
+    for (const lista of porGarcom.values()) {
+      let ultimaQueContou = 0;
+      for (const comanda of lista) {
+        const abriu = new Date(comanda.aberta_em).getTime();
+        const abertasAoMesmoTempo = lista.filter((outra) => outra.id !== comanda.id && new Date(outra.aberta_em).getTime() <= abriu && (!outra.checkout_em || new Date(outra.checkout_em).getTime() > abriu)).length;
+        if ((esperaMs && ultimaQueContou && abriu - ultimaQueContou < esperaMs) || (teto && abertasAoMesmoTempo >= teto)) { if (comanda.aberta_em >= desde) mesasForaDaRegra += 1; continue; }
+        comandasQueContam.add(comanda.id);
+        ultimaQueContou = abriu;
+      }
+    }
+  }
+  let baseCentavos = 0;
+  if (base === "pedido") {
+    baseCentavos = pedidosEntregues.reduce((soma, pedido) => soma + pedido.total_centavos, 0);
+    for (const pedido of pedidosEntregues) {
+      if (modo === "quem_entregou") somar(pedido.entregue_por, pedido.total_centavos);
+      else if (modo === "quem_abriu") { const comanda = comandaDoPedido(pedido); if (comanda && comandasQueContam.has(comanda.id)) somar(comanda.aberta_por, pedido.total_centavos); }
+    }
+  } else {
+    baseCentavos = pagamentos.reduce((soma, pagamento) => soma + pagamento.total_centavos, 0);
+    for (const pagamento of pagamentos) {
+      if (modo === "quem_abriu") { const comanda = comandaDoPagamento(pagamento); if (comanda && comandasQueContam.has(comanda.id)) somar(comanda.aberta_por, pagamento.total_centavos); }
+      else if (modo === "quem_entregou") {
+        const comanda = comandaDoPagamento(pagamento);
+        const daMesa = pedidosEntregues.filter((pedido) => pedido.mesa_numero === pagamento.mesa_numero && (!comanda || pedido.feito_em >= comanda.aberta_em) && pedido.entregue_em <= pagamento.criado_em);
+        const somaEntregue = daMesa.reduce((soma, pedido) => soma + pedido.total_centavos, 0);
+        if (somaEntregue > 0) for (const pedido of daMesa) somar(pedido.entregue_por, Math.round((pagamento.total_centavos * pedido.total_centavos) / somaEntregue));
+      }
+    }
+  }
+  if (modo === "compartilhado") {
+    const participantes = new Set<number>();
+    for (const pedido of pedidosEntregues) { if (nomes.has(pedido.garcom_id)) participantes.add(pedido.garcom_id); if (nomes.has(pedido.entregue_por)) participantes.add(pedido.entregue_por); }
+    for (const pagamento of pagamentos) { const comanda = comandaDoPagamento(pagamento); if (comanda && nomes.has(comanda.aberta_por)) participantes.add(comanda.aberta_por); }
+    const lista = participantes.size ? [...participantes] : garcons.map((g) => g.id);
+    for (const id of lista) pesos.set(id, 1);
+  }
+  const totalRepasse = Math.round((baseCentavos * percentual) / 100);
+  const valores = distribuir(totalRepasse, pesos);
+  return {
+    modo,
+    base,
+    percentual,
+    base_centavos: baseCentavos,
+    total_centavos: totalRepasse,
+    mesas_fora_da_regra: mesasForaDaRegra,
+    por_garcom: garcons.map((g) => ({ id: g.id, nome: g.nome, valor_centavos: valores.get(g.id) || 0 })).sort((a, b) => b.valor_centavos - a.valor_centavos),
+  };
+}
+function repasseGarcons() {
+  const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  return { hoje: repassePeriodo(inicioDoPeriodo(1), config), "7": repassePeriodo(inicioDoPeriodo(7), config), "30": repassePeriodo(inicioDoPeriodo(30), config) };
 }

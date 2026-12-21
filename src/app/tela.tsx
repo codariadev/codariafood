@@ -41,6 +41,7 @@ const icones: Record<string, string> = {
   equipe: "M16 19a4 4 0 0 0-8 0M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 19a3.5 3.5 0 0 0-2.5-3.3M16.5 4.6a3.5 3.5 0 0 1 0 6.3",
   config: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1",
   cozinha: "M4 20h16M5 20a7 7 0 0 1 14 0M12 13V9M9.5 6.5h5",
+  caixa: "M3 8h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 8l2-4h14l2 4M7 14h4",
   sair: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H3",
 };
 function Icone({ nome }: { nome: string }) {
@@ -569,15 +570,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
     : cozinha ? [["operacao", "Cozinha"]]
       : garcom ? [["operacao", "Mesas abertas"], ["cardapio", "Cardápio"]]
-        : [["operacao", "Operação"], ["cardapio", "Cardápio"]];
+        : [["operacao", "Operação"], ["caixa", "Caixa"], ["cardapio", "Cardápio"]];
+  const nomeCasa = estado.config.nome_estabelecimento?.trim() || "CodariaFood";
   const tituloSecao = secoesNav.find(([valor]) => valor === aba)?.[1] || "Operação";
   const subtitulo = cozinha ? "Fila de pedidos · digite o número e Enter" : garcom ? "Todas as mesas abertas, sem poluição" : dono ? "Operação, financeiro e configurações do restaurante" : "PDV do caixa · digite o número da mesa e Enter";
   return (
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
-          <strong>CodariaFood</strong>
-          <small>{papeis[papel]} · {estado.usuario.nome}</small>
+          <strong>{nomeCasa}</strong>
+          <small>CodariaFood · {papeis[papel]} · {estado.usuario.nome}</small>
         </div>
         <nav className="sidebar-nav" aria-label="sec">
           {secoesNav.map(([valor, nome]) => <button key={valor} className={aba === valor ? "ativo" : ""} onClick={() => setAba(valor)}><Icone nome={cozinha ? "cozinha" : valor} />{nome}</button>)}
@@ -587,8 +589,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       <div className="conteudo-wrap">
         <header className="topbar">
           <div className="topbar-titulo">
-            <strong>{tituloSecao}</strong>
-            <small>{subtitulo}</small>
+            <strong>{nomeCasa}</strong>
+            <small>{tituloSecao} · {subtitulo}</small>
           </div>
           <div className="topbar-usuario">
             <span className="avatar" aria-hidden="true">{(estado.usuario.nome || "?").trim().charAt(0).toUpperCase()}</span>
