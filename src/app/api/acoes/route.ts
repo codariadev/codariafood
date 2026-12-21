@@ -152,6 +152,71 @@ export async function POST(req: NextRequest) {
         db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=? WHERE numero=?").run(usuario.id, agoraIso, numero);
         registrar("mesa_liberada", usuario.id, `Mesa ${numero} limpa e liberada por ${usuario.nome}`);
       }
+    } else if (acao === "finalizar_checkout_pdv") {
+      if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa finaliza o checkout do PDV", 403);
+      const numero = inteiro(corpo.numero, 1, 9999);
+      if (!numero) return erro("Número de mesa inválido");
+      const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
+      if (!mesa) return erro(`Mesa ${numero} não existe`);
+      if (!["aberta", "checkout"].includes(mesa.estado)) return erro(`Mesa ${numero} não está aberta nem em checkout`);
+      const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
+      if (pendentes.n > 0) return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
+      const desconto = inteiro(corpo.desconto_centavos ?? 0, 0, 10000000);
+      const acrescimo = inteiro(corpo.acrescimo_centavos ?? 0, 0, 10000000);
+      if (desconto === null || acrescimo === null) return erro("Desconto e acréscimo devem ser valores válidos");
+      const forma = texto(corpo.forma, 20);
+      if (!["dinheiro", "cartao", "pix"].includes(forma)) return erro("Forma de pagamento inválida");
+      const linhas = Array.isArray(corpo.itens_adicionados) ? corpo.itens_adicionados.slice(0, 50) : [];
+      const adicionados: any[] = [];
+      let totalAdicionados = 0;
+      for (const linha of linhas) {
+        const quantidade = inteiro(linha.quantidade, 1, 99);
+        if (!quantidade) return erro("Quantidade inválida em item adicionado no checkout");
+        if (linha.item_id) {
+          const itemId = inteiro(linha.item_id, 1, 999999);
+          if (!itemId) return erro("Item inválido adicionado no checkout");
+          const item = db.prepare("SELECT * FROM itens WHERE id=? AND ativo=1").get(itemId) as any;
+          if (!item) return erro("Item adicionado não existe mais no cardápio");
+          adicionados.push({ item_id: item.id, nome: item.nome, preco_centavos: item.preco_centavos, quantidade });
+          totalAdicionados += item.preco_centavos * quantidade;
+        } else {
+          const nome = texto(linha.nome, 80);
+          const preco = inteiro(linha.preco_centavos, 1, 10000000);
+          if (!nome || preco === null) return erro("Item avulso precisa de nome e preço válido");
+          adicionados.push({ item_id: null, nome, preco_centavos: preco, quantidade });
+          totalAdicionados += preco * quantidade;
+        }
+      }
+      const base = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(numero, mesa.aberta_em) as { total: number };
+      const subtotal = base.total + totalAdicionados;
+      const total = subtotal - desconto + acrescimo;
+      if (total < 0) return erro("Desconto maior que o subtotal mais acréscimo");
+      let recebido: number | null = null;
+      let troco: number | null = null;
+      if (forma === "dinheiro") {
+        recebido = inteiro(corpo.recebido_centavos, 0, 100000000);
+        if (recebido === null) return erro("Informe o valor recebido em dinheiro");
+        if (recebido < total) return erro("Valor recebido menor que o total do checkout");
+        troco = recebido - total;
+      }
+      const agoraIso = new Date().toISOString();
+      let pagamentoId = 0;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (adicionados.length > 0) {
+          const r = db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,preparo_em,preparo_por,finalizado_em,finalizado_por,entregue_em,entregue_por) VALUES(?,?,'entregue',?,?,?,?,?,?,?,?)").run(numero, mesa.aberta_por ?? usuario.id, totalAdicionados, agoraIso, agoraIso, usuario.id, agoraIso, usuario.id, agoraIso, usuario.id);
+          const pedidoId = Number(r.lastInsertRowid);
+          for (const linha of adicionados) db.prepare("INSERT INTO pedido_itens(pedido_id,item_id,nome,preco_centavos,quantidade,opcionais,retiradas,observacao) VALUES(?,?,?,?,?,'','','Adicionado no checkout do PDV')").run(pedidoId, linha.item_id, linha.nome, linha.preco_centavos, linha.quantidade);
+        }
+        const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(numero, mesa.comanda_id ?? null, subtotal, desconto, acrescimo, total, forma, recebido, troco, JSON.stringify(adicionados), usuario.id, agoraIso);
+        pagamentoId = Number(rp.lastInsertRowid);
+        marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
+        if (mesa.estado === "checkout") db.prepare("UPDATE mesas SET estado='limpeza',checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(total, usuario.id, agoraIso, numero);
+        else db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, total, usuario.id, agoraIso, numero);
+        db.exec("COMMIT");
+      } catch (e) { db.exec("ROLLBACK"); throw e; }
+      respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, total_centavos: total, forma, recebido_centavos: recebido, troco_centavos: troco } };
+      registrar("pagamento_registrado", usuario.id, `Checkout da mesa ${numero} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}; aguardando limpeza`);
     } else if (acao === "mostrar_comanda" || acao === "regenerar_comanda") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mostra comanda do cliente", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
