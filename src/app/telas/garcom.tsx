@@ -6,16 +6,12 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
   
   return (
     <>
-        <nav style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
-          {[["operacao", garcom ? "Mesas abertas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
-        </nav>
-
         {aba === "operacao" && <>
-          {fila.some((p: any) => p.estado === "finalizado") && <section className="cartao" style={{ marginTop: 20, borderColor: "rgba(52,211,153,.55)" }}>
+          {fila.some((p: any) => p.estado === "finalizado") && <section className="cartao" style={{ borderColor: "rgba(52,211,153,.55)" }}>
             <h2 style={{ marginTop: 0, color: "#6ee7b7" }}>Pedidos prontos para entregar</h2>
             <div style={{ display: "grid", gap: 12 }}>{fila.filter((p: any) => p.estado === "finalizado").map((p: any) => cartaoPedido(p))}</div>
           </section>}
-          <section className="cartao" style={{ marginTop: 20 }}>
+          <section className="cartao" style={{ marginTop: 14 }}>
             <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
             {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza, indiferente de quem abriu.</p>}
             {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no momento.</p>}
@@ -25,10 +21,10 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
               return <div key={area.id} style={{ marginTop: 18 }}>
                 <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
                 <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
+                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
                     Mesa {mesa.numero}<br />
                     <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
-                    {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800 }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
+                    {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
                   </button>)}
                 </div>
               </div>;
@@ -61,12 +57,12 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
           </section>}
         </>}
 
-        {aba === "cardapio" && <section className="cartao" style={{ marginTop: 20 }}>
+        {aba === "cardapio" && <section className="cartao">
           <h2 style={{ marginTop: 0 }}>Cardápio</h2>
           {estado.categorias.map((cat: any) => <div key={cat.id}>
             <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
-              {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1f2937", borderRadius: 16, padding: 16, minHeight: 132 }}>
+              {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1e293b", borderRadius: 16, padding: 16, minHeight: 132 }}>
                 <strong style={{ fontSize: 19 }}>{i.nome}</strong>
                 <p style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</p>
                 {i.opcionais && <p style={{ color: "#9ca3af" }}>Adicionais: {i.opcionais}</p>}

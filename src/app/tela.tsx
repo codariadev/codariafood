@@ -27,11 +27,25 @@ const paraCentavos = (valor: string) => {
   return Number.isFinite(numero) && numero >= 0 ? Math.round(numero * 100) : null;
 };
 const estadosMesa: Record<string, { nome: string; cor: string; fundo: string }> = {
-  livre: { nome: "Livre", cor: "#9ca3af", fundo: "#1f2937" },
+  livre: { nome: "Livre", cor: "#9ca3af", fundo: "#1e293b" },
   aberta: { nome: "Aberta", cor: "#c4b5fd", fundo: "rgba(167,139,250,.18)" },
   checkout: { nome: "Checkout · aguardando caixa", cor: "#fdba74", fundo: "rgba(249,115,22,.22)" },
   limpeza: { nome: "Aguardando limpeza", cor: "#fde68a", fundo: "rgba(245,158,11,.28)" },
 };
+
+const icones: Record<string, string> = {
+  operacao: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  financeiro: "M4 20V10M10 20V4M16 20v-8M21 20H3",
+  relatorios: "M5 20V6a2 2 0 0 1 2-2h9l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM9 13h6M9 17h4",
+  cardapio: "M6 3v8M3.5 3v4a2.5 2.5 0 0 0 5 0V3M6 11v10M17 3c-1.8 1.6-2.6 4-2.6 6.2 0 1.9.8 2.8 2.6 2.8V21M17 3v18",
+  equipe: "M16 19a4 4 0 0 0-8 0M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 19a3.5 3.5 0 0 0-2.5-3.3M16.5 4.6a3.5 3.5 0 0 1 0 6.3",
+  config: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1",
+  cozinha: "M4 20h16M5 20a7 7 0 0 1 14 0M12 13V9M9.5 6.5h5",
+  sair: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H3",
+};
+function Icone({ nome }: { nome: string }) {
+  return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icones[nome] || icones.operacao} /></svg>;
+}
 
 export default function Home({ rota = "geral" }: { rota?: string }) {
   const [estado, setEstado] = useState<Estado>(null);
@@ -288,7 +302,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, [modalGarcomAberto]);
 
   if (!estado) return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20, background: "radial-gradient(900px 500px at 50% -10%, rgba(167,139,250,.28), transparent), #0b1220" }}>
+    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 20, background: "#f8fafc" }}>
       <section className="cartao" style={{ width: "100%", maxWidth: 430 }}>
         <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
         <h1 style={{ fontSize: 40, margin: "10px 0" }}>Entrar com PIN{rota !== "geral" ? ` · /${rota}` : ""}</h1>
@@ -297,7 +311,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
         {erro && <p style={{ color: "#fca5a5" }}>{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        <p style={{ color: "#6b7280", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Troque os PINs nas configurações do dono.</p>
+        <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.6 }}>Primeiro acesso: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Troque os PINs nas configurações do dono.</p>
       </section>
     </main>
   );
@@ -361,7 +375,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       ["Entrega", pedido.entregue_em, pedido.entregue_por_nome],
     ];
     return <div style={{ display: "grid", gridTemplateColumns: compacto ? "repeat(2,minmax(0,1fr))" : "repeat(auto-fit,minmax(150px,1fr))", gap: compacto ? 6 : 8, marginTop: compacto ? 8 : 12 }}>
-      {linhas.map(([nome, quando, quem]) => <div key={nome} style={{ background: "#1f2937", borderRadius: compacto ? 8 : 12, padding: compacto ? "6px 8px" : "10px 12px", opacity: quando ? 1 : .45 }}>
+      {linhas.map(([nome, quando, quem]) => <div key={nome} style={{ background: "#1e293b", borderRadius: compacto ? 8 : 12, padding: compacto ? "6px 8px" : "10px 12px", opacity: quando ? 1 : .45 }}>
         <div style={{ fontSize: compacto ? 11 : 12, color: "#9ca3af", fontWeight: 700 }}>{nome}</div>
         <div style={{ fontWeight: 800, fontSize: compacto ? 13 : undefined }}>{hora(quando)}{quem ? ` · ${quem}` : ""}</div>
       </div>)}
@@ -369,7 +383,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   function itensDoPedido(pedido: any, grande = false, compacto = false) {
     return <div style={{ display: "grid", gap: grande ? 18 : compacto ? 6 : 10, marginTop: compacto ? 8 : 12 }}>
-      {pedido.itens.map((i: any) => <div key={i.id} style={{ background: "#1f2937", borderRadius: compacto ? 10 : 14, padding: grande ? 20 : compacto ? 8 : 12 }}>
+      {pedido.itens.map((i: any) => <div key={i.id} style={{ background: "#1e293b", borderRadius: compacto ? 10 : 14, padding: grande ? 20 : compacto ? 8 : 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <strong style={{ fontSize: grande ? 34 : compacto ? 15 : 18 }}>{i.quantidade}× {i.nome}</strong>
           {!grande && <span style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos * i.quantidade)}</span>}
@@ -407,7 +421,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </button>)}
         </div>
       </div>)}
-      {itemMontando && <div style={{ marginTop: compacto ? 10 : 18, background: "#1f2937", borderRadius: compacto ? 12 : 16, padding: compacto ? 10 : 18 }}>
+      {itemMontando && <div style={{ marginTop: compacto ? 10 : 18, background: "#1e293b", borderRadius: compacto ? 12 : 16, padding: compacto ? 10 : 18 }}>
         <strong style={{ fontSize: compacto ? 17 : 24 }}>{itemMontando.nome}</strong>
         <div style={{ display: "flex", gap: compacto ? 6 : 10, alignItems: "center", marginTop: compacto ? 8 : 14 }}>
           <button className="secundario" style={{ fontSize: compacto ? 16 : 22, padding: compacto ? "6px 12px" : "10px 20px" }} onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.max(1, itemMontando.quantidade - 1) })}>−</button>
@@ -434,7 +448,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       {rascunho.length > 0 && <div style={{ marginTop: compacto ? 10 : 18 }}>
         <h4 style={{ margin: compacto ? "0 0 6px" : "0 0 10px", fontSize: compacto ? 15 : undefined }}>Pedido ainda não confirmado</h4>
         <div style={{ display: "grid", gap: compacto ? 6 : 8 }}>
-          {rascunho.map((l, indice) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: compacto ? 6 : 10, alignItems: "center", background: "#1f2937", borderRadius: compacto ? 10 : 12, padding: compacto ? "6px 10px" : "10px 14px", flexWrap: "wrap", fontSize: compacto ? 13 : undefined }}>
+          {rascunho.map((l, indice) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: compacto ? 6 : 10, alignItems: "center", background: "#1e293b", borderRadius: compacto ? 10 : 12, padding: compacto ? "6px 10px" : "10px 14px", flexWrap: "wrap", fontSize: compacto ? 13 : undefined }}>
             <span><strong>{l.quantidade}× {l.nome}</strong>{l.retiradas.map((r: string) => <span key={r} style={{ color: "#fca5a5", fontWeight: 800 }}> · SEM {r.toUpperCase()}</span>)}{l.opcionais.map((o: string) => <span key={o} style={{ color: "#6ee7b7", fontWeight: 700 }}> · + {o}</span>)}{l.observacao ? <span style={{ color: "#fcd34d" }}> · {l.observacao}</span> : null}</span>
             <span style={{ display: "flex", gap: 10, alignItems: "center" }}><strong>{reais(l.preco_centavos * l.quantidade)}</strong>
               <button className="perigo" style={compacto ? { fontSize: 13, padding: "6px 10px" } : undefined} onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>Excluir</button></span>
@@ -541,23 +555,44 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
   const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv };
 
+  const secoesNav: [string, string][] = dono
+    ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
+    : cozinha ? [["operacao", "Cozinha"]]
+    : garcom ? [["operacao", "Mesas abertas"], ["cardapio", "Cardápio"]]
+    : [["operacao", "Operação"], ["cardapio", "Cardápio"]];
+  const tituloSecao = secoesNav.find(([valor]) => valor === aba)?.[1] || "Operação";
+  const subtitulo = cozinha ? "Fila de pedidos · digite o número e Enter" : garcom ? "Todas as mesas abertas, sem poluição" : dono ? "Operação, financeiro e configurações do restaurante" : "PDV do caixa · digite o número da mesa e Enter";
   return (
-    <main className={!cozinha && !garcom ? (dono ? "tela-pdv tela-dono" : "tela-pdv") : undefined} style={{ maxWidth: cozinha || dono ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : garcom ? 20 : dono ? "12px 20px 12px 244px" : "12px 20px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-        <div>
-          <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
-          <h1 style={{ margin: "6px 0" }}>{estado.usuario.nome} · {papeis[papel]}</h1>
-          <p style={{ color: "#9ca3af", margin: 0 }}>{cozinha ? "Fila de pedidos da cozinha." : garcom ? "Todas as mesas abertas, sem poluição." : dono ? "Operação, financeiro e configurações do restaurante." : "PDV do caixa · digite o número da mesa e Enter."}</p>
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="sidebar-marca">
+          <strong>CodariaFood</strong>
+          <small>{papeis[papel]} · {estado.usuario.nome}</small>
         </div>
-        <button className="secundario" onClick={sair}>Sair</button>
+        <nav className="sidebar-nav" aria-label="Seções">
+          {secoesNav.map(([valor, nome]) => <button key={valor} className={aba === valor ? "ativo" : ""} onClick={() => setAba(valor)}><Icone nome={cozinha ? "cozinha" : valor} />{nome}</button>)}
+        </nav>
+        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : garcom ? "Pedido pronto aparece aqui e na mesa." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
+      </aside>
+      <div className="conteudo-wrap">
+      <header className="topbar">
+        <div className="topbar-titulo">
+          <strong>{tituloSecao}</strong>
+          <small>{subtitulo}</small>
+        </div>
+        <div className="topbar-usuario">
+          <span className="avatar" aria-hidden="true">{(estado.usuario.nome || "?").trim().charAt(0).toUpperCase()}</span>
+          <button className="botao-sair" onClick={sair}><Icone nome="sair" />Sair</button>
+        </div>
       </header>
-      {erro && <p className="cartao" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)", marginTop: 16 }}>{erro}</p>}
-      {aviso && <p className="cartao" style={{ color: "#c4b5fd", marginTop: 16 }}>{aviso}</p>}
-      {filaOffline.length > 0 && <section className="cartao" style={{ marginTop: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
+      <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>
+      {erro && <p className="cartao alerta" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)" }}>{erro}</p>}
+      {aviso && <p className="cartao alerta" style={{ color: "#c4b5fd" }}>{aviso}</p>}
+      {filaOffline.length > 0 && <section className="cartao" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
         <h2 style={{ margin: "0 0 8px", color: "#fcd34d", fontSize: 22 }}>⏳ {filaOffline.length} pedido(s) aguardando envio</h2>
         <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
         <div style={{ display: "grid", gap: 10 }}>
-          {filaOffline.map((item: any) => <div key={item.cliente_uuid} style={{ background: "#1f2937", borderRadius: 14, padding: 14 }}>
+          {filaOffline.map((item: any) => <div key={item.cliente_uuid} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
             <strong>Mesa {item.numero} · lançado às {hora(item.feito_em)}</strong>
             <div style={{ color: "#d1d5db", marginTop: 6 }}>{item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
             {item.erro && <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{item.erro}. Confira a mesa e, se já lançou no papel, descarte este item.</p>}
@@ -666,7 +701,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <p style={{ color: "#6b7280", fontSize: 13, lineHeight: 1.6 }}>Gerar novo QR invalida o link anterior. Sem internet para o cliente abrir o link, use o bloco de comanda do estabelecimento e lance o pedido no sistema normalmente.</p>
         </section>
       </div>}
-      <p style={{ color: "#4b5563", fontSize: 13, margin: "8px 0 0", flex: "0 0 auto" }}>CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR")}</p>
+      </div>
+      </div>
     </main>
   );
 }

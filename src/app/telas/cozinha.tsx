@@ -2,7 +2,7 @@ export default function TelaCozinha({ ctx }: { ctx: any }) {
   const { estado, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos } = ctx;
   return (
       <div className="cozinha-grade">
-        <section className="cartao" style={{ minHeight: "70dvh" }}>
+        <section className="cartao">
           <h2 style={{ marginTop: 0, fontSize: 30 }}>Em preparação</h2>
           {(() => {
             const emPreparo = fila.filter((p: any) => p.estado === "preparo");

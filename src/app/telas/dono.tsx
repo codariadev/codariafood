@@ -16,10 +16,10 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       return <div key={area.id} style={{ marginTop: 18 }}>
         <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
         <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #f3f4f6" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
+          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
             Mesa {mesa.numero}<br />
             <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadosMesa[mesa.estado].nome} · ${reais(mesa.total_centavos || 0)}`}</small>
-            {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "green" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
+            {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
           </button>)}
         </div>
       </div>;
@@ -73,7 +73,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {estado.categorias.map((cat: any) => <div key={cat.id}>
           <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
-            {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1f2937", borderRadius: 16, padding: 16, minHeight: 132 }}>
+            {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1e293b", borderRadius: 16, padding: 16, minHeight: 132 }}>
               <strong style={{ fontSize: 19 }}>{i.nome}</strong>
               <p style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</p>
               {i.opcionais && <p style={{ color: "#9ca3af" }}>Adicionais: {i.opcionais}</p>}
@@ -97,8 +97,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     {detalhe && <div style={{ color: "#9ca3af", fontSize: 13, marginTop: 2 }}>{detalhe}</div>}
   </article>;
   const secaoFinanceiro = <div className="pdv-rolagem painel-secao">
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-      <h2 style={{ margin: 0 }}>Financeiro</h2>
+    <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
       <nav style={{ display: "flex", gap: 8 }}>
         {[["hoje", "Hoje"], ["7", "7 dias"], ["30", "30 dias"]].map(([valor, nome]) => <button key={valor} className={periodo === valor ? "" : "secundario"} onClick={() => setPeriodo(valor)}>{nome}</button>)}
       </nav>
@@ -139,7 +138,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   </div>;
   const tempo = (valor: any) => valor?.media_minutos === null || valor?.media_minutos === undefined ? "—" : `${String(valor.media_minutos).replace(".", ",")} min`;
   const secaoRelatorios = <div className="pdv-rolagem painel-secao">
-    <h2 style={{ margin: 0 }}>Relatórios <small style={{ color: "#9ca3af", fontSize: 14 }}>últimos 30 dias</small></h2>
+    <p style={{ margin: 0, color: "#64748b", fontWeight: 700 }}>Últimos 30 dias</p>
     {!relatorios ? <p style={{ color: "#9ca3af" }}>Sem dados ainda.</p> : <>
       <div className="painel-grade">
         {cartaoResumo("Pedidos lançados", String(relatorios.pedidos_30d))}
@@ -177,24 +176,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
 
   if (!dono) return (
     <div className="pdv-corpo">
-      <nav style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", flex: "0 0 auto" }}>
-        {[["operacao", "Mesas e pedidos"], ["cardapio", "Cardápio"]].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
-      </nav>
       {aba === "operacao" && conteudoOperacao}
       {aba === "cardapio" && listaCardapio}
     </div>
   );
-  const secoes: [string, string][] = [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]];
   return (
-    <div className="dono-layout">
-      <aside className="dono-sidebar">
-        <div className="dono-sidebar-titulo">Painel do dono</div>
-        <nav className="dono-nav">
-          {secoes.map(([valor, nome]) => <button key={valor} className={aba === valor ? "dono-nav-ativo" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
-        </nav>
-        <p className="dono-sidebar-rodape">Digite o número da mesa e Enter na Operação para abrir direto.</p>
-      </aside>
-      <div className="dono-conteudo">
+    <div className="dono-conteudo">
         {aba === "operacao" && conteudoOperacao}
         {aba === "financeiro" && secaoFinanceiro}
         {aba === "relatorios" && secaoRelatorios}
@@ -291,7 +278,6 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <button style={{ marginTop: 18 }} onClick={() => agir({ acao: "salvar_config", config }, "Configurações salvas")}>Salvar configurações</button>
         </section>
         </div>}
-      </div>
     </div>
   );
 }

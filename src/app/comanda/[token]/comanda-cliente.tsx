@@ -76,9 +76,9 @@ export default function ComandaCliente({ token }: { token: string }) {
   return (
     <main style={{ maxWidth: 720, margin: "0 auto", padding: 18 }}>
       <header>
-        <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
-        <h1 style={{ fontSize: 36, margin: "8px 0" }}>Sua comanda{dados ? ` · Mesa ${dados.mesa_numero}` : ""}</h1>
-        <p style={{ color: "#9ca3af", margin: 0 }}>{dados ? `${dados.area} · aberta às ${hora(dados.aberta_em)} · atualiza sozinha` : "Carregando sua comanda..."}</p>
+        <p style={{ color: "#7c3aed", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
+        <h1 style={{ fontSize: 36, margin: "8px 0", color: "#0f172a" }}>Sua comanda{dados ? ` · Mesa ${dados.mesa_numero}` : ""}</h1>
+        <p style={{ color: "#64748b", margin: 0 }}>{dados ? `${dados.area} · aberta às ${hora(dados.aberta_em)} · atualiza sozinha` : "Carregando sua comanda..."}</p>
       </header>
       {erro && <p className="cartao" style={{ color: "#fca5a5", marginTop: 18 }}>{erro}</p>}
       {dados && <>
@@ -97,7 +97,7 @@ export default function ComandaCliente({ token }: { token: string }) {
               <span className="selo" style={{ color: "#c4b5fd", background: "rgba(167,139,250,.16)" }}>{estados[pedido.estado] || pedido.estado}</span>
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
-              {pedido.itens.map((item: any, indice: number) => <div key={indice} style={{ background: "#1f2937", borderRadius: 14, padding: 14 }}>
+              {pedido.itens.map((item: any, indice: number) => <div key={indice} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                   <strong style={{ fontSize: 19 }}>{item.quantidade}× {item.nome}</strong>
                   <strong style={{ color: "#a78bfa" }}>{reais(item.preco_centavos * item.quantidade)}</strong>
@@ -110,7 +110,7 @@ export default function ComandaCliente({ token }: { token: string }) {
             <p style={{ color: "#9ca3af", margin: "12px 0 0" }}>Total do pedido: <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
           </article>)}
         </div>
-        <p style={{ color: "#6b7280", fontSize: 14, lineHeight: 1.6 }}>Esta página é só para acompanhar. Para pedir, alterar ou fechar a conta, chame o garçom ou vá ao caixa, conforme a casa.</p>
+        <p style={{ color: "#64748b", fontSize: 14, lineHeight: 1.6 }}>Esta página é só para acompanhar. Para pedir, alterar ou fechar a conta, chame o garçom ou vá ao caixa, conforme a casa.</p>
       </>}
     </main>
   );
