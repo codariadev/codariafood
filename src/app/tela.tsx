@@ -88,6 +88,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const pinAcaoRef = useRef<any>(null);
   const [impressao, setImpressao] = useState<any>(null);
   const [recibo, setRecibo] = useState<any>(null);
+  const [primeiroUsoAberto, setPrimeiroUsoAberto] = useState<boolean | null>(null);
+  const [primeiroUsoPasso, setPrimeiroUsoPasso] = useState(0);
+  const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
   const sincronizandoRef = useRef(false);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
@@ -728,7 +731,92 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </div>;
   }
 
-  const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
+
+  const donoAtual = estado?.usuarios?.find((u: any) => u.id === estado.usuario.id);
+  const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
+  function abrirPrimeiroUso() {
+    sessionStorage.removeItem("codariafood-primeiro-uso-pulado");
+    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
+    setPrimeiroUsoPasso(0);
+    setPrimeiroUsoAberto(true);
+  }
+  async function avancarPrimeiroUso() {
+    if (primeiroUsoPasso === 0) {
+      if (!primeiroUso.nome.trim()) return setErro("Informe o nome do estabelecimento");
+      const dados = await agir({ acao: "salvar_config", config: { nome_estabelecimento: primeiroUso.nome.trim() } }, "Nome do estabelecimento salvo");
+      if (dados) setPrimeiroUsoPasso(1);
+    } else if (primeiroUsoPasso === 1) {
+      const internas = Math.max(0, Math.min(500, Number(primeiroUso.internas) || 0));
+      const externas = Math.max(0, Math.min(500, Number(primeiroUso.externas) || 0));
+      const areaInterna = estado.areas.find((a: any) => a.nome === "Interna");
+      const areaExterna = estado.areas.find((a: any) => a.nome === "Externa");
+      if (areaInterna && internas > 0) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: internas }, "Mesas internas configuradas"); if (!dados) return; }
+      if (areaExterna && externas > 0) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: externas }, "Mesas externas configuradas"); if (!dados) return; }
+      setPrimeiroUsoPasso(2);
+    } else if (primeiroUsoPasso === 2) {
+      setPrimeiroUsoPasso(3);
+    } else {
+      if (primeiroUso.donoNome.trim() || primeiroUso.donoLogin.trim() || primeiroUso.donoSenha || primeiroUso.donoPin) {
+        const dados = await agir({ acao: "salvar_usuario", id: estado.usuario.id, nome: primeiroUso.donoNome.trim() || donoAtual?.nome || "Dono", papel: "dono", pin: primeiroUso.donoPin, login: primeiroUso.donoLogin, senha: primeiroUso.donoSenha, ativo: true }, "Acesso do dono salvo");
+        if (!dados) return;
+      }
+      const dados = await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Tudo pronto para começar");
+      if (dados) { setPrimeiroUsoAberto(false); setAba("operacao"); }
+    }
+  }
+  async function adicionarItemPrimeiroUso() {
+    const preco = Math.round(Number(String(primeiroUso.itemPreco).replace(",", ".")) * 100);
+    if (!primeiroUso.itemNome.trim() || !preco) return setErro("Informe nome e preço do item");
+    const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: Number(primeiroUso.itemCategoria || estado.categorias[0]?.id), nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
+    if (dados) setPrimeiroUso({ ...primeiroUso, itemNome: "", itemPreco: "" });
+  }
+  const modalPrimeiroUso = mostrarPrimeiroUso ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Primeiro uso do CodariaFood">
+    <section className="cartao modal-painel" style={{ width: "min(96vw, 680px)" }}>
+      <div className="modal-painel-cabecalho">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 24 }}>Bem-vindo ao CodariaFood</h2>
+          <small style={{ color: "#9ca3af" }}>Passo {primeiroUsoPasso + 1} de 4 · dá para pular e voltar depois em Configurações</small>
+        </div>
+        <img src="/icon.svg" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
+      </div>
+      <div className="modal-painel-corpo">
+        {primeiroUsoPasso === 0 && <div>
+          <label>Nome do estabelecimento<input autoFocus placeholder="Ex.: Restaurante da Praça" value={primeiroUso.nome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, nome: e.target.value })} /></label>
+          <p style={{ color: "#9ca3af" }}>Aparece nas telas, na comanda do cliente e no recibo.</p>
+        </div>}
+        {primeiroUsoPasso === 1 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
+          <label>Mesas na área interna<input inputMode="numeric" value={primeiroUso.internas} onChange={(e) => setPrimeiroUso({ ...primeiroUso, internas: e.target.value.replace(/\D/g, "") })} /></label>
+          <label>Mesas na área externa<input inputMode="numeric" value={primeiroUso.externas} onChange={(e) => setPrimeiroUso({ ...primeiroUso, externas: e.target.value.replace(/\D/g, "") })} /></label>
+          <p style={{ color: "#9ca3af", gridColumn: "1 / -1" }}>A numeração continua de uma área para a outra. Dá para mudar depois em Configurações, Mesas e áreas.</p>
+        </div>}
+        {primeiroUsoPasso === 2 && <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Adicione os primeiros itens. O cardápio de exemplo pode ser editado ou excluído depois. Hoje há {estado.itens.length} item(ns) cadastrados.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 }}>
+            <label>Categoria<select value={primeiroUso.itemCategoria || estado.categorias[0]?.id || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoria: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+            <label>Nome do item<input placeholder="Ex.: Xis salada" value={primeiroUso.itemNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemNome: e.target.value })} /></label>
+            <label>Preço em reais<input inputMode="decimal" placeholder="28,00" value={primeiroUso.itemPreco} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemPreco: e.target.value })} /></label>
+          </div>
+          <button className="secundario" style={{ marginTop: 14 }} onClick={adicionarItemPrimeiroUso}>Adicionar item</button>
+        </div>}
+        {primeiroUsoPasso === 3 && <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Crie seu acesso de dono. O identificador pode ser e-mail, apelido ou celular. A equipe você cadastra depois em Equipe.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
+            <label>Seu nome<input placeholder="Ex.: Maria" value={primeiroUso.donoNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoNome: e.target.value })} /></label>
+            <label>Usuário, e-mail, apelido ou celular<input placeholder="Ex.: maria.dono" value={primeiroUso.donoLogin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoLogin: e.target.value.toLowerCase().replace(/\s/g, "") })} /></label>
+            <label>Senha<input type="password" autoComplete="new-password" placeholder="Pelo menos 6 caracteres" value={primeiroUso.donoSenha} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoSenha: e.target.value })} /></label>
+            <label>Novo PIN, se quiser trocar<input inputMode="numeric" type="password" value={primeiroUso.donoPin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoPin: e.target.value.replace(/\D/g, "") })} /></label>
+          </div>
+        </div>}
+        <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
+          {primeiroUsoPasso > 0 && <button className="secundario" onClick={() => setPrimeiroUsoPasso(primeiroUsoPasso - 1)}>Voltar</button>}
+          <button onClick={avancarPrimeiroUso}>{primeiroUsoPasso === 3 ? "Concluir e abrir a Operação" : "Continuar"}</button>
+          <button className="secundario" onClick={() => { sessionStorage.setItem("codariafood-primeiro-uso-pulado", "1"); setPrimeiroUsoAberto(false); }}>Pular por agora</button>
+        </div>
+      </div>
+    </section>
+  </div> : null;
+
+  const ctx = { abrirPrimeiroUso, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
@@ -918,6 +1006,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
       </div>
     </main>
+  {modalPrimeiroUso}
   {pinModal && <div className="modal-fundo" style={{ zIndex: 1000, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={pinModal.titulo} onClick={cancelarPinModal}>
     <section className="cartao" style={{ width: "min(94vw, 420px)", textAlign: "center", padding: 22 }} onClick={(e) => e.stopPropagation()}>
       <h2 style={{ margin: "0 0 6px", fontSize: 26 }}>{pinModal.titulo}</h2>

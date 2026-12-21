@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, unlinkSync, existsSync } from "node:fs";
 import path from "node:path";
 
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
@@ -130,6 +130,10 @@ function semear() {
     login_todos: "nao",
     acesso_garcom: "texto_senha",
     taxa_entrega_centavos: "0",
+    primeiro_uso_concluido: "nao",
+    backup_automatico: "sim",
+    backup_pasta: "",
+    backup_retencao_dias: "14",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -145,6 +149,15 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('taxa_entreg
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_cozinha_novo','sim')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_garcom','sim')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_pdv','sim')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_automatico','sim')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_pasta','')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_retencao_dias','14')").run();
+if (!db.prepare("SELECT valor FROM configuracoes WHERE chave='primeiro_uso_concluido'").get()) {
+  const nomeCasa = configValor("nome_estabelecimento", "CodariaFood");
+  const donoComSenha = db.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel='dono' AND senha_hash IS NOT NULL AND senha_hash<>''").get() as { n: number };
+  const jaConfigurado = nomeCasa !== "CodariaFood" || donoComSenha.n > 0;
+  db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('primeiro_uso_concluido',?)").run(jaConfigurado ? "sim" : "nao");
+}
 function garantirBalcao() {
   const existe = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE tipo='balcao'").get() as { n: number };
   if (existe.n > 0) return;
@@ -170,6 +183,41 @@ function garantirEntrega() {
 }
 garantirEntrega();
 export const caminhoBanco = path.join(dir, "codariafood.db");
+export function pastaBackups() {
+  const configurada = configValor("backup_pasta", "").trim();
+  const pasta = configurada ? (path.isAbsolute(configurada) ? configurada : path.join(process.cwd(), configurada)) : path.join(dir, "backups");
+  mkdirSync(pasta, { recursive: true });
+  return pasta;
+}
+export function fazerBackup(manual = false) {
+  const pasta = pastaBackups();
+  const hoje = new Date();
+  const carimbo = manual
+    ? hoje.toISOString().replace(/[:.]/g, "-").slice(0, 19)
+    : hoje.toISOString().slice(0, 10);
+  const destino = path.join(pasta, `codariafood-${carimbo}.db`);
+  if (!manual && existsSync(destino)) return destino;
+  db.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
+  const retencao = Math.max(1, Math.min(365, Number(configValor("backup_retencao_dias", "14")) || 14));
+  const limite = Date.now() - retencao * 24 * 60 * 60 * 1000;
+  for (const nome of readdirSync(pasta)) {
+    if (!/^codariafood-.*\.db$/.test(nome)) continue;
+    const arquivo = path.join(pasta, nome);
+    try { if (statSync(arquivo).mtimeMs < limite) unlinkSync(arquivo); } catch { }
+  }
+  registrar("backup_gerado", null, `Backup ${manual ? "manual" : "automático"} em ${destino}`);
+  return destino;
+}
+function agendarBackupAutomatico() {
+  const verificar = () => {
+    try { if (configValor("backup_automatico", "sim") === "sim") fazerBackup(false); } catch { }
+  };
+  verificar();
+  const intervalo = setInterval(verificar, 60 * 60 * 1000);
+  if (typeof intervalo.unref === "function") intervalo.unref();
+}
+agendarBackupAutomatico();
+
 const pinsDeFabrica = ["1000", "2000", "3000", "4001", "4002"];
 export function pinsPadraoAtivos() {
   const usuarios = db.prepare("SELECT id,nome,papel,pin_hash FROM usuarios WHERE ativo=1 ORDER BY papel,nome").all() as any[];

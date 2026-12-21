@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { criarComanda, db, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { avisar } from "@/lib/eventos";
 
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     }
   }
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
 
   try {
@@ -134,14 +134,22 @@ export async function POST(req: NextRequest) {
         controla_estoque: ["sim", "nao"],
         login_todos: ["sim", "nao"],
         acesso_garcom: ["texto_senha", "pin_fixo"],
+        backup_automatico: ["sim", "nao"],
+        primeiro_uso_concluido: ["sim", "nao"],
       };
       const numericas: Record<string, [number, number]> = {
         repasse_percentual: [0, 100],
         cooldown_minutos: [0, 240],
         cooldown_teto_mesas: [0, 100],
         taxa_entrega_centavos: [0, 100000],
+        backup_retencao_dias: [1, 365],
       };
       for (const [chave, valor] of Object.entries(corpo.config || {})) {
+        if (chave === "backup_pasta") {
+          const pasta = texto(valor, 300);
+          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, pasta);
+          continue;
+        }
         if (chave === "nome_estabelecimento") {
           const nome = texto(valor, 60);
           if (!nome) return erro("Informe o nome do estabelecimento");
@@ -158,6 +166,9 @@ export async function POST(req: NextRequest) {
         db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, v);
       }
       registrar("config_alterada", usuario.id, "Configurações do estabelecimento atualizadas");
+    } else if (acao === "backup_agora") {
+      const destino = fazerBackup(true);
+      respostaExtra = { backup: destino };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado da mesa", 403);
       const numero = inteiro(corpo.numero, 1, 9999);

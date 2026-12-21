@@ -1,0 +1,68 @@
+$ErrorActionPreference = "Stop"
+$Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Raiz
+
+Write-Host "CodariaFood - instalacao no Windows"
+Write-Host "Pasta: $Raiz"
+Write-Host ""
+
+function Test-Node {
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $node) { return $false }
+  $versao = [int](node -p "process.versions.node.split('.')[0]")
+  return $versao -ge 22
+}
+
+if (-not (Test-Node)) {
+  Write-Host "O CodariaFood precisa do Node.js 22 ou mais novo, e ele nao foi encontrado."
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    Write-Host "Tentando instalar pelo winget..."
+    winget install --id OpenJS.NodeJS.LTS --exact --accept-source-agreements --accept-package-agreements
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+  }
+}
+
+if (-not (Test-Node)) {
+  Write-Host ""
+  Write-Host "Nao foi possivel instalar o Node.js automaticamente."
+  Write-Host "Instale a versao 22 ou mais nova em https://nodejs.org, feche e abra o terminal, e rode este instalador de novo."
+  exit 1
+}
+
+Write-Host "Node.js $(node --version) encontrado."
+Write-Host "Instalando as dependencias..."
+if (Test-Path package-lock.json) { npm ci } else { npm install }
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Write-Host "Preparando o sistema..."
+npm run build
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$NodeBin = (Get-Command node).Source
+$Lancador = Join-Path $Raiz "scripts\iniciar-oculto.vbs"
+$Aspas = [char]34
+$LinhaRun = "shell.Run " + $Aspas + $Aspas + $Aspas + $NodeBin + $Aspas + $Aspas + " " + $Aspas + $Aspas + $Raiz + "\scripts\iniciar.mjs" + $Aspas + $Aspas + $Aspas + ", 0, False"
+$ConteudoLancador = "Set shell = CreateObject(" + $Aspas + "WScript.Shell" + $Aspas + ")`r`nshell.CurrentDirectory = " + $Aspas + $Raiz + $Aspas + "`r`n" + $LinhaRun + "`r`n"
+Set-Content -Path $Lancador -Value $ConteudoLancador -Encoding ASCII
+
+$Acao = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$Lancador`"" -WorkingDirectory $Raiz
+$Gatilho = New-ScheduledTaskTrigger -AtLogOn
+$Config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName "CodariaFood" -Action $Acao -Trigger $Gatilho -Settings $Config -Description "Sistema do restaurante CodariaFood" -Force | Out-Null
+Start-ScheduledTask -TaskName "CodariaFood"
+
+$AreaTrabalho = [System.Environment]::GetFolderPath("Desktop")
+$Shell = New-Object -ComObject WScript.Shell
+$Atalho = $Shell.CreateShortcut((Join-Path $AreaTrabalho "CodariaFood.lnk"))
+$Atalho.TargetPath = $NodeBin
+$Atalho.Arguments = "`"$Raiz\scripts\abrir.mjs`" --tela-cheia"
+$Atalho.WorkingDirectory = $Raiz
+$Atalho.Description = "Abrir o sistema do restaurante em tela cheia"
+$Atalho.Save()
+
+$Ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike "169.254.*" -and $_.IPAddress -ne "127.0.0.1" } | Select-Object -First 1).IPAddress
+Write-Host ""
+Write-Host "Pronto. O computador continua livre para uso normal."
+Write-Host "Neste computador: http://localhost:3100"
+if ($Ip) { Write-Host "Nos outros aparelhos da rede: http://${Ip}:3100" }
+Write-Host "Primeiro acesso pelo PIN rapido: dono 1000. Depois cadastre usuario e senha no primeiro uso guiado."

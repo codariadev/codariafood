@@ -19,29 +19,66 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 - Pedido pronto avisa garçom e/ou PDV conforme configuração, com som e notificação local, sem FCM.
 - Fluxo da mesa: aberta → checkout → aguardando limpeza → livre. O botão é “Checkout”, não liberar direto. Pagamento no caixa: só dono/recepção fazem checkout e a mesa vai para limpeza. Pagamento na mesa com fechamento do garçom ativado: garçom da mesa faz checkout, o caixa confirma ao receber comanda/dinheiro e só então a mesa aguarda limpeza. Mesa em checkout ou limpeza não abre nova comanda nem recebe pedido; grade mostra checkout em laranja e limpeza em amarelo. “Mesa limpa / Liberar” fica para garçom da mesa, recepção ou dono, com registro de quem fez checkout, quem confirmou e quem liberou após a limpeza, com horários. Mesa com pedido ainda não entregue não fecha checkout.
 
-## Rodar no computador do caixa
+## Instalar no computador do caixa
 
-Requer Node.js 22 ou mais novo.
+O CodariaFood roda no computador do caixa, em Linux ou Windows, e funciona na rede do estabelecimento sem internet. O computador continua livre para uso normal: nada fica travado.
 
-Linux e Windows, no terminal dentro da pasta do CodariaFood:
+### Linux
+
+Na pasta do CodariaFood, rode:
+
+```bash
+./instalar-linux.sh
+```
+
+O instalador confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador e cria o atalho CodariaFood na área de trabalho e no menu, abrindo em tela cheia.
+
+Para atualizar sem perder dados: `./atualizar-linux.sh`
+Para remover o início automático e os atalhos, sem apagar dados: `./desinstalar-linux.sh`
+
+### Windows
+
+Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na pasta do CodariaFood:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
+```
+
+O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho, abrindo em tela cheia.
+
+Para atualizar sem perder dados: dois cliques em `atualizar-windows.bat`
+Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
+
+### Acessar
+
+- No caixa: `http://localhost:3100`
+- Nos outros aparelhos da mesma rede (garçom, cozinha, celular): `http://IP-DO-CAIXA:3100`
+- Para descobrir o IP do caixa: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
+- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa.
+
+### Primeiro uso
+
+Primeiro acesso pelo PIN rápido: dono `1000`. Ao entrar, o sistema mostra o primeiro uso guiado: nome do estabelecimento, mesas, primeiros itens do cardápio e usuário e senha do dono. Dá para pular e voltar depois em Configurações, Primeiro uso guiado.
+
+PINs de fábrica da equipe: recepção `2000`, cozinha `3000`, garçom 1 `4001`, garçom 2 `4002`. Troque em Equipe.
+
+### Atualizar sem perder dados
+
+Use o atualizador do seu sistema (`atualizar-linux.sh` ou `atualizar-windows.bat`). Ele baixa a versão nova, prepara e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca é apagada na atualização. Se atualizar na mão, copie os arquivos novos por cima mantendo a pasta `data`, rode `npm install` e `npm run build`, e reinicie.
+
+### Backup automático
+
+Todo dia o sistema guarda sozinho uma cópia dos dados em `data/backups`, mantendo os últimos 14 dias. O dono pode mudar a pasta, o prazo e desligar em Configurações, Backup automático. Pasta em outro disco ou pendrive protege mais.
+
+### Rodar na mão, sem instalador
+
+Requer Node.js 22 ou mais novo. Linux e Windows, no terminal dentro da pasta do CodariaFood:
 
 ```
 npm install
 npm run build
 npm run iniciar
 ```
-
-Abra `http://localhost:3100` no caixa. Em outro aparelho da mesma rede, abra `http://IP-DO-CAIXA:3100`. Para descobrir o IP do caixa: no Linux, rode `hostname -I`; no Windows, rode `ipconfig` e procure o endereço IPv4.
-
-## PINs do primeiro acesso
-
-- Dono: `1000`
-- Recepcionista: `2000`
-- Cozinha: `3000`
-- Garçom 1: `4001`
-- Garçom 2: `4002`
-
-Troque todos os PINs no primeiro acesso do dono, em “Pessoas e PINs”. Cada pessoa precisa de PIN próprio.
 
 ## Testar o fluxo
 
@@ -53,9 +90,9 @@ npm test
 
 O teste entra como dono, confere áreas, mesas e cardápio, altera configurações, cria e exclui item, prova que garçom não altera configuração, que garçom não faz checkout no modo caixa nem na mesa de outro, que mesa em limpeza não abre nem recebe pedido e só libera após limpeza com registro, que cozinha não abre mesa e não recebe mesas nem áreas, e roda o pedido completo: lançar com adicional e retirada, bloquear checkout com pedido pendente, iniciar preparo, finalizar, entregar, conferir os quatro marcos, checkout do garçom no modo mesa, confirmação do caixa, aguardando limpeza e liberação final.
 
-## Backup
+## Restaurar um backup
 
-Pare o servidor e copie `data/codariafood.db`. Esse arquivo guarda usuários, mesas, cardápio, configurações e registros.
+Pare o sistema, copie o arquivo de backup escolhido por cima de `data/codariafood.db` e abra de novo. Esse arquivo guarda usuários, mesas, cardápio, configurações e registros.
 
 ## Próximas fatias
 

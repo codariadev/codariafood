@@ -379,4 +379,10 @@ afirmar(garcomEmail.usuario.papel === "garcom", "identificador pode ser e-mail")
 await agir(dono.cookie, { acao: "salvar_config", config: { som_cozinha_novo: "sim", som_pronto_garcom: "nao", som_pronto_pdv: "sim" } });
 const configSom = (await estado(dono.cookie)).config;
 afirmar(configSom.som_cozinha_novo === "sim" && configSom.som_pronto_garcom === "nao" && configSom.som_pronto_pdv === "sim", "sons de aviso configuráveis por tela");
+await agir(dono.cookie, { acao: "salvar_config", config: { backup_automatico: "sim", backup_pasta: "data/backups-teste", backup_retencao_dias: "14", primeiro_uso_concluido: "sim" } });
+const configInstalador = (await estado(dono.cookie)).config;
+afirmar(configInstalador.backup_automatico === "sim" && configInstalador.backup_retencao_dias === "14" && configInstalador.primeiro_uso_concluido === "sim", "backup automático e primeiro uso configuráveis pelo dono");
+const backupManual = await agir(dono.cookie, { acao: "backup_agora" });
+afirmar(Boolean(backupManual.backup && backupManual.backup.includes("backups-teste")), "backup manual gera arquivo na pasta configurada");
+await agir(garcom.cookie, { acao: "backup_agora" }, 403);
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");

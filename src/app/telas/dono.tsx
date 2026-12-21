@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
+  const { abrirPrimeiroUso, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -382,6 +382,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
             {cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
             {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
+            {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
+            <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
+              <span className="acao-dica">Toque para abrir ›</span>
+              <strong>Primeiro uso guiado</strong>
+              <span>Nome, mesas, cardápio e acesso do dono, passo a passo</span>
+            </button>
           </div>
         </div>}
         {modal === "caixa" && janela("Caixa do turno", secaoCaixa, 980)}
@@ -515,6 +521,23 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <p style={{ color: "#9ca3af" }}>No ponto fixo, vários garçons usam o mesmo aparelho sem ninguém logado: o painel fica aberto, cada um monta o pedido e confirma com o próprio PIN, e o PIN também identifica quem entregou. Quem ainda não tem senha continua entrando pelo PIN, para ninguém ficar travado. Cadastre identificador e senha de cada pessoa em Equipe.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+        </div>, 640)}
+        {modal === "config-backup" && janela("Backup automático", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Todo dia o sistema guarda sozinho uma cópia dos dados. Se o computador der problema, essa cópia recupera mesas, cardápio, equipe e financeiro.</p>
+          <label className="rotulo" style={{ marginTop: 0 }}>Backup automático diário?</label>
+          <select value={config.backup_automatico || "sim"} onChange={(e) => setConfig({ ...config, backup_automatico: e.target.value })}>
+            <option value="sim">Sim, guardar todo dia</option>
+            <option value="nao">Não, eu cuido disso</option>
+          </select>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginTop: 12 }}>
+            <label>Pasta dos backups, vazio para a pasta do sistema<input placeholder="Ex.: D:\\Backups ou /home/caixa/backups" value={config.backup_pasta || ""} onChange={(e) => setConfig({ ...config, backup_pasta: e.target.value })} /></label>
+            <label>Guardar por quantos dias?<input inputMode="numeric" value={config.backup_retencao_dias || "14"} onChange={(e) => setConfig({ ...config, backup_retencao_dias: e.target.value.replace(/\D/g, "") })} /></label>
+          </div>
+          <p style={{ color: "#9ca3af" }}>Dica: pasta em outro disco ou pendrive protege mais que a mesma pasta do sistema.</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+            <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config }, "Configurações salvas"); const dados = await agir({ acao: "backup_agora" }, "Backup guardado"); }}>Fazer backup agora</button>
+          </div>
         </div>, 640)}
     </div>
   );
