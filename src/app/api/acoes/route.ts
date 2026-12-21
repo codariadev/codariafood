@@ -124,7 +124,6 @@ export async function POST(req: NextRequest) {
       } else if (acao === "checkout_mesa") {
         if (mesa.estado !== "aberta") return erro(`Mesa ${numero} não está aberta para checkout`);
         if (usuario.papel === "garcom") {
-          if (mesa.aberta_por !== usuario.id) return erro("Garçom só faz checkout de mesa aberta no próprio login", 403);
           const cfg = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes WHERE chave IN ('pagamento_modo','fechamento_garcom')").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
           if (cfg.pagamento_modo !== "mesa" || cfg.fechamento_garcom !== "sim") return erro("Checkout desta mesa é no caixa, conforme a configuração do dono", 403);
         }
@@ -148,7 +147,6 @@ export async function POST(req: NextRequest) {
         if (mesa.estado === "aberta") return erro(`Mesa ${numero} ainda está aberta; faça o checkout antes de liberar`);
         if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout; o caixa precisa confirmar antes da limpeza`);
         if (mesa.estado !== "limpeza") return erro(`Mesa ${numero} já está livre`);
-        if (usuario.papel === "garcom" && mesa.aberta_por !== usuario.id) return erro("Garçom só libera após limpeza mesa aberta no próprio login", 403);
         db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=? WHERE numero=?").run(usuario.id, agoraIso, numero);
         registrar("mesa_liberada", usuario.id, `Mesa ${numero} limpa e liberada por ${usuario.nome}`);
       }
@@ -224,7 +222,6 @@ export async function POST(req: NextRequest) {
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
       if (!mesa) return erro(`Mesa ${numero} não existe`);
       if (mesa.estado === "livre") return erro(`Mesa ${numero} não tem comanda aberta`);
-      if (usuario.papel === "garcom" && mesa.aberta_por !== usuario.id) return erro("Garçom só mostra a comanda de mesa aberta no próprio login", 403);
       if (!mesa.comanda_id) criarComanda(numero, mesa.aberta_por ?? usuario.id, mesa.aberta_em || new Date().toISOString());
       const mesaAtualizada = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
       const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(mesaAtualizada.comanda_id) as Comanda;
@@ -248,7 +245,6 @@ export async function POST(req: NextRequest) {
       if (mesa.estado === "limpeza") return erro(`Mesa ${numero} aguardando limpeza; não recebe pedido`);
       if (mesa.estado === "checkout") return erro(`Mesa ${numero} em checkout; não recebe pedido`);
       if (mesa.estado !== "aberta") return erro(`Mesa ${numero} está livre; abra a mesa antes de lançar pedido`);
-      if (usuario.papel === "garcom" && mesa.aberta_por !== usuario.id) return erro("Garçom só lança pedido em mesa aberta no próprio login", 403);
       const clienteUuid = texto(corpo.cliente_uuid, 64) || null;
       if (clienteUuid) {
         const jaExiste = db.prepare("SELECT id FROM pedidos WHERE cliente_uuid=?").get(clienteUuid) as { id: number } | undefined;

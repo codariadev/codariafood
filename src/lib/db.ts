@@ -218,6 +218,6 @@ export function estado(usuario: Usuario) {
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();
   const usuarios = usuario.papel === "dono" ? db.prepare("SELECT id,nome,papel,ativo FROM usuarios ORDER BY papel,nome").all() : [];
-  const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.aberta_por === usuario.id) || p.garcom_id === usuario.id) : pedidos;
+  const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
   return { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
 }

@@ -303,8 +303,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const dono = papel === "dono";
   const cozinha = papel === "cozinha";
   const garcom = papel === "garcom";
-  const minhasMesas = estado.mesas.filter((m: any) => m.aberta_por === estado.usuario.id && m.estado !== "livre");
-  const mesasVisiveis = garcom ? minhasMesas : estado.mesas;
+  const mesasAbertas = estado.mesas.filter((m: any) => m.estado !== "livre");
+  const mesasVisiveis = garcom ? mesasAbertas : estado.mesas;
   const mesaAtual = estado.mesas.find((m: any) => m.numero === mesaSelecionada) || null;
   const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero && (!mesaAtual.aberta_em || p.feito_em >= mesaAtual.aberta_em)) : [];
   const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0);
@@ -540,18 +540,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const ctx = { estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv };
 
   return (
-    <main style={{ maxWidth: cozinha ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : 20 }}>
+    <main className={!cozinha && !garcom ? "tela-pdv" : undefined} style={{ maxWidth: cozinha ? "100%" : 1280, margin: "0 auto", padding: cozinha ? 16 : garcom ? 20 : "12px 20px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <div>
           <p style={{ color: "#a78bfa", fontWeight: 800, margin: 0, letterSpacing: 1 }}>{"<C/-"} CODARIAFOOD</p>
           <h1 style={{ margin: "6px 0" }}>{estado.usuario.nome} · {papeis[papel]}</h1>
-          <p style={{ color: "#9ca3af", margin: 0 }}>{cozinha ? "Fila de pedidos da cozinha." : garcom ? "Suas mesas abertas, sem poluição." : "PDV do caixa · digite o número da mesa e Enter."}</p>
+          <p style={{ color: "#9ca3af", margin: 0 }}>{cozinha ? "Fila de pedidos da cozinha." : garcom ? "Todas as mesas abertas, sem poluição." : "PDV do caixa · digite o número da mesa e Enter."}</p>
         </div>
         <button className="secundario" onClick={sair}>Sair</button>
       </header>
       {erro && <p className="cartao" style={{ color: "#fca5a5", borderColor: "rgba(239,68,68,.5)", marginTop: 16 }}>{erro}</p>}
       {aviso && <p className="cartao" style={{ color: "#c4b5fd", marginTop: 16 }}>{aviso}</p>}
-      {filaOffline.length > 0 && <section className="cartao" style={{ marginTop: 16, borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
+      {filaOffline.length > 0 && <section className="cartao" style={{ marginTop: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
         <h2 style={{ margin: "0 0 8px", color: "#fcd34d", fontSize: 22 }}>⏳ {filaOffline.length} pedido(s) aguardando envio</h2>
         <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
         <div style={{ display: "grid", gap: 10 }}>
@@ -576,73 +576,78 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </div>}
 
       {cozinha ? <TelaCozinha ctx={ctx} /> : garcom ? <TelaGarcom ctx={ctx} /> : <TelaDono ctx={ctx} />}
-      {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 16 }} role="dialog" aria-modal="true" aria-label={`Checkout da mesa ${mesaAtual.numero}`} onClick={fecharCheckoutPdv}>
-        <section className="cartao" style={{ width: "min(94vw, 880px)", maxHeight: "92dvh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <h2 style={{ margin: 0, fontSize: 30 }}>Checkout · Mesa {mesaAtual.numero}</h2>
+      {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Checkout da mesa ${mesaAtual.numero}`} onClick={fecharCheckoutPdv}>
+        <section className="cartao checkout-pdv" onClick={(e) => e.stopPropagation()}>
+          <div className="checkout-cabecalho">
+            <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · Mesa {mesaAtual.numero}</h2>
             <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 14, padding: "7px 14px" }}>{estadosMesa[mesaAtual.estado].nome}</span>
-              <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 48, minHeight: 48, fontSize: 20, padding: 8 }}>✕</button>
+              <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{estadosMesa[mesaAtual.estado].nome}</span>
+              <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
             </span>
           </div>
-          {erro && <p style={{ color: "#fca5a5", fontWeight: 700 }}>{erro}</p>}
-          {pedidosDaMesa.some((p: any) => p.estado !== "entregue") && <p style={{ color: "#fca5a5", fontWeight: 800 }}>Há pedido ainda não entregue nesta mesa. Entregue antes de finalizar o checkout.</p>}
-          <h3 style={{ margin: "18px 0 10px" }}>Itens da mesa</h3>
-          {linhasCheckout.length === 0 && <p style={{ color: "#9ca3af" }}>Nenhum item lançado nesta mesa ainda.</p>}
-          <div style={{ display: "grid", gap: 8 }}>
-            {linhasCheckout.map((linha: any, indice: number) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", background: "#1f2937", borderRadius: 12, padding: "10px 14px", flexWrap: "wrap" }}>
-              <span><strong>{linha.quantidade}× {linha.nome}</strong>{linha.adicionado && <span style={{ color: "#6ee7b7", fontWeight: 800 }}> · adicionado no checkout</span>}<br /><small style={{ color: "#9ca3af" }}>{reais(linha.preco_centavos)} cada</small></span>
-              <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <strong>{reais(linha.preco_centavos * linha.quantidade)}</strong>
-                {linha.adicionado && <>
-                  <button className="secundario" aria-label="Diminuir" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.map((l: any, i: number) => i === linha.indiceAdicionado ? { ...l, quantidade: Math.max(1, l.quantidade - 1) } : l) })}>−</button>
-                  <button className="secundario" aria-label="Aumentar" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.map((l: any, i: number) => i === linha.indiceAdicionado ? { ...l, quantidade: Math.min(99, l.quantidade + 1) } : l) })}>+</button>
-                  <button className="perigo" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.filter((_: any, i: number) => i !== linha.indiceAdicionado) })}>Excluir</button>
-                </>}
-              </span>
-            </div>)}
+          {(erro || pedidosDaMesa.some((p: any) => p.estado !== "entregue")) && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "8px 0 0", flex: "0 0 auto" }}>{pedidosDaMesa.some((p: any) => p.estado !== "entregue") ? "Há pedido ainda não entregue nesta mesa. Entregue antes de finalizar o checkout." : erro}</p>}
+          <div className="checkout-corpo">
+            <div className="checkout-coluna">
+              <h3 className="checkout-titulo">Itens da mesa</h3>
+              {linhasCheckout.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum item lançado nesta mesa ainda.</p>}
+              <div className="checkout-itens">
+                {linhasCheckout.map((linha: any, indice: number) => <div key={indice} className="checkout-linha">
+                  <span><strong>{linha.quantidade}× {linha.nome}</strong>{linha.adicionado && <span style={{ color: "#6ee7b7", fontWeight: 800 }}> · adicionado</span>}<br /><small style={{ color: "#9ca3af" }}>{reais(linha.preco_centavos)} cada</small></span>
+                  <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <strong>{reais(linha.preco_centavos * linha.quantidade)}</strong>
+                    {linha.adicionado && <>
+                      <button className="secundario checkout-mini" aria-label="Diminuir" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.map((l: any, i: number) => i === linha.indiceAdicionado ? { ...l, quantidade: Math.max(1, l.quantidade - 1) } : l) })}>−</button>
+                      <button className="secundario checkout-mini" aria-label="Aumentar" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.map((l: any, i: number) => i === linha.indiceAdicionado ? { ...l, quantidade: Math.min(99, l.quantidade + 1) } : l) })}>+</button>
+                      <button className="perigo checkout-mini" onClick={() => setCheckoutPdv({ ...checkoutPdv, itensAdicionados: checkoutPdv.itensAdicionados.filter((_: any, i: number) => i !== linha.indiceAdicionado) })}>Excluir</button>
+                    </>}
+                  </span>
+                </div>)}
+              </div>
+              <h3 className="checkout-titulo">Adicionar item do cardápio</h3>
+              <div className="checkout-cardapio">
+                {estado.itens.map((i: any) => <button key={i.id} className="secundario" onClick={() => {
+                  const existente = checkoutPdv.itensAdicionados.findIndex((l: any) => l.item_id === i.id);
+                  const itensAdicionados = existente >= 0 ? checkoutPdv.itensAdicionados.map((l: any, indice: number) => indice === existente ? { ...l, quantidade: Math.min(99, l.quantidade + 1) } : l) : [...checkoutPdv.itensAdicionados, { item_id: i.id, nome: i.nome, preco_centavos: i.preco_centavos, quantidade: 1 }];
+                  setCheckoutPdv({ ...checkoutPdv, itensAdicionados });
+                }}>{i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</small></button>)}
+              </div>
+              <h3 className="checkout-titulo">Item avulso</h3>
+              <div className="checkout-avulso">
+                <label className="checkout-campo">Nome<input value={checkoutPdv.avulsoNome} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, avulsoNome: e.target.value })} placeholder="Ex.: taxa de entrega" /></label>
+                <label className="checkout-campo">Preço em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.avulsoPreco} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, avulsoPreco: e.target.value })} /></label>
+                <button className="secundario" onClick={() => {
+                  const preco = paraCentavos(checkoutPdv.avulsoPreco);
+                  if (!checkoutPdv.avulsoNome.trim() || !preco) { setErro("Item avulso precisa de nome e preço válido"); return; }
+                  setErro("");
+                  setCheckoutPdv({ ...checkoutPdv, avulsoNome: "", avulsoPreco: "", itensAdicionados: [...checkoutPdv.itensAdicionados, { item_id: null, nome: checkoutPdv.avulsoNome.trim(), preco_centavos: preco, quantidade: 1 }] });
+                }}>Adicionar avulso</button>
+              </div>
+            </div>
+            <div className="checkout-coluna">
+              <div className="checkout-dupla">
+                <label className="checkout-campo">Desconto em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.desconto} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, desconto: e.target.value })} /></label>
+                <label className="checkout-campo">Acréscimo em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.acrescimo} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, acrescimo: e.target.value })} /></label>
+              </div>
+              <h3 className="checkout-titulo">Forma de pagamento</h3>
+              <div style={{ display: "flex", gap: 8 }}>
+                {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ flex: 1, fontSize: 16, padding: "11px 10px" }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
+              </div>
+              {checkoutPdv.forma === "dinheiro" && <div className="checkout-dupla" style={{ alignItems: "end" }}>
+                <label className="checkout-campo">Valor recebido em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label>
+                <p style={{ margin: 0, fontSize: 18, fontWeight: 800, color: trocoCheckout !== null && trocoCheckout >= 0 ? "#6ee7b7" : "#fca5a5" }}>{trocoCheckout === null ? "Informe o valor recebido" : trocoCheckout >= 0 ? `Troco: ${reais(trocoCheckout)}` : `Faltam ${reais(-trocoCheckout)}`}</p>
+              </div>}
+              <div className="checkout-resumo">
+                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>{reais(subtotalCheckout)}</strong></div>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#6ee7b7" }}><span>Desconto</span><strong>− {reais(descontoCheckout)}</strong></div>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#fcd34d" }}><span>Acréscimo</span><strong>+ {reais(acrescimoCheckout)}</strong></div>
+                {totalCheckout < 0 && <p style={{ color: "#fca5a5", fontWeight: 800, margin: 0 }}>Desconto maior que o subtotal mais acréscimo.</p>}
+              </div>
+            </div>
           </div>
-          <h3 style={{ margin: "22px 0 10px" }}>Adicionar item do cardápio</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(128px,1fr))", gap: 8 }}>
-            {estado.itens.map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: 58, textAlign: "left", fontSize: 15, padding: "8px 10px" }} onClick={() => {
-              const existente = checkoutPdv.itensAdicionados.findIndex((l: any) => l.item_id === i.id);
-              const itensAdicionados = existente >= 0 ? checkoutPdv.itensAdicionados.map((l: any, indice: number) => indice === existente ? { ...l, quantidade: Math.min(99, l.quantidade + 1) } : l) : [...checkoutPdv.itensAdicionados, { item_id: i.id, nome: i.nome, preco_centavos: i.preco_centavos, quantidade: 1 }];
-              setCheckoutPdv({ ...checkoutPdv, itensAdicionados });
-            }}>{i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</small></button>)}
-          </div>
-          <h3 style={{ margin: "22px 0 10px" }}>Item avulso</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, alignItems: "end" }}>
-            <label>Nome<input value={checkoutPdv.avulsoNome} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, avulsoNome: e.target.value })} placeholder="Ex.: taxa de entrega" /></label>
-            <label>Preço em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.avulsoPreco} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, avulsoPreco: e.target.value })} /></label>
-            <button className="secundario" onClick={() => {
-              const preco = paraCentavos(checkoutPdv.avulsoPreco);
-              if (!checkoutPdv.avulsoNome.trim() || !preco) { setErro("Item avulso precisa de nome e preço válido"); return; }
-              setErro("");
-              setCheckoutPdv({ ...checkoutPdv, avulsoNome: "", avulsoPreco: "", itensAdicionados: [...checkoutPdv.itensAdicionados, { item_id: null, nome: checkoutPdv.avulsoNome.trim(), preco_centavos: preco, quantidade: 1 }] });
-            }}>Adicionar avulso</button>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, marginTop: 22 }}>
-            <label>Desconto em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.desconto} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, desconto: e.target.value })} /></label>
-            <label>Acréscimo em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.acrescimo} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, acrescimo: e.target.value })} /></label>
-          </div>
-          <h3 style={{ margin: "22px 0 10px" }}>Forma de pagamento</h3>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ fontSize: 18, padding: "14px 26px" }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
-          </div>
-          {checkoutPdv.forma === "dinheiro" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, marginTop: 16, alignItems: "end" }}>
-            <label>Valor recebido em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label>
-            <p style={{ margin: 0, fontSize: 20, fontWeight: 800, color: trocoCheckout !== null && trocoCheckout >= 0 ? "#6ee7b7" : "#fca5a5" }}>{trocoCheckout === null ? "Informe o valor recebido" : trocoCheckout >= 0 ? `Troco: ${reais(trocoCheckout)}` : `Faltam ${reais(-trocoCheckout)}`}</p>
-          </div>}
-          <div style={{ background: "#1f2937", borderRadius: 16, padding: 18, marginTop: 22, display: "grid", gap: 8, fontSize: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>{reais(subtotalCheckout)}</strong></div>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#6ee7b7" }}><span>Desconto</span><strong>− {reais(descontoCheckout)}</strong></div>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#fcd34d" }}><span>Acréscimo</span><strong>+ {reais(acrescimoCheckout)}</strong></div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 26, borderTop: "1px solid rgba(255,255,255,.12)", paddingTop: 10 }}><span>Total</span><strong style={{ color: "#a78bfa" }}>{reais(Math.max(0, totalCheckout))}</strong></div>
-            {totalCheckout < 0 && <p style={{ color: "#fca5a5", fontWeight: 800, margin: 0 }}>Desconto maior que o subtotal mais acréscimo.</p>}
-          </div>
-          <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
-            <button className="sucesso" disabled={totalCheckout < 0 || pedidosDaMesa.some((p: any) => p.estado !== "entregue") || (checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 20, padding: "16px 28px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
-            <button className="secundario" style={{ fontSize: 18, padding: "16px 24px" }} onClick={fecharCheckoutPdv}>Voltar · Esc</button>
+          <div className="checkout-rodape">
+            <div style={{ fontSize: 24, fontWeight: 800 }}>Total <strong style={{ color: "#a78bfa" }}>{reais(Math.max(0, totalCheckout))}</strong></div>
+            <button className="sucesso" disabled={totalCheckout < 0 || pedidosDaMesa.some((p: any) => p.estado !== "entregue") || (checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
+            <button className="secundario" style={{ fontSize: 16, padding: "13px 20px" }} onClick={fecharCheckoutPdv}>Voltar · Esc</button>
           </div>
         </section>
       </div>}
@@ -659,7 +664,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <p style={{ color: "#6b7280", fontSize: 13, lineHeight: 1.6 }}>Gerar novo QR invalida o link anterior. Sem internet para o cliente abrir o link, use o bloco de comanda do estabelecimento e lance o pedido no sistema normalmente.</p>
         </section>
       </div>}
-      <p style={{ color: "#4b5563", fontSize: 13, marginTop: 28 }}>CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR")}</p>
+      <p style={{ color: "#4b5563", fontSize: 13, margin: "8px 0 0", flex: "0 0 auto" }}>CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR")}</p>
     </main>
   );
 }

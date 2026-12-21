@@ -7,7 +7,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
   return (
     <>
         <nav style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
-          {[["operacao", garcom ? "Minhas mesas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
+          {[["operacao", garcom ? "Mesas abertas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
         </nav>
 
         {aba === "operacao" && <>
@@ -16,9 +16,9 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             <div style={{ display: "grid", gap: 12 }}>{fila.filter((p: any) => p.estado === "finalizado").map((p: any) => cartaoPedido(p))}</div>
           </section>}
           <section className="cartao" style={{ marginTop: 20 }}>
-            <h2 style={{ marginTop: 0 }}>{garcom ? "Minhas mesas" : "Mesas"}</h2>
-            {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem só as mesas do seu login, incluindo checkout e aguardando limpeza.</p>}
-            {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no seu login.</p>}
+            <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
+            {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza, indiferente de quem abriu.</p>}
+            {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no momento.</p>}
             {estado.areas.map((area: any) => {
               const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
               if (!mesas.length) return null;
@@ -36,7 +36,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             {garcom && <details style={{ marginTop: 22 }}>
               <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-                {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta no seu login`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+                {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
               </div>
             </details>}
           </section>

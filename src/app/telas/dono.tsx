@@ -3,16 +3,16 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const dono = papel === "dono";
   const garcom = false;
   return (
-    <>
-      <nav style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
-        {[["operacao", garcom ? "Minhas mesas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
+    <div className="pdv-corpo">
+      <nav style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", flex: "0 0 auto" }}>
+        {[["operacao", garcom ? "Mesas abertas" : "Mesas e pedidos"], ["cardapio", "Cardápio"], ...(dono ? [["config", "Configurações"]] : [])].map(([valor, nome]) => <button key={valor} className={aba === valor ? "" : "secundario"} onClick={() => setAba(valor)}>{nome}</button>)}
       </nav>
 
       {aba === "operacao" && <>
-        <section className="cartao" style={{ marginTop: 20 }}>
-          <h2 style={{ marginTop: 0 }}>{garcom ? "Minhas mesas" : "Mesas"}</h2>
-          {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem só as mesas do seu login, incluindo checkout e aguardando limpeza.</p>}
-          {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no seu login.</p>}
+        <section className="cartao pdv-mesas">
+          <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
+          {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza, indiferente de quem abriu.</p>}
+          {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no momento.</p>}
           {estado.areas.map((area: any) => {
             const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
             if (!mesas.length) return null;
@@ -30,7 +30,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           {garcom && <details style={{ marginTop: 22 }}>
             <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-              {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta no seu login`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+              {estado.mesas.filter((m: any) => m.estado === "livre").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
             </div>
           </details>}
         </section>
@@ -72,7 +72,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </div>}
       </>}
 
-      {aba === "cardapio" && <section className="cartao" style={{ marginTop: 20 }}>
+      {aba === "cardapio" && <section className="cartao pdv-rolagem">
         <h2 style={{ marginTop: 0 }}>Cardápio</h2>
         {estado.categorias.map((cat: any) => <div key={cat.id}>
           <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
@@ -91,7 +91,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </div>)}
       </section>}
 
-      {aba === "config" && dono && <>
+      {aba === "config" && dono && <div className="pdv-rolagem">
         <section className="cartao" style={{ marginTop: 20 }}>
           <h2 style={{ marginTop: 0 }}>Mesas internas e externas</h2>
           <p style={{ color: "#9ca3af" }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35.</p>
@@ -178,7 +178,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button className="secundario" onClick={() => setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", ativo: true })}>Nova pessoa</button>
           </div>
         </section>
-      </>}
-    </>
+      </div>}
+    </div>
   );
 }
