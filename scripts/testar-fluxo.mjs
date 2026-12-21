@@ -376,4 +376,7 @@ await agir(dono.cookie, { acao: "salvar_usuario", id: garcom2Id, nome: "Garçom 
 await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "texto_senha" } });
 const garcomEmail = await entrarSenha("garcom2@email.com", "garcom456");
 afirmar(garcomEmail.usuario.papel === "garcom", "identificador pode ser e-mail");
+await agir(dono.cookie, { acao: "salvar_config", config: { som_cozinha_novo: "sim", som_pronto_garcom: "nao", som_pronto_pdv: "sim" } });
+const configSom = (await estado(dono.cookie)).config;
+afirmar(configSom.som_cozinha_novo === "sim" && configSom.som_pronto_garcom === "nao" && configSom.som_pronto_pdv === "sim", "sons de aviso configuráveis por tela");
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");

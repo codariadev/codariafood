@@ -92,6 +92,44 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
   estadoRef.current = estado;
+  const audioRef = useRef<any>(null);
+  const ultimoSomRef = useRef("");
+  function armarAudio() {
+    try {
+      if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      if (audioRef.current.state === "suspended") audioRef.current.resume().catch(() => { });
+    } catch { }
+  }
+  function tocarSom(tipo: "novo" | "pronto", chave: string) {
+    if (ultimoSomRef.current === chave) return;
+    ultimoSomRef.current = chave;
+    try {
+      armarAudio();
+      const ctx = audioRef.current;
+      if (!ctx || ctx.state !== "running") return;
+      const notas = tipo === "novo" ? [659, 659] : [880, 1175];
+      notas.forEach((frequencia, indice) => {
+        const inicio = ctx.currentTime + indice * 0.22;
+        const osc = ctx.createOscillator();
+        const ganho = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = frequencia;
+        ganho.gain.setValueAtTime(0.0001, inicio);
+        ganho.gain.exponentialRampToValueAtTime(0.22, inicio + 0.02);
+        ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + 0.2);
+        osc.connect(ganho);
+        ganho.connect(ctx.destination);
+        osc.start(inicio);
+        osc.stop(inicio + 0.22);
+      });
+    } catch { }
+  }
+  useEffect(() => {
+    const armar = () => armarAudio();
+    window.addEventListener("pointerdown", armar);
+    window.addEventListener("keydown", armar);
+    return () => { window.removeEventListener("pointerdown", armar); window.removeEventListener("keydown", armar); };
+  }, []);
 
   const chaveSessao = `codariafood_sessao_${rota}`;
   function cabecalhos() {
@@ -122,22 +160,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       if (dados.tipo === "pulso" || dados.tipo === "conectado") return;
       const atual = estadoRef.current;
       if (dados.tipo === "finalizar_pedido" && atual && atual.usuario.papel !== "cozinha") {
-        const notificar = atual.config.notificar || "garcom_e_pdv";
-        const paraMim = atual.usuario.papel === "garcom" ? notificar.includes("garcom") : notificar.includes("pdv");
-        if (paraMim) {
-          setAviso("Pedido pronto na cozinha");
-          try {
-            const ctx = new AudioContext();
-            const osc = ctx.createOscillator();
-            osc.frequency.value = 880;
-            osc.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.35);
-          } catch { }
-          if ("Notification" in window && Notification.permission === "granted") new Notification("CodariaFood", { body: "Pedido pronto na cozinha" });
-        }
+        const ehGarcom = atual.usuario.papel === "garcom";
+        const somLigado = ehGarcom ? atual.config.som_pronto_garcom !== "nao" : atual.config.som_pronto_pdv !== "nao";
+        setAviso("Pedido pronto na cozinha");
+        if (somLigado) tocarSom("pronto", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
+        if ("Notification" in window && Notification.permission === "granted") new Notification("CodariaFood", { body: "Pedido pronto na cozinha" });
       }
-      if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") setAviso("Novo pedido na fila");
+      if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") {
+        setAviso("Novo pedido na fila");
+        if (atual.config.som_cozinha_novo !== "nao") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
+      }
       carregar();
     };
     return () => fonte.close();
@@ -545,8 +577,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
       {itensDoPedido(pedido, false, compacto)}
-      <button className="secundario" style={{ width: "100%", marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
-      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{width: "100%", marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>Entreguei na mesa</button>}
+      {marcos(pedido, compacto)}
+      <button className="secundario" style={{ marginTop: compacto ? 8 : 14, marginRight: 8, fontSize: compacto ? 13 : 15, padding: compacto ? "8px 12px" : "11px 16px" }} onClick={() => imprimirPedido(pedido)}>Imprimir pedido</button>
+      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => acaoGarcom({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`, "Quem entregou este pedido?")}>Entreguei na mesa</button>}
     </article>;
   }
 
@@ -817,11 +850,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                     </div>)}
                   </div>}
                   <div style={{ display: "flex", gap: 8 }}>
-                    {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px" }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
+                    {[["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutPdv.forma === valor ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px", height: 46, minHeight: 46 }} onClick={() => setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
                   </div>
                   <div className="checkout-dupla" style={{ alignItems: "end" }}>
                     <label className="checkout-campo">Valor nesta forma, em reais<input inputMode="decimal" placeholder={reais(Math.max(0, restanteCheckout)).replace("R$", "").trim()} value={checkoutPdv.valorForma} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, valorForma: e.target.value })} /></label>
-                    {checkoutPdv.forma === "dinheiro" ? <label className="checkout-campo">Recebido em dinheiro<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label> : <button className="secundario" style={{ minHeight: 42 }} onClick={() => {
+                    {checkoutPdv.forma === "dinheiro" ? <label className="checkout-campo">Recebido em dinheiro<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label> : <button className="secundario" style={{ height: 46, minHeight: 46 }} onClick={() => {
                       const valor = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : Math.max(0, restanteCheckout);
                       if (!valor || valor <= 0 || valor > restanteCheckout) { setErro("Informe um valor válido, sem passar do restante"); return; }
                       setErro("");
@@ -830,7 +863,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                   </div>
                   {checkoutPdv.forma === "dinheiro" && <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
                     <p style={{ margin: 0, fontSize: 16, fontWeight: 800, color: trocoCheckout !== null && trocoCheckout >= 0 ? "#6ee7b7" : "#fca5a5" }}>{trocoCheckout === null ? "Informe o valor recebido" : trocoCheckout >= 0 ? `Troco: ${reais(trocoCheckout)}` : `Faltam ${reais(-trocoCheckout)}`}</p>
-                    <button className="secundario" style={{ minHeight: 40, padding: "8px 14px" }} onClick={() => {
+                    <button className="secundario" style={{ height: 46, minHeight: 46, padding: "8px 14px" }} onClick={() => {
                       const valor = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : Math.max(0, restanteCheckout);
                       const recebido = checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
                       if (!valor || valor <= 0 || valor > restanteCheckout) { setErro("Informe um valor válido, sem passar do restante"); return; }

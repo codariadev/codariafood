@@ -23,14 +23,15 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 
 Requer Node.js 22 ou mais novo.
 
-```bash
-cd ~/workspace/codariafood-v2
+Linux e Windows, no terminal dentro da pasta do CodariaFood:
+
+```
 npm install
 npm run build
-SESSION_SECRET="troque-por-uma-frase-longa-e-secreta" npm start
+npm run iniciar
 ```
 
-Abra `http://localhost:3100` no caixa. Em outro aparelho da mesma rede, abra `http://IP-DO-CAIXA:3100`. Para descobrir o IP no Linux, rode `hostname -I`.
+Abra `http://localhost:3100` no caixa. Em outro aparelho da mesma rede, abra `http://IP-DO-CAIXA:3100`. Para descobrir o IP do caixa: no Linux, rode `hostname -I`; no Windows, rode `ipconfig` e procure o endereço IPv4.
 
 ## PINs do primeiro acesso
 
@@ -46,8 +47,7 @@ Troque todos os PINs no primeiro acesso do dono, em “Pessoas e PINs”. Cada p
 
 Com o servidor rodando em outro terminal:
 
-```bash
-cd ~/workspace/codariafood-v2
+```
 npm test
 ```
 
@@ -67,8 +67,16 @@ Temporárias, desligadas por padrão. Em produção, sem a variável abaixo, `/d
 
 Para ligar no teste:
 
+No Linux:
+
 ```bash
-CODARIAFOOD_ROTAS_TESTE=1 SESSION_SECRET="troque-por-uma-frase-longa-e-secreta" npm start
+CODARIAFOOD_ROTAS_TESTE=1 npm run iniciar
+```
+
+No Windows (PowerShell):
+
+```powershell
+$env:CODARIAFOOD_ROTAS_TESTE="1"; npm run iniciar
 ```
 
 Com a flag ligada, a raiz mostra atalhos e cada URL abre em aba própria do mesmo navegador, com sessão isolada por aba, sem derrubar as outras:

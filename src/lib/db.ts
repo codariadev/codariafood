@@ -118,6 +118,9 @@ function semear() {
     cooldown_minutos: "5",
     cooldown_teto_mesas: "6",
     notificar: "garcom_e_pdv",
+    som_cozinha_novo: "sim",
+    som_pronto_garcom: "sim",
+    som_pronto_pdv: "sim",
     impressora_pedidos: "nao",
     impressora_fechamento: "sim",
     fechamento_garcom: "nao",
@@ -139,6 +142,9 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('controla_es
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('login_todos','nao')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('acesso_garcom','texto_senha')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('taxa_entrega_centavos','0')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_cozinha_novo','sim')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_garcom','sim')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_pdv','sim')").run();
 function garantirBalcao() {
   const existe = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE tipo='balcao'").get() as { n: number };
   if (existe.n > 0) return;

@@ -488,12 +488,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 640)}
         {modal === "config-avisos" && janela("Avisos e impressão", <div>
-          <label className="rotulo" style={{ marginTop: 0 }}>Avisar quem quando o pedido ficar pronto?</label>
-          <select value={config.notificar} onChange={(e) => setConfig({ ...config, notificar: e.target.value })}>
-            <option value="garcom_e_pdv">Garçom e caixa</option>
-            <option value="garcom">Só o garçom</option>
-            <option value="pdv">Só o caixa</option>
-          </select>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Sons de aviso, cada tela com o seu:</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
+            <label>Na cozinha, quando chegar pedido novo?<select value={config.som_cozinha_novo || "sim"} onChange={(e) => setConfig({ ...config, som_cozinha_novo: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
+            <label>No garçom, quando o pedido ficar pronto?<select value={config.som_pronto_garcom || "sim"} onChange={(e) => setConfig({ ...config, som_pronto_garcom: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
+            <label>No caixa, quando o pedido ficar pronto?<select value={config.som_pronto_pdv || "sim"} onChange={(e) => setConfig({ ...config, som_pronto_pdv: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12, marginTop: 12 }}>
             <label>Imprimir pedidos quando não houver tela na cozinha?<select value={config.impressora_pedidos} onChange={(e) => setConfig({ ...config, impressora_pedidos: e.target.value })}><option value="nao">Não</option><option value="sim">Sim</option></select></label>
             <label>Imprimir prestação no fechamento?<select value={config.impressora_fechamento} onChange={(e) => setConfig({ ...config, impressora_fechamento: e.target.value })}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
