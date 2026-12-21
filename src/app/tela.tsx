@@ -99,36 +99,51 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   estadoRef.current = estado;
   const audioRef = useRef<any>(null);
   const ultimoSomRef = useRef("");
+  const [pedidosSilenciados, setPedidosSilenciados] = useState<number[]>([]);
   function armarAudio() {
     try {
       if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
       if (audioRef.current.state === "suspended") audioRef.current.resume().catch(() => { });
     } catch { }
   }
-  function tocarSom(tipo: "novo" | "pronto", chave: string) {
+  function tocarSom(tipo: "novo" | "pronto", chave: string, intensidade = "normal") {
     if (ultimoSomRef.current === chave) return;
     ultimoSomRef.current = chave;
     try {
       armarAudio();
       const ctx = audioRef.current;
       if (!ctx || ctx.state !== "running") return;
-      const notas = tipo === "novo" ? [659, 659] : [880, 1175];
+      const forte = tipo === "novo" && intensidade !== "normal";
+      const notas = forte ? [988, 1175, 1318] : tipo === "novo" ? [659, 659] : [880, 1175];
       notas.forEach((frequencia, indice) => {
-        const inicio = ctx.currentTime + indice * 0.22;
+        const inicio = ctx.currentTime + indice * (forte ? 0.28 : 0.22);
         const osc = ctx.createOscillator();
         const ganho = ctx.createGain();
-        osc.type = "sine";
+        osc.type = forte ? "square" : "sine";
         osc.frequency.value = frequencia;
         ganho.gain.setValueAtTime(0.0001, inicio);
-        ganho.gain.exponentialRampToValueAtTime(0.22, inicio + 0.02);
-        ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + 0.2);
+        ganho.gain.exponentialRampToValueAtTime(forte ? 0.5 : 0.22, inicio + 0.02);
+        ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + (forte ? 0.26 : 0.2));
         osc.connect(ganho);
         ganho.connect(ctx.destination);
         osc.start(inicio);
-        osc.stop(inicio + 0.22);
+        osc.stop(inicio + (forte ? 0.28 : 0.22));
       });
     } catch { }
   }
+  const pendentesCozinha = estado?.usuario?.papel === "cozinha" ? estado.pedidos.filter((p: any) => p.estado === "feito" && !pedidosSilenciados.includes(p.id)) : [];
+  const avisoCozinhaAtivo = pendentesCozinha.length > 0 && estado?.config?.som_cozinha_novo !== "nao" && (estado?.config?.som_cozinha_intensidade || "forte_repetindo") === "forte_repetindo";
+  function silenciarSomCozinha() {
+    if (!estado) return;
+    setPedidosSilenciados(estado.pedidos.filter((p: any) => p.estado === "feito").map((p: any) => p.id));
+  }
+  useEffect(() => {
+    if (!avisoCozinhaAtivo) return;
+    const repetir = () => tocarSom("novo", `cozinha-repetindo:${Date.now()}`, "forte_repetindo");
+    repetir();
+    const t = setInterval(repetir, 4000);
+    return () => clearInterval(t);
+  }, [avisoCozinhaAtivo, pendentesCozinha.map((p: any) => p.id).join(",")]);
   useEffect(() => {
     const armar = () => armarAudio();
     window.addEventListener("pointerdown", armar);
@@ -210,7 +225,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       }
       if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") {
         setAviso("Novo pedido na fila");
-        if (atual.config.som_cozinha_novo !== "nao") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
+        if (atual.config.som_cozinha_novo !== "nao" && (atual.config.som_cozinha_intensidade || "forte_repetindo") !== "forte_repetindo") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`, atual.config.som_cozinha_intensidade || "forte_repetindo");
       }
       carregar();
     };
@@ -863,7 +878,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </section>
   </div> : null;
 
-  const ctx = { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
+  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]

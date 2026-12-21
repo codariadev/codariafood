@@ -119,6 +119,7 @@ function semear() {
     cooldown_teto_mesas: "6",
     notificar: "garcom_e_pdv",
     som_cozinha_novo: "sim",
+    som_cozinha_intensidade: "forte_repetindo",
     som_pronto_garcom: "sim",
     som_pronto_pdv: "sim",
     impressora_pedidos: "nao",
@@ -148,6 +149,7 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('login_todos
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('acesso_garcom','texto_senha')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('taxa_entrega_centavos','0')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_cozinha_novo','sim')").run();
+db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_cozinha_intensidade','forte_repetindo')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_garcom','sim')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('som_pronto_pdv','sim')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_automatico','sim')").run();

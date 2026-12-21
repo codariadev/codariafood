@@ -512,6 +512,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Sons de aviso, cada tela com o seu:</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
             <label>Na cozinha, quando chegar pedido novo?<select value={config.som_cozinha_novo || "sim"} onChange={(e) => setConfig({ ...config, som_cozinha_novo: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
+            <label>Como é o aviso na cozinha?<select value={config.som_cozinha_intensidade || "forte_repetindo"} onChange={(e) => setConfig({ ...config, som_cozinha_intensidade: e.target.value })}><option value="normal">Normal, dois bipes</option><option value="forte">Forte, três bipes agudos</option><option value="forte_repetindo">Forte repetindo até iniciar o preparo</option></select></label>
             <label>No garçom, quando o pedido ficar pronto?<select value={config.som_pronto_garcom || "sim"} onChange={(e) => setConfig({ ...config, som_pronto_garcom: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
             <label>No caixa, quando o pedido ficar pronto?<select value={config.som_pronto_pdv || "sim"} onChange={(e) => setConfig({ ...config, som_pronto_pdv: e.target.value })}><option value="sim">Tocar som</option><option value="nao">Sem som</option></select></label>
           </div>

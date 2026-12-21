@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
         repasse_base: ["pedido", "mesa", "turno"],
         notificar: ["garcom", "pdv", "garcom_e_pdv"],
         som_cozinha_novo: ["sim", "nao"],
+        som_cozinha_intensidade: ["normal", "forte", "forte_repetindo"],
         som_pronto_garcom: ["sim", "nao"],
         som_pronto_pdv: ["sim", "nao"],
         impressora_pedidos: ["sim", "nao"],

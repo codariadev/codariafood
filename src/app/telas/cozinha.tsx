@@ -1,7 +1,8 @@
 export default function TelaCozinha({ ctx }: { ctx: any }) {
-  const { estado, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos } = ctx;
+  const { estado, fila, avisoCozinhaAtivo, silenciarSomCozinha, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos } = ctx;
   return (
       <div className="cozinha-grade">
+        {avisoCozinhaAtivo && <button className="perigo" style={{ gridColumn: "1 / -1", fontSize: 26, padding: "20px 28px" }} onClick={silenciarSomCozinha}>Pedido novo aguardando · tocar para silenciar o aviso</button>}
         <section className="cartao">
           <h2 style={{ marginTop: 0, fontSize: 30 }}>Em preparação</h2>
           {(() => {

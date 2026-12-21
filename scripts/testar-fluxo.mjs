@@ -377,9 +377,9 @@ await agir(dono.cookie, { acao: "salvar_usuario", id: garcom2Id, nome: "Garçom 
 await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "texto_senha" } });
 const garcomEmail = await entrarSenha("garcom2@email.com", "garcom456");
 afirmar(garcomEmail.usuario.papel === "garcom", "identificador pode ser e-mail");
-await agir(dono.cookie, { acao: "salvar_config", config: { som_cozinha_novo: "sim", som_pronto_garcom: "nao", som_pronto_pdv: "sim" } });
+await agir(dono.cookie, { acao: "salvar_config", config: { som_cozinha_novo: "sim", som_cozinha_intensidade: "forte_repetindo", som_pronto_garcom: "nao", som_pronto_pdv: "sim" } });
 const configSom = (await estado(dono.cookie)).config;
-afirmar(configSom.som_cozinha_novo === "sim" && configSom.som_pronto_garcom === "nao" && configSom.som_pronto_pdv === "sim", "sons de aviso configuráveis por tela");
+afirmar(configSom.som_cozinha_novo === "sim" && configSom.som_cozinha_intensidade === "forte_repetindo" && configSom.som_pronto_garcom === "nao" && configSom.som_pronto_pdv === "sim", "sons de aviso configuráveis por tela");
 await agir(dono.cookie, { acao: "salvar_config", config: { backup_automatico: "sim", backup_pasta: "data/backups-teste", backup_retencao_dias: "14", primeiro_uso_concluido: "sim" } });
 const configInstalador = (await estado(dono.cookie)).config;
 afirmar(configInstalador.backup_automatico === "sim" && configInstalador.backup_retencao_dias === "14" && configInstalador.primeiro_uso_concluido === "sim", "backup automático e primeiro uso configuráveis pelo dono");
