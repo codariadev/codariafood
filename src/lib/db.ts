@@ -54,6 +54,8 @@ adicionarColuna("pagamentos", "turno_id", "INTEGER REFERENCES turnos_caixa(id)")
 const colunasItens = new Set((db.prepare("PRAGMA table_info(itens)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("itens", "estoque_quantidade", "INTEGER");
 adicionarColuna("itens", "estoque_minimo", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("itens", "vai_cozinha", "INTEGER NOT NULL DEFAULT 1");
+adicionarColuna("pedido_itens", "vai_cozinha", "INTEGER NOT NULL DEFAULT 1");
 const colunasMesasTipo = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("mesas", "tipo", "TEXT NOT NULL DEFAULT 'mesa'");
 adicionarColuna("mesas", "cliente_nome", "TEXT NOT NULL DEFAULT ''");
@@ -65,6 +67,10 @@ adicionarColuna("mesas", "cliente_endereco", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("mesas", "entrega_estado", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("mesas", "taxa_entrega_centavos", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("pagamentos", "taxa_entrega_centavos", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("turnos_caixa", "couvert_centavos", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("mesas", "couvert_pessoas", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("mesas", "couvert_valor_centavos", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("pagamentos", "couvert_centavos", "INTEGER NOT NULL DEFAULT 0");
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -116,7 +122,7 @@ function semear() {
   categorias.forEach(([nome, itens], ordem) => {
     const r = db.prepare("INSERT INTO categorias(nome,ordem) VALUES(?,?)").run(nome, ordem);
     for (const [item, preco, opcionais, retiradas] of itens) {
-      db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas) VALUES(?,?,?,?,?)").run(r.lastInsertRowid, item, preco, opcionais, retiradas);
+      db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,vai_cozinha) VALUES(?,?,?,?,?,?)").run(r.lastInsertRowid, item, preco, opcionais, retiradas, nome === "Bebidas" ? 0 : 1);
     }
   });
   const config: Record<string, string> = {
@@ -417,13 +423,15 @@ export function estado(usuario: Usuario) {
   const itensPedido = db.prepare("SELECT * FROM pedido_itens ORDER BY id").all() as any[];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itensPedido.filter((i) => i.pedido_id === p.id) }));
   if (usuario.papel === "cozinha") {
-    return { usuario, areas: [], mesas: [], categorias: [], itens: [], config, usuarios: [], pedidos: pedidos.filter((p) => p.estado === "feito" || p.estado === "preparo" || p.estado === "finalizado") };
+    const daCozinha = pedidos.filter((p) => (p.estado === "feito" || p.estado === "preparo" || p.estado === "finalizado") && p.itens.some((i: any) => i.vai_cozinha !== 0)).map((p) => ({ ...p, itens: p.itens.filter((i: any) => i.vai_cozinha !== 0) }));
+    return { usuario, areas: [], mesas: [], categorias: [], itens: [], config, usuarios: [], pedidos: daCozinha };
   }
   const areas = db.prepare("SELECT * FROM areas ORDER BY id").all();
   const mesas = db.prepare("SELECT m.*, a.nome AS area, u.nome AS aberta_por_nome, cu.nome AS checkout_por_nome, ccu.nome AS checkout_confirmado_por_nome, lu.nome AS liberada_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por LEFT JOIN usuarios cu ON cu.id=m.checkout_por LEFT JOIN usuarios ccu ON ccu.id=m.checkout_confirmado_por LEFT JOIN usuarios lu ON lu.id=m.liberada_por ORDER BY m.numero").all() as any[];
   for (const mesa of mesas) {
     const daMesa = pedidos.filter((p) => p.mesa_numero === mesa.numero && (!mesa.aberta_em || p.feito_em >= mesa.aberta_em));
-    mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0) + (mesa.estado === 'livre' ? 0 : mesa.taxa_entrega_centavos || 0);
+    mesa.couvert_total_centavos = (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0);
+    mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0) + (mesa.estado === 'livre' ? 0 : (mesa.taxa_entrega_centavos || 0) + mesa.couvert_total_centavos);
     mesa.pedidos_abertos = daMesa.filter((p) => p.estado !== "entregue").length;
     mesa.pedidos_prontos = daMesa.filter((p) => p.estado === "finalizado").length;
   }
@@ -456,14 +464,18 @@ function resumoPagamentos(linhas: any[]) {
   const porForma: Record<string, { total_centavos: number; quantidade: number }> = {
     dinheiro: { total_centavos: 0, quantidade: 0 },
     cartao: { total_centavos: 0, quantidade: 0 },
+    cartao_credito: { total_centavos: 0, quantidade: 0 },
+    cartao_debito: { total_centavos: 0, quantidade: 0 },
     pix: { total_centavos: 0, quantidade: 0 },
   };
   let total = 0;
+  let couvert = 0;
   let subtotal = 0;
   let desconto = 0;
   let acrescimo = 0;
   for (const linha of linhas) {
     total += linha.total_centavos;
+    couvert += linha.couvert_centavos || 0;
     subtotal += linha.subtotal_centavos;
     desconto += linha.desconto_centavos;
     acrescimo += linha.acrescimo_centavos;
@@ -476,6 +488,7 @@ function resumoPagamentos(linhas: any[]) {
   }
   return {
     total_centavos: total,
+    couvert_centavos: couvert,
     subtotal_centavos: subtotal,
     desconto_centavos: desconto,
     acrescimo_centavos: acrescimo,
@@ -565,7 +578,7 @@ export function resumoTurno(turno: any) {
   const pagamentosTurno = db.prepare("SELECT id,forma,total_centavos FROM pagamentos WHERE turno_id=?").all(turno.id) as any[];
   const formasTurno = db.prepare("SELECT pf.forma,pf.valor_centavos FROM pagamentos_formas pf JOIN pagamentos p ON p.id=pf.pagamento_id WHERE p.turno_id=?").all(turno.id) as any[];
   const comFormas = new Set((db.prepare("SELECT DISTINCT pagamento_id FROM pagamentos_formas").all() as any[]).map((f) => f.pagamento_id));
-  const porForma: Record<string, { total_centavos: number; quantidade: number }> = { dinheiro: { total_centavos: 0, quantidade: 0 }, cartao: { total_centavos: 0, quantidade: 0 }, pix: { total_centavos: 0, quantidade: 0 } };
+  const porForma: Record<string, { total_centavos: number; quantidade: number }> = { dinheiro: { total_centavos: 0, quantidade: 0 }, cartao: { total_centavos: 0, quantidade: 0 }, cartao_credito: { total_centavos: 0, quantidade: 0 }, cartao_debito: { total_centavos: 0, quantidade: 0 }, pix: { total_centavos: 0, quantidade: 0 } };
   for (const parte of formasTurno) { if (!porForma[parte.forma]) porForma[parte.forma] = { total_centavos: 0, quantidade: 0 }; porForma[parte.forma].total_centavos += parte.valor_centavos; porForma[parte.forma].quantidade += 1; }
   for (const pagamento of pagamentosTurno) if (!comFormas.has(pagamento.id)) { if (!porForma[pagamento.forma]) porForma[pagamento.forma] = { total_centavos: 0, quantidade: 0 }; porForma[pagamento.forma].total_centavos += pagamento.total_centavos; porForma[pagamento.forma].quantidade += 1; }
   const movimentos = db.prepare("SELECT m.*,u.nome AS usuario_nome FROM movimentacoes_caixa m LEFT JOIN usuarios u ON u.id=m.usuario_id WHERE m.turno_id=? ORDER BY m.id DESC").all(turno.id) as any[];

@@ -33,7 +33,7 @@ export default function TelaCozinha({ ctx }: { ctx: any }) {
         </section>
         <aside className="cartao">
           <h2 style={{ marginTop: 0, fontSize: 24 }}>Aguardando preparo</h2>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Digite o número e Enter para iniciar. Digite de novo para finalizar.</p>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Digite o número e Enter para iniciar. Digite de novo para finalizar. Enter sem número silencia o aviso.</p>
           <div className="cozinha-fila">
             {fila.filter((p: any) => p.estado === "feito").map((p: any) => {
               const espera = minutos(p.feito_em) || 0;

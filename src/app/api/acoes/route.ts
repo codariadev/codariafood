@@ -77,8 +77,9 @@ export async function POST(req: NextRequest) {
       const estoque = estoqueBruto === null || estoqueBruto === undefined || estoqueBruto === "" ? null : inteiro(estoqueBruto, 0, 1000000);
       const estoqueMinimo = inteiro(corpo.estoque_minimo ?? 0, 0, 1000000);
       if ((estoqueBruto !== null && estoqueBruto !== undefined && estoqueBruto !== "" && estoque === null) || estoqueMinimo === null) return erro("Estoque deve ser uma quantidade válida ou ficar vazio para não controlar");
-      if (id > 0) db.prepare("UPDATE itens SET categoria_id=?,nome=?,preco_centavos=?,opcionais=?,retiradas=?,estoque_quantidade=?,estoque_minimo=? WHERE id=?").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo, id);
-      else db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,estoque_quantidade,estoque_minimo) VALUES(?,?,?,?,?,?,?)").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo);
+      const vaiCozinha = corpo.vai_cozinha === "nao" || corpo.vai_cozinha === false || corpo.vai_cozinha === 0 ? 0 : 1;
+      if (id > 0) db.prepare("UPDATE itens SET categoria_id=?,nome=?,preco_centavos=?,opcionais=?,retiradas=?,estoque_quantidade=?,estoque_minimo=?,vai_cozinha=? WHERE id=?").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo, vaiCozinha, id);
+      else db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,estoque_quantidade,estoque_minimo,vai_cozinha) VALUES(?,?,?,?,?,?,?,?)").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo, vaiCozinha);
       registrar("item_salvo", usuario.id, nome);
     } else if (acao === "excluir_item") {
       const id = inteiro(corpo.id, 1, 999999);
@@ -216,7 +217,10 @@ export async function POST(req: NextRequest) {
         const clienteEndereco = texto(corpo.cliente_endereco, 160);
         if (mesa.tipo === "entrega" && (!clienteNome || !clienteTelefone || !clienteEndereco)) return erro("Entrega precisa de nome, telefone e endereço do cliente");
         const taxaEntrega = mesa.tipo === "entrega" ? Number((db.prepare("SELECT valor FROM configuracoes WHERE chave='taxa_entrega_centavos'").get() as { valor: string } | undefined)?.valor || 0) : 0;
-        db.prepare("UPDATE mesas SET estado='aberta',aberta_por=?,aberta_em=?,cliente_nome=?,cliente_telefone=?,cliente_endereco=?,entrega_estado=?,taxa_entrega_centavos=?,checkout_por=NULL,checkout_em=NULL,checkout_total_centavos=NULL,checkout_confirmado_por=NULL,checkout_confirmado_em=NULL,liberada_por=NULL,liberada_em=NULL WHERE numero=?").run(usuario.id, agoraIso, clienteNome, clienteTelefone, clienteEndereco, mesa.tipo === "entrega" ? "preparando" : "", taxaEntrega, numero);
+        const turnoCouvert = turnoAberto();
+        const couvertValor = mesa.tipo === "mesa" && turnoCouvert ? turnoCouvert.couvert_centavos || 0 : 0;
+        const couvertPessoas = couvertValor > 0 ? Math.max(0, Math.min(99, inteiro(corpo.pessoas, 0, 99) ?? 1)) : 0;
+        db.prepare("UPDATE mesas SET estado='aberta',aberta_por=?,aberta_em=?,cliente_nome=?,cliente_telefone=?,cliente_endereco=?,entrega_estado=?,taxa_entrega_centavos=?,couvert_pessoas=?,couvert_valor_centavos=?,checkout_por=NULL,checkout_em=NULL,checkout_total_centavos=NULL,checkout_confirmado_por=NULL,checkout_confirmado_em=NULL,liberada_por=NULL,liberada_em=NULL WHERE numero=?").run(usuario.id, agoraIso, clienteNome, clienteTelefone, clienteEndereco, mesa.tipo === "entrega" ? "preparando" : "", taxaEntrega, couvertPessoas, couvertValor, numero);
         criarComanda(numero, usuario.id, agoraIso);
         registrar("mesa_aberta", usuario.id, `${mesa.tipo === "balcao" ? `Comanda de balcão ${numero}` : mesa.tipo === "entrega" ? `Entrega ${numero}` : `Mesa ${numero}`} aberta por ${usuario.nome}${clienteNome ? ` para ${clienteNome}` : ""}${mesa.tipo === "entrega" ? ` · ${clienteEndereco} · ${clienteTelefone}` : ""}`);
       } else if (acao === "checkout_mesa") {
@@ -228,7 +232,7 @@ export async function POST(req: NextRequest) {
         const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
         if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
         const baseTotal = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(numero, mesa.aberta_em) as { total: number };
-        const total = { total: baseTotal.total + (mesa.taxa_entrega_centavos || 0) };
+        const total = { total: baseTotal.total + (mesa.taxa_entrega_centavos || 0) + (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0) };
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
         if (usuario.papel === "garcom") {
           db.prepare("UPDATE mesas SET estado='checkout',checkout_por=?,checkout_em=?,checkout_total_centavos=? WHERE numero=?").run(usuario.id, agoraIso, total.total, numero);
@@ -246,9 +250,18 @@ export async function POST(req: NextRequest) {
         if (mesa.estado === "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} ainda está aberta; faça o checkout antes de liberar`);
         if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; o caixa precisa confirmar antes de liberar`);
         if (mesa.estado !== "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} já está livre`);
-        db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=?,cliente_nome='',cliente_telefone='',cliente_endereco='',entrega_estado='',taxa_entrega_centavos=0 WHERE numero=?").run(usuario.id, agoraIso, numero);
+        db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=?,cliente_nome='',cliente_telefone='',cliente_endereco='',entrega_estado='',taxa_entrega_centavos=0,couvert_pessoas=0,couvert_valor_centavos=0 WHERE numero=?").run(usuario.id, agoraIso, numero);
         registrar("mesa_liberada", usuario.id, `${nomeComanda(numero, mesa.tipo)} ${mesa.tipo === "mesa" ? "limpa e liberada" : "liberada"} por ${usuario.nome}`);
       }
+    } else if (acao === "ajustar_couvert") {
+      if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no couvert", 403);
+      const numero = inteiro(corpo.numero, 1, 9999);
+      const pessoas = inteiro(corpo.pessoas, 0, 99);
+      if (!numero || pessoas === null) return erro("Informe a quantidade de pessoas do couvert");
+      const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
+      if (!mesa || mesa.tipo !== "mesa" || mesa.estado !== "aberta") return erro("Couvert só se ajusta em mesa aberta");
+      db.prepare("UPDATE mesas SET couvert_pessoas=? WHERE numero=?").run(pessoas, numero);
+      registrar("couvert_ajustado", usuario.id, `Couvert da mesa ${numero} ajustado para ${pessoas} pessoa(s) por ${usuario.nome}`);
     } else if (acao === "entrega_estado") {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe na entrega", 403);
       const numero = inteiro(corpo.numero, 1, 9999);
@@ -300,14 +313,15 @@ export async function POST(req: NextRequest) {
       const base = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(numero, mesa.aberta_em) as { total: number };
       const subtotal = base.total + totalAdicionados;
       const taxaEntrega = mesa.taxa_entrega_centavos || 0;
-      const total = subtotal - desconto + acrescimo + taxaEntrega;
+      const couvert = (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0);
+      const total = subtotal - desconto + acrescimo + taxaEntrega + couvert;
       if (total < 0) return erro("Desconto maior que o subtotal mais acréscimo");
       const formasBrutas = Array.isArray(corpo.formas) && corpo.formas.length ? corpo.formas.slice(0, 10) : [{ forma: formaLegada, valor_centavos: total, recebido_centavos: corpo.recebido_centavos }];
       const formas: { forma: string; valor_centavos: number; recebido_centavos: number | null }[] = [];
       for (const parte of formasBrutas) {
         const formaParte = texto(parte.forma, 20);
         const valorParte = inteiro(parte.valor_centavos, 0, 100000000);
-        if (!["dinheiro", "cartao", "pix"].includes(formaParte)) return erro("Forma de pagamento inválida");
+        if (!["dinheiro", "cartao", "cartao_credito", "cartao_debito", "pix"].includes(formaParte)) return erro("Forma de pagamento inválida");
         if (valorParte === null) return erro("Informe o valor de cada forma de pagamento");
         if (total > 0 && valorParte === 0) continue;
         let recebidoParte: number | null = null;
@@ -337,7 +351,7 @@ export async function POST(req: NextRequest) {
         }
         if (cfgEstoque.controla_estoque === "sim") for (const linha of adicionados) if (linha.item_id) db.prepare("UPDATE itens SET estoque_quantidade=MAX(0,estoque_quantidade-?) WHERE id=? AND estoque_quantidade IS NOT NULL").run(linha.quantidade, linha.item_id);
         const turno = turnoAberto();
-        const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em,turno_id,taxa_entrega_centavos) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(numero, mesa.comanda_id ?? null, subtotal, desconto, acrescimo, total, forma, recebido, troco, JSON.stringify(adicionados), usuario.id, agoraIso, turno?.id ?? null, taxaEntrega);
+        const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em,turno_id,taxa_entrega_centavos,couvert_centavos) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(numero, mesa.comanda_id ?? null, subtotal, desconto, acrescimo, total, forma, recebido, troco, JSON.stringify(adicionados), usuario.id, agoraIso, turno?.id ?? null, taxaEntrega, couvert);
         pagamentoId = Number(rp.lastInsertRowid);
         for (const parte of formas) db.prepare("INSERT INTO pagamentos_formas(pagamento_id,forma,valor_centavos,recebido_centavos) VALUES(?,?,?,?)").run(pagamentoId, parte.forma, parte.valor_centavos, parte.recebido_centavos);
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
@@ -345,7 +359,7 @@ export async function POST(req: NextRequest) {
         else db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, total, usuario.id, agoraIso, numero);
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
-      respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, total_centavos: total, forma, formas, recebido_centavos: recebido, troco_centavos: troco, itens: adicionados } };
+      respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, couvert_centavos: couvert, total_centavos: total, forma, formas, recebido_centavos: recebido, troco_centavos: troco, itens: adicionados } };
       registrar("pagamento_registrado", usuario.id, `Checkout ${mesa.tipo === "entrega" ? `da entrega ${numero}` : mesa.tipo === "balcao" ? `do balcão ${numero}` : `da mesa ${numero}`} finalizado no PDV por ${usuario.nome}: total ${total} centavos em ${forma}${adicionados.length ? `, com ${adicionados.length} item(ns) adicionado(s) no checkout` : ""}${pendentes.n > 0 ? `, com ${pendentes.n} pedido(s) ainda não entregue(s) e confirmação de quem finalizou` : ""}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
     } else if (["abrir_turno", "movimentar_caixa", "fechar_turno"].includes(acao)) {
       if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa mexe no turno", 403);
@@ -353,10 +367,11 @@ export async function POST(req: NextRequest) {
       if (acao === "abrir_turno") {
         if (turnoAberto()) return erro("Já existe um turno de caixa aberto");
         const fundo = inteiro(corpo.fundo_centavos ?? 0, 0, 100000000);
-        if (fundo === null) return erro("Informe o fundo de caixa");
-        const r = db.prepare("INSERT INTO turnos_caixa(aberto_por,aberto_em,fundo_centavos) VALUES(?,?,?)").run(usuario.id, agoraIso, fundo);
-        respostaExtra = { turno: { id: Number(r.lastInsertRowid), fundo_centavos: fundo } };
-        registrar("turno_aberto", usuario.id, `Turno de caixa aberto por ${usuario.nome} com fundo de ${fundo} centavos`);
+        const couvert = inteiro(corpo.couvert_centavos ?? 0, 0, 1000000);
+        if (fundo === null || couvert === null) return erro("Confira o fundo de caixa e o couvert");
+        const r = db.prepare("INSERT INTO turnos_caixa(aberto_por,aberto_em,fundo_centavos,couvert_centavos) VALUES(?,?,?,?)").run(usuario.id, agoraIso, fundo, couvert);
+        respostaExtra = { turno: { id: Number(r.lastInsertRowid), fundo_centavos: fundo, couvert_centavos: couvert } };
+        registrar("turno_aberto", usuario.id, `Turno de caixa aberto por ${usuario.nome} com fundo de ${fundo} centavos${couvert > 0 ? ` e couvert artístico de ${couvert} centavos por pessoa` : ""}`);
       } else if (acao === "movimentar_caixa") {
         const turno = turnoAberto();
         if (!turno) return erro("Abra o turno de caixa antes de registrar sangria ou suprimento");
@@ -493,12 +508,13 @@ export async function POST(req: NextRequest) {
       db.exec("BEGIN IMMEDIATE");
       let pedidoId = 0;
       try {
-        const r = db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,cliente_uuid) VALUES(?,?,'feito',?,?,?)").run(numero, usuario.id, total, feitoEm, clienteUuid);
+        const temCozinha = preparados.some((linha) => linha.item.vai_cozinha !== 0);
+        const r = temCozinha ? db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,cliente_uuid) VALUES(?,?,'feito',?,?,?)").run(numero, usuario.id, total, feitoEm, clienteUuid) : db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,finalizado_em,finalizado_por,cliente_uuid) VALUES(?,?,'finalizado',?,?,?,?,?)").run(numero, usuario.id, total, feitoEm, feitoEm, usuario.id, clienteUuid);
         pedidoId = Number(r.lastInsertRowid);
-        for (const linha of preparados) { db.prepare("INSERT INTO pedido_itens(pedido_id,item_id,nome,preco_centavos,quantidade,opcionais,retiradas,observacao) VALUES(?,?,?,?,?,?,?,?)").run(pedidoId, linha.item.id, linha.item.nome, linha.item.preco_centavos, linha.quantidade, linha.opcionais, linha.retiradas, linha.observacao); if (cfgEstoquePedido.controla_estoque === "sim") db.prepare("UPDATE itens SET estoque_quantidade=MAX(0,estoque_quantidade-?) WHERE id=? AND estoque_quantidade IS NOT NULL").run(linha.quantidade, linha.item.id); }
+        for (const linha of preparados) { db.prepare("INSERT INTO pedido_itens(pedido_id,item_id,nome,preco_centavos,quantidade,opcionais,retiradas,observacao,vai_cozinha) VALUES(?,?,?,?,?,?,?,?,?)").run(pedidoId, linha.item.id, linha.item.nome, linha.item.preco_centavos, linha.quantidade, linha.opcionais, linha.retiradas, linha.observacao, linha.item.vai_cozinha === 0 ? 0 : 1); if (cfgEstoquePedido.controla_estoque === "sim") db.prepare("UPDATE itens SET estoque_quantidade=MAX(0,estoque_quantidade-?) WHERE id=? AND estoque_quantidade IS NOT NULL").run(linha.quantidade, linha.item.id); }
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
-      respostaExtra = { pedido_id: pedidoId, duplicado: false };
+      respostaExtra = { pedido_id: pedidoId, duplicado: false, sem_cozinha: !preparados.some((linha) => linha.item.vai_cozinha !== 0) };
       registrar("pedido_feito", usuario.id, `Pedido ${pedidoId} ${referenciaComanda(numero, mesa.tipo)} lançado por ${usuario.nome}${corpo.feito_em ? " (sincronizado da fila offline, horário original preservado)" : ""}`);
     } else if (acao === "iniciar_preparo" || acao === "finalizar_pedido") {
       if (!["dono", "cozinha"].includes(usuario.papel)) return erro("Só a cozinha mexe no preparo", 403);
@@ -529,6 +545,6 @@ export async function POST(req: NextRequest) {
     const mensagem = e instanceof Error ? e.message : "Erro ao salvar";
     return erro(mensagem, mensagem.includes("operação em andamento") ? 409 : 500);
   }
-  avisar(acao, usuario.nome);
+  avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
   return NextResponse.json({ ...estado(usuarioPainel), ...respostaExtra });
 }
