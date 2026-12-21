@@ -351,94 +351,94 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (dados) fecharCheckoutPdv();
   }
 
-  function marcos(pedido: any) {
+  function marcos(pedido: any, compacto = false) {
     const linhas: [string, string | null, string][] = [
       ["Pedido feito", pedido.feito_em, pedido.garcom_nome],
       ["Início do preparo", pedido.preparo_em, pedido.preparo_por_nome],
       ["Finalização", pedido.finalizado_em, pedido.finalizado_por_nome],
       ["Entrega", pedido.entregue_em, pedido.entregue_por_nome],
     ];
-    return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 12 }}>
-      {linhas.map(([nome, quando, quem]) => <div key={nome} style={{ background: "#1f2937", borderRadius: 12, padding: "10px 12px", opacity: quando ? 1 : .45 }}>
-        <div style={{ fontSize: 12, color: "#9ca3af", fontWeight: 700 }}>{nome}</div>
-        <div style={{ fontWeight: 800 }}>{hora(quando)}{quem ? ` · ${quem}` : ""}</div>
+    return <div style={{ display: "grid", gridTemplateColumns: compacto ? "repeat(2,minmax(0,1fr))" : "repeat(auto-fit,minmax(150px,1fr))", gap: compacto ? 6 : 8, marginTop: compacto ? 8 : 12 }}>
+      {linhas.map(([nome, quando, quem]) => <div key={nome} style={{ background: "#1f2937", borderRadius: compacto ? 8 : 12, padding: compacto ? "6px 8px" : "10px 12px", opacity: quando ? 1 : .45 }}>
+        <div style={{ fontSize: compacto ? 11 : 12, color: "#9ca3af", fontWeight: 700 }}>{nome}</div>
+        <div style={{ fontWeight: 800, fontSize: compacto ? 13 : undefined }}>{hora(quando)}{quem ? ` · ${quem}` : ""}</div>
       </div>)}
     </div>;
   }
-  function itensDoPedido(pedido: any, grande = false) {
-    return <div style={{ display: "grid", gap: grande ? 18 : 10, marginTop: 12 }}>
-      {pedido.itens.map((i: any) => <div key={i.id} style={{ background: "#1f2937", borderRadius: 14, padding: grande ? 20 : 12 }}>
+  function itensDoPedido(pedido: any, grande = false, compacto = false) {
+    return <div style={{ display: "grid", gap: grande ? 18 : compacto ? 6 : 10, marginTop: compacto ? 8 : 12 }}>
+      {pedido.itens.map((i: any) => <div key={i.id} style={{ background: "#1f2937", borderRadius: compacto ? 10 : 14, padding: grande ? 20 : compacto ? 8 : 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <strong style={{ fontSize: grande ? 34 : 18 }}>{i.quantidade}× {i.nome}</strong>
+          <strong style={{ fontSize: grande ? 34 : compacto ? 15 : 18 }}>{i.quantidade}× {i.nome}</strong>
           {!grande && <span style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos * i.quantidade)}</span>}
         </div>
-        {lista(i.retiradas).map((r: string) => <div key={r} style={{ marginTop: grande ? 12 : 6, background: "rgba(239,68,68,.18)", color: "#fca5a5", border: "1px solid rgba(239,68,68,.5)", borderRadius: 10, padding: grande ? "12px 16px" : "6px 10px", fontSize: grande ? 30 : 15, fontWeight: 800 }}>SEM {r.toUpperCase()}</div>)}
-        {lista(i.opcionais).map((o: string) => <div key={o} style={{ marginTop: grande ? 12 : 6, background: "rgba(52,211,153,.14)", color: "#6ee7b7", border: "1px solid rgba(52,211,153,.45)", borderRadius: 10, padding: grande ? "12px 16px" : "6px 10px", fontSize: grande ? 30 : 15, fontWeight: 800 }}>+ {o.toUpperCase()}</div>)}
-        {i.observacao && <p style={{ color: "#fcd34d", fontWeight: 700, fontSize: grande ? 24 : 15, margin: "10px 0 0" }}>{i.observacao}</p>}
+        {lista(i.retiradas).map((r: string) => <div key={r} style={{ marginTop: grande ? 12 : 6, background: "rgba(239,68,68,.18)", color: "#fca5a5", border: "1px solid rgba(239,68,68,.5)", borderRadius: 10, padding: grande ? "12px 16px" : compacto ? "4px 8px" : "6px 10px", fontSize: grande ? 30 : compacto ? 13 : 15, fontWeight: 800 }}>SEM {r.toUpperCase()}</div>)}
+        {lista(i.opcionais).map((o: string) => <div key={o} style={{ marginTop: grande ? 12 : 6, background: "rgba(52,211,153,.14)", color: "#6ee7b7", border: "1px solid rgba(52,211,153,.45)", borderRadius: 10, padding: grande ? "12px 16px" : compacto ? "4px 8px" : "6px 10px", fontSize: grande ? 30 : compacto ? 13 : 15, fontWeight: 800 }}>+ {o.toUpperCase()}</div>)}
+        {i.observacao && <p style={{ color: "#fcd34d", fontWeight: 700, fontSize: grande ? 24 : compacto ? 13 : 15, margin: compacto ? "6px 0 0" : "10px 0 0" }}>{i.observacao}</p>}
       </div>)}
     </div>;
   }
-  function cartaoPedido(pedido: any, mostrarMesa = true) {
+  function cartaoPedido(pedido: any, mostrarMesa = true, compacto = false) {
     const selo = estadosPedido[pedido.estado];
     const espera = minutos(pedido.feito_em, pedido.finalizado_em);
-    return <article key={pedido.id} className="cartao" style={{ padding: 16 }}>
+    return <article key={pedido.id} className="cartao" style={{ padding: compacto ? 10 : 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <strong style={{ fontSize: 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · Mesa ${pedido.mesa_numero}` : ""}</strong>
+        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · Mesa ${pedido.mesa_numero}` : ""}</strong>
         <span className="selo" style={{ color: selo.cor, background: selo.fundo }}>{selo.nome}</span>
       </div>
-      <p style={{ color: "#9ca3af", margin: "8px 0 0" }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
-      {itensDoPedido(pedido)}
-      {marcos(pedido)}
-      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: 14, fontSize: 17, padding: "14px 22px" }} onClick={() => agir({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`)}>Entreguei na mesa</button>}
+      <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
+      {itensDoPedido(pedido, false, compacto)}
+      {marcos(pedido, compacto)}
+      {pedido.estado === "finalizado" && !cozinha && <button className="sucesso" style={{ marginTop: compacto ? 8 : 14, fontSize: compacto ? 14 : 17, padding: compacto ? "9px 14px" : "14px 22px" }} onClick={() => agir({ acao: "entregar_pedido", pedido_id: pedido.id }, `Pedido ${pedido.id} entregue`)}>Entreguei na mesa</button>}
     </article>;
   }
 
-  function montadorPedido() {
+  function montadorPedido(compacto = false) {
     if (!mesaAtual || mesaAtual.estado !== "aberta") return null;
-    return <section className="cartao" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0, fontSize: 22 }}>Novo pedido · Mesa {mesaAtual.numero}</h3>
-      {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: 14 }}>
-        <h4 style={{ color: "#9ca3af", margin: "0 0 8px" }}>{cat.nome}</h4>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(128px,1fr))", gap: 8 }}>
-          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: 58, textAlign: "left", fontSize: 15, padding: "8px 10px" }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
-            {i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</small>
+    return <section className="cartao" style={{ marginTop: compacto ? 0 : 16, padding: compacto ? 12 : undefined }}>
+      <h3 style={{ margin: compacto ? "0 0 4px" : undefined, marginTop: 0, fontSize: compacto ? 17 : 22 }}>Novo pedido · Mesa {mesaAtual.numero}</h3>
+      {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: compacto ? 8 : 14 }}>
+        <h4 style={{ color: "#9ca3af", margin: compacto ? "0 0 6px" : "0 0 8px", fontSize: compacto ? 13 : undefined }}>{cat.nome}</h4>
+        <div style={{ display: "grid", gridTemplateColumns: compacto ? "repeat(auto-fill,minmax(104px,1fr))" : "repeat(auto-fill,minmax(128px,1fr))", gap: compacto ? 6 : 8 }}>
+          {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <button key={i.id} className="secundario" style={{ minHeight: compacto ? 44 : 58, textAlign: "left", fontSize: compacto ? 13 : 15, padding: compacto ? "6px 8px" : "8px 10px" }} onClick={() => setItemMontando({ ...i, quantidade: 1, opcionaisEscolhidos: [], retiradasEscolhidas: [], observacao: "" })}>
+            {i.nome}<br /><small style={{ color: "#a78bfa", fontWeight: 800, fontSize: compacto ? 12 : undefined }}>{reais(i.preco_centavos)}</small>
           </button>)}
         </div>
       </div>)}
-      {itemMontando && <div style={{ marginTop: 18, background: "#1f2937", borderRadius: 16, padding: 18 }}>
-        <strong style={{ fontSize: 24 }}>{itemMontando.nome}</strong>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
-          <button className="secundario" style={{ fontSize: 22, padding: "10px 20px" }} onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.max(1, itemMontando.quantidade - 1) })}>−</button>
-          <strong style={{ fontSize: 26, minWidth: 44, textAlign: "center" }}>{itemMontando.quantidade}</strong>
-          <button className="secundario" style={{ fontSize: 22, padding: "10px 20px" }} onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.min(99, itemMontando.quantidade + 1) })}>+</button>
+      {itemMontando && <div style={{ marginTop: compacto ? 10 : 18, background: "#1f2937", borderRadius: compacto ? 12 : 16, padding: compacto ? 10 : 18 }}>
+        <strong style={{ fontSize: compacto ? 17 : 24 }}>{itemMontando.nome}</strong>
+        <div style={{ display: "flex", gap: compacto ? 6 : 10, alignItems: "center", marginTop: compacto ? 8 : 14 }}>
+          <button className="secundario" style={{ fontSize: compacto ? 16 : 22, padding: compacto ? "6px 12px" : "10px 20px" }} onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.max(1, itemMontando.quantidade - 1) })}>−</button>
+          <strong style={{ fontSize: compacto ? 20 : 26, minWidth: compacto ? 32 : 44, textAlign: "center" }}>{itemMontando.quantidade}</strong>
+          <button className="secundario" style={{ fontSize: compacto ? 16 : 22, padding: compacto ? "6px 12px" : "10px 20px" }} onClick={() => setItemMontando({ ...itemMontando, quantidade: Math.min(99, itemMontando.quantidade + 1) })}>+</button>
         </div>
-        {lista(itemMontando.retiradas).length > 0 && <><p style={{ color: "#fca5a5", fontWeight: 800 }}>Tirar:</p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{lista(itemMontando.retiradas).map((r: string) => {
+        {lista(itemMontando.retiradas).length > 0 && <><p style={{ color: "#fca5a5", fontWeight: 800, margin: compacto ? "8px 0 6px" : undefined, fontSize: compacto ? 13 : undefined }}>Tirar:</p>
+          <div style={{ display: "flex", gap: compacto ? 6 : 10, flexWrap: "wrap" }}>{lista(itemMontando.retiradas).map((r: string) => {
             const ativo = itemMontando.retiradasEscolhidas.includes(r);
-            return <button key={r} className={ativo ? "perigo" : "secundario"} style={{ fontSize: 18, padding: "14px 20px" }} onClick={() => setItemMontando({ ...itemMontando, retiradasEscolhidas: ativo ? itemMontando.retiradasEscolhidas.filter((x: string) => x !== r) : [...itemMontando.retiradasEscolhidas, r] })}>SEM {r.toUpperCase()}</button>;
+            return <button key={r} className={ativo ? "perigo" : "secundario"} style={{ fontSize: compacto ? 13 : 18, padding: compacto ? "8px 10px" : "14px 20px" }} onClick={() => setItemMontando({ ...itemMontando, retiradasEscolhidas: ativo ? itemMontando.retiradasEscolhidas.filter((x: string) => x !== r) : [...itemMontando.retiradasEscolhidas, r] })}>SEM {r.toUpperCase()}</button>;
           })}</div></>}
-        {lista(itemMontando.opcionais).length > 0 && <><p style={{ color: "#6ee7b7", fontWeight: 800 }}>Adicionar:</p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{lista(itemMontando.opcionais).map((o: string) => {
+        {lista(itemMontando.opcionais).length > 0 && <><p style={{ color: "#6ee7b7", fontWeight: 800, margin: compacto ? "8px 0 6px" : undefined, fontSize: compacto ? 13 : undefined }}>Adicionar:</p>
+          <div style={{ display: "flex", gap: compacto ? 6 : 10, flexWrap: "wrap" }}>{lista(itemMontando.opcionais).map((o: string) => {
             const ativo = itemMontando.opcionaisEscolhidos.includes(o);
-            return <button key={o} className={ativo ? "sucesso" : "secundario"} style={{ fontSize: 18, padding: "14px 20px" }} onClick={() => setItemMontando({ ...itemMontando, opcionaisEscolhidos: ativo ? itemMontando.opcionaisEscolhidos.filter((x: string) => x !== o) : [...itemMontando.opcionaisEscolhidos, o] })}>+ {o}</button>;
+            return <button key={o} className={ativo ? "sucesso" : "secundario"} style={{ fontSize: compacto ? 13 : 18, padding: compacto ? "8px 10px" : "14px 20px" }} onClick={() => setItemMontando({ ...itemMontando, opcionaisEscolhidos: ativo ? itemMontando.opcionaisEscolhidos.filter((x: string) => x !== o) : [...itemMontando.opcionaisEscolhidos, o] })}>+ {o}</button>;
           })}</div></>}
-        <label className="rotulo">Observação</label>
-        <input value={itemMontando.observacao} onChange={(e) => setItemMontando({ ...itemMontando, observacao: e.target.value })} placeholder="Ex.: ponto da carne, sem sal" />
-        <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-          <button style={{ fontSize: 18, padding: "14px 24px" }} onClick={() => { setRascunho([...rascunho, { item_id: itemMontando.id, nome: itemMontando.nome, preco_centavos: itemMontando.preco_centavos, quantidade: itemMontando.quantidade, opcionais: itemMontando.opcionaisEscolhidos, retiradas: itemMontando.retiradasEscolhidas, observacao: itemMontando.observacao }]); setItemMontando(null); }}>Adicionar ao pedido</button>
-          <button className="secundario" onClick={() => setItemMontando(null)}>Cancelar</button>
+        <label className="rotulo" style={compacto ? { margin: "8px 0 4px", fontSize: 12 } : undefined}>Observação</label>
+        <input style={compacto ? { padding: "8px 10px", fontSize: 14 } : undefined} value={itemMontando.observacao} onChange={(e) => setItemMontando({ ...itemMontando, observacao: e.target.value })} placeholder="Ex.: ponto da carne, sem sal" />
+        <div style={{ display: "flex", gap: compacto ? 6 : 10, marginTop: compacto ? 10 : 16, flexWrap: "wrap" }}>
+          <button style={{ fontSize: compacto ? 14 : 18, padding: compacto ? "10px 16px" : "14px 24px" }} onClick={() => { setRascunho([...rascunho, { item_id: itemMontando.id, nome: itemMontando.nome, preco_centavos: itemMontando.preco_centavos, quantidade: itemMontando.quantidade, opcionais: itemMontando.opcionaisEscolhidos, retiradas: itemMontando.retiradasEscolhidas, observacao: itemMontando.observacao }]); setItemMontando(null); }}>Adicionar ao pedido</button>
+          <button className="secundario" style={compacto ? { fontSize: 14, padding: "10px 16px" } : undefined} onClick={() => setItemMontando(null)}>Cancelar</button>
         </div>
       </div>}
-      {rascunho.length > 0 && <div style={{ marginTop: 18 }}>
-        <h4 style={{ margin: "0 0 10px" }}>Pedido ainda não confirmado</h4>
-        <div style={{ display: "grid", gap: 8 }}>
-          {rascunho.map((l, indice) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", background: "#1f2937", borderRadius: 12, padding: "10px 14px", flexWrap: "wrap" }}>
+      {rascunho.length > 0 && <div style={{ marginTop: compacto ? 10 : 18 }}>
+        <h4 style={{ margin: compacto ? "0 0 6px" : "0 0 10px", fontSize: compacto ? 15 : undefined }}>Pedido ainda não confirmado</h4>
+        <div style={{ display: "grid", gap: compacto ? 6 : 8 }}>
+          {rascunho.map((l, indice) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", gap: compacto ? 6 : 10, alignItems: "center", background: "#1f2937", borderRadius: compacto ? 10 : 12, padding: compacto ? "6px 10px" : "10px 14px", flexWrap: "wrap", fontSize: compacto ? 13 : undefined }}>
             <span><strong>{l.quantidade}× {l.nome}</strong>{l.retiradas.map((r: string) => <span key={r} style={{ color: "#fca5a5", fontWeight: 800 }}> · SEM {r.toUpperCase()}</span>)}{l.opcionais.map((o: string) => <span key={o} style={{ color: "#6ee7b7", fontWeight: 700 }}> · + {o}</span>)}{l.observacao ? <span style={{ color: "#fcd34d" }}> · {l.observacao}</span> : null}</span>
             <span style={{ display: "flex", gap: 10, alignItems: "center" }}><strong>{reais(l.preco_centavos * l.quantidade)}</strong>
-              <button className="perigo" onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>Excluir</button></span>
+              <button className="perigo" style={compacto ? { fontSize: 13, padding: "6px 10px" } : undefined} onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>Excluir</button></span>
           </div>)}
         </div>
-        <button className="sucesso" style={{ marginTop: 16, fontSize: 20, padding: "16px 28px", width: "100%" }} onClick={async () => {
+        <button className="sucesso" style={{ marginTop: compacto ? 10 : 16, fontSize: compacto ? 16 : 20, padding: compacto ? "12px 20px" : "16px 28px", width: "100%" }} onClick={async () => {
           const dados = await confirmarPedido(mesaAtual.numero, rascunho);
           if (dados) setRascunho([]);
         }}>Confirmar pedido · {reais(totalRascunho)}</button>

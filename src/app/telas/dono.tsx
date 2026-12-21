@@ -35,28 +35,38 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </details>}
         </section>
 
-        {mesaAtual && !garcom && <div className="modal-fundo" style={{ zIndex: 70, placeItems: "center", padding: 16 }} onClick={() => setMesaSelecionada(null)}>
-          <section className="cartao" style={{ width: "min(94vw, 880px)", maxHeight: "92dvh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()} >
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-              <h2 style={{ margin: 0, fontSize: 30 }}>Mesa {mesaAtual.numero} · {mesaAtual.area}</h2>
+        {mesaAtual && !garcom && <div className="modal-fundo" style={{ zIndex: 70, placeItems: "center", padding: 12 }} onClick={() => setMesaSelecionada(null)}>
+          <section className="cartao modal-dono" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-dono-cabecalho" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+              <h2 style={{ margin: 0, fontSize: 24 }}>Mesa {mesaAtual.numero} · {mesaAtual.area}</h2>
               <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 14, padding: "7px 14px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadosMesa[mesaAtual.estado].nome}</span>
-                <button className="secundario" aria-label="Fechar" onClick={() => setMesaSelecionada(null)} style={{ minWidth: 48, minHeight: 48, fontSize: 20, padding: 8 }}>✕</button>
+                <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{mesaAtual.estado === "livre" ? "Livre" : mesaAtual.estado === "aberta" ? `Aberta por ${mesaAtual.aberta_por_nome || ""} às ${hora(mesaAtual.aberta_em)}` : estadosMesa[mesaAtual.estado].nome}</span>
+                <button className="secundario" aria-label="Fechar" onClick={() => setMesaSelecionada(null)} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
               </span>
-
             </div>
-
-            {mesaAtual.estado === "livre" ? <button style={{ marginTop: 18, fontSize: 19, padding: "16px 28px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} aberta`)}>Abrir mesa {mesaAtual.numero}</button> : <>
-              <p style={{ fontSize: 22 }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong></p>
-              <button className="secundario" style={{ marginBottom: 14 }} onClick={() => mostrarComanda(mesaAtual.numero)}>QR da comanda do cliente</button>
-              {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
-              {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 19 }}>Aguardando limpeza. Só libera depois de limpar.</p>}
-              {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af" }}>Nenhum pedido lançado nesta mesa ainda.</p>}
-              <div style={{ display: "grid", gap: 12 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false))}</div>
-              {montadorPedido()}
-              {mesaAtual.estado === "aberta" && <button style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
-              {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Confirmar checkout no PDV</button>}
-              {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ marginTop: 18, fontSize: 19, padding: "16px 32px" }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) setMesaSelecionada(null); }}>Mesa limpa / Liberar</button>}
+            {mesaAtual.estado === "livre" ? <div className="modal-dono-corpo" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
+              <div className="modal-dono-coluna">
+                <button style={{ fontSize: 17, padding: "13px 24px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} aberta`)}>Abrir mesa {mesaAtual.numero}</button>
+              </div>
+            </div> : <>
+              <div className="modal-dono-corpo" style={mesaAtual.estado === "aberta" ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
+                <div className="modal-dono-coluna">
+                  <p style={{ fontSize: 19, margin: "0 0 10px" }}>{mesaAtual.estado === "aberta" ? "Total da mesa" : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong></p>
+                  <button className="secundario" style={{ marginBottom: 10, fontSize: 14, padding: "9px 14px" }} onClick={() => mostrarComanda(mesaAtual.numero)}>QR da comanda do cliente</button>
+                  {mesaAtual.checkout_em && <p style={{ color: "#fdba74", fontWeight: 700, margin: "0 0 10px", fontSize: 14 }}>Checkout por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}{mesaAtual.checkout_confirmado_em ? ` · confirmado por ${mesaAtual.checkout_confirmado_por_nome} às ${hora(mesaAtual.checkout_confirmado_em)}` : " · aguardando confirmação do caixa"}</p>}
+                  {mesaAtual.estado === "limpeza" && <p style={{ color: "#fde68a", fontWeight: 800, fontSize: 16, margin: "0 0 10px" }}>Aguardando limpeza. Só libera depois de limpar.</p>}
+                  {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido lançado nesta mesa ainda.</p>}
+                  <div style={{ display: "grid", gap: 8 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false, true))}</div>
+                </div>
+                {mesaAtual.estado === "aberta" && <div className="modal-dono-coluna">
+                  {montadorPedido(true)}
+                </div>}
+              </div>
+              <div className="modal-dono-rodape">
+                {mesaAtual.estado === "aberta" && <button style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
+                {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Confirmar checkout no PDV</button>}
+                {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, `Mesa ${mesaAtual.numero} limpa e liberada`); if (dados) setMesaSelecionada(null); }}>Mesa limpa / Liberar</button>}
+              </div>
             </>}
           </section>
         </div>}

@@ -43,6 +43,16 @@ summary { list-style: none; }
 .modal-rodape { flex: 0 0 auto; display: flex; gap: 10px; }
 .modal-rodape button { min-height: 62px; font-size: 18px; }
 .modal-confirmar { flex: 1; font-size: 20px; }
+.modal-dono { width: min(96vw, 1240px); max-height: 94dvh; overflow: hidden; display: flex; flex-direction: column; padding: 16px; }
+.modal-dono-cabecalho { flex: 0 0 auto; }
+.modal-dono-corpo { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; margin-top: 12px; }
+.modal-dono-coluna { min-height: 0; min-width: 0; overflow-y: auto; padding-right: 2px; }
+.modal-dono-rodape { flex: 0 0 auto; display: flex; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 860px) {
+  .modal-dono { padding: 12px; }
+  .modal-dono-corpo { grid-template-columns: minmax(0, 1fr); overflow-y: auto; gap: 12px; }
+  .modal-dono-coluna { overflow-y: visible; padding-right: 0; }
+}
 .cozinha-grade { display: grid; grid-template-columns: minmax(0,3fr) minmax(220px,1fr); gap: 16px; align-items: start; margin-top: 20px; }
 .cozinha-fila { display: grid; gap: 10px; }
 @media (min-width: 700px) { .modal-itens { grid-template-columns: repeat(3, minmax(0,1fr)); } }
