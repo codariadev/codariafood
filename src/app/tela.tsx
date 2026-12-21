@@ -85,6 +85,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [filaOffline, setFilaOffline] = useState<any[]>([]);
   const [comandaQr, setComandaQr] = useState<any>(null);
   const [checkoutPdv, setCheckoutPdv] = useState<any>(null);
+  const [novoPedidoPdvAberto, setNovoPedidoPdvAberto] = useState(false);
   const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
   const [acessoGarcom, setAcessoGarcom] = useState("texto_senha");
   const [pinModal, setPinModal] = useState<any>(null);
@@ -450,6 +451,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         if (e.key === "Enter" || e.key === "Escape") setRecibo(null);
         return;
       }
+      if (novoPedidoPdvAberto) {
+        if (e.key === "Escape") { setNovoPedidoPdvAberto(false); setRascunho([]); setItemMontando(null); }
+        return;
+      }
       if (checkoutPdv) {
         if (e.key === "Escape") { fecharCheckoutPdv(); return; }
         const alvoCheckout = e.target as HTMLElement;
@@ -462,7 +467,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       if (papel !== "cozinha" && aba !== "operacao") return;
       if (/^\d$/.test(e.key)) { setNumeroDigitado((n) => (n + e.key).slice(0, 6)); return; }
       if (e.key === "Backspace") { setNumeroDigitado((n) => n.slice(0, -1)); return; }
-      if (e.key === "Escape") { setNumeroDigitado(""); setMesaSelecionada(null); setRascunho([]); setItemMontando(null); return; }
+      if (e.key === "Escape") { setNumeroDigitado(""); setMesaSelecionada(null); setNovoPedidoPdvAberto(false); setRascunho([]); setItemMontando(null); return; }
       if (e.key === "Enter" && !numeroDigitado && mesaSelecionada !== null) {
         const atual = estadoRef.current;
         const mesa = atual?.mesas.find((m: any) => m.numero === mesaSelecionada);
@@ -494,7 +499,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv, aba, recibo]);
+  }, [Boolean(estado), papel, numeroDigitado, mesaSelecionada, checkoutPdv, novoPedidoPdvAberto, aba, recibo]);
 
   const modalGarcomAberto = papel === "garcom" && mesaSelecionada !== null;
   useEffect(() => {
@@ -681,10 +686,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </article>;
   }
 
-  function montadorPedido(compacto = false) {
+  function montadorPedido(compacto = false, aoConfirmar?: () => void, semTitulo = false) {
     if (!mesaAtual || mesaAtual.estado !== "aberta") return null;
     return <section className="cartao" style={{ marginTop: compacto ? 0 : 16, padding: compacto ? 12 : undefined }}>
-      <h3 style={{ margin: compacto ? "0 0 4px" : undefined, marginTop: 0, fontSize: compacto ? 17 : 22 }}>Novo pedido · {nomeMesa(mesaAtual)}</h3>
+      {!semTitulo && <h3 style={{ margin: compacto ? "0 0 4px" : undefined, marginTop: 0, fontSize: compacto ? 17 : 22 }}>Novo pedido · {nomeMesa(mesaAtual)}</h3>}
       {estado.categorias.map((cat: any) => <div key={cat.id} style={{ marginTop: compacto ? 8 : 14 }}>
         <h4 style={{ color: "#9ca3af", margin: compacto ? "0 0 6px" : "0 0 8px", fontSize: compacto ? 13 : undefined }}>{cat.nome}</h4>
         <div style={{ display: "grid", gridTemplateColumns: compacto ? "repeat(auto-fill,minmax(104px,1fr))" : "repeat(auto-fill,minmax(128px,1fr))", gap: compacto ? 6 : 8 }}>
@@ -728,10 +733,36 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
         <button className="sucesso" style={{ marginTop: compacto ? 10 : 16, fontSize: compacto ? 16 : 20, padding: compacto ? "12px 20px" : "16px 28px", width: "100%" }} onClick={async () => {
           const dados = await confirmarPedido(mesaAtual.numero, rascunho);
-          if (dados) setRascunho([]);
+          if (dados) { setRascunho([]); aoConfirmar?.(); }
         }}>Confirmar pedido · {reais(totalRascunho)}</button>
       </div>}
     </section>;
+  }
+
+  function abrirNovoPedidoPdv() {
+    setRascunho([]);
+    setItemMontando(null);
+    setNovoPedidoPdvAberto(true);
+  }
+  function fecharNovoPedidoPdv() {
+    setNovoPedidoPdvAberto(false);
+    setRascunho([]);
+    setItemMontando(null);
+  }
+  function modalNovoPedidoPdv() {
+    if (!novoPedidoPdvAberto || garcom || !mesaAtual || mesaAtual.estado !== "aberta") return null;
+    return <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Novo pedido · ${nomeMesa(mesaAtual)}`} onClick={fecharNovoPedidoPdv}>
+      <section className="cartao modal-painel" style={{ width: "min(96vw, 920px)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-painel-cabecalho">
+          <h2 style={{ margin: 0, fontSize: 24 }}>Novo pedido · {nomeMesa(mesaAtual)}</h2>
+          <button className="secundario" aria-label="Fechar" onClick={fecharNovoPedidoPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
+        </div>
+        <div className="modal-painel-corpo">
+          {montadorPedido(true, () => setNovoPedidoPdvAberto(false), true)}
+          <button className="secundario" style={{ marginTop: 12, width: "100%", fontSize: 15, padding: "11px 16px" }} onClick={fecharNovoPedidoPdv}>Cancelar e voltar para a comanda</button>
+        </div>
+      </section>
+    </div>;
   }
 
   function fecharModalGarcom() {
@@ -911,7 +942,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </section>
   </div> : null;
 
-  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque };
+  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]

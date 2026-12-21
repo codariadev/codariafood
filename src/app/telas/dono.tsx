@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatarTelefone, mascaraIdentificador, mascaraTelefone } from "@/lib/telefone";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
+  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -110,7 +110,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   </section>
 
   {mesaAtual && !garcom && <div className="modal-fundo" style={{ zIndex: 70, placeItems: "center", padding: 12 }} onClick={() => setMesaSelecionada(null)}>
-    <section className="cartao modal-dono" onClick={(e) => e.stopPropagation()}>
+    <section className="cartao modal-dono" style={{ width: "min(96vw, 760px)" }} onClick={(e) => e.stopPropagation()}>
       <div className="modal-dono-cabecalho" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         <h2 style={{ margin: 0, fontSize: 24 }}>{nomeMesa(mesaAtual)}{mesaAtual.tipo === "mesa" ? ` · ${mesaAtual.area}` : ""}</h2>
         <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -123,7 +123,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <button style={{ fontSize: 17, padding: "13px 24px" }} onClick={() => agir({ acao: "abrir_mesa", numero: mesaAtual.numero }, `${nomeMesa(mesaAtual)} aberta`)}>{abrirBotao(mesaAtual)}</button>
         </div>
       </div> : <>
-        <div className="modal-dono-corpo" style={mesaAtual.estado === "aberta" ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
+        <div className="modal-dono-corpo" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
           <div className="modal-dono-coluna">
             <p style={{ fontSize: 19, margin: "0 0 10px" }}>{mesaAtual.estado === "aberta" ? (mesaAtual.tipo === "entrega" ? "Total da entrega" : mesaAtual.tipo === "balcao" ? "Total do balcão" : "Total da mesa") : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong>{mesaAtual.taxa_entrega_centavos > 0 ? <small style={{ color: "#93c5fd" }}> (inclui taxa de entrega de {reais(mesaAtual.taxa_entrega_centavos)})</small> : null}</p>
             {mesaAtual.tipo === "entrega" && <div style={{ background: "#1e293b", borderRadius: 12, padding: "10px 12px", marginBottom: 10, fontSize: 14, lineHeight: 1.6 }}>
@@ -136,6 +136,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
               </span>
             </div>}
             <span style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              {mesaAtual.estado === "aberta" && <button style={{ fontSize: 15, padding: "10px 18px" }} onClick={abrirNovoPedidoPdv}>Novo pedido</button>}
               <button className="secundario" style={{ fontSize: 14, padding: "9px 14px" }} onClick={() => mostrarComanda(mesaAtual.numero)}>QR da comanda do cliente</button>
               <button className="secundario" style={{ fontSize: 14, padding: "9px 14px" }} onClick={imprimirComandaMesa}>Imprimir comanda</button>
             </span>
@@ -144,9 +145,6 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {pedidosDaMesa.length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido lançado {mesaAtual.tipo === "entrega" ? "nesta entrega" : mesaAtual.tipo === "balcao" ? "neste balcão" : "nesta mesa"} ainda.</p>}
             <div style={{ display: "grid", gap: 8 }}>{pedidosDaMesa.map((p: any) => cartaoPedido(p, false, true))}</div>
           </div>
-          {mesaAtual.estado === "aberta" && <div className="modal-dono-coluna">
-            {montadorPedido(true)}
-          </div>}
         </div>
         <div className="modal-dono-rodape">
           {mesaAtual.estado === "aberta" && <button style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
@@ -156,6 +154,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       </>}
     </section>
   </div>}
+  {modalNovoPedidoPdv()}
   </>;
   const listaCardapio = <section className="cartao pdv-rolagem" style={{ padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
