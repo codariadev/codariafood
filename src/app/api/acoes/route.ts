@@ -6,8 +6,10 @@ import { avisar } from "@/lib/eventos";
 import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
 import { agendarSincronia, enderecoValido, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
 import { assinaturaAtual, bloqueioAssinatura } from "@/lib/assinatura";
+import { agendarPagamentos, conferirPagamentos, criarCobrancaMensalidade, pagamentosConfigurado } from "@/lib/pagamentos";
 
 agendarSincronia();
+agendarPagamentos();
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
 const texto = (v: unknown, max = 80) => String(v || "").trim().slice(0, max);
@@ -37,7 +39,7 @@ export async function POST(req: NextRequest) {
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem", "pagamentos_criar_cobranca", "pagamentos_conferir"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
   if (["abrir_mesa", "criar_pedido", "abrir_turno"].includes(acao)) {
     const bloqueio = bloqueioAssinatura();
@@ -137,8 +139,10 @@ export async function POST(req: NextRequest) {
       const cfgEnviada = (corpo.config || {}) as Record<string, unknown>;
       const atualCfg = (chave: string) => (db.prepare("SELECT valor FROM configuracoes WHERE chave=?").get(chave) as { valor: string } | undefined)?.valor || "";
       const mexeSensivel = ("sincronia_ativa" in cfgEnviada && texto(cfgEnviada.sincronia_ativa, 40) !== (atualCfg("sincronia_ativa") || "nao"))
-        || ("sincronia_endereco" in cfgEnviada && texto(cfgEnviada.sincronia_endereco, 500).replace(/\/+$/, "") !== atualCfg("sincronia_endereco"))
-        || Boolean(String(cfgEnviada.sincronia_chave || "").trim());
+        || ("sincronia_endereco" in cfgEnviada && texto(cfgEnviada.sincronia_endereco, 500).replace(/\/+$/, "") !== (process.env.CODARIAFOOD_SINCRONIA_URL || atualCfg("sincronia_endereco")))
+        || Boolean(String(cfgEnviada.sincronia_chave || "").trim())
+        || ("pagamentos_endereco" in cfgEnviada && texto(cfgEnviada.pagamentos_endereco, 500).replace(/\/+$/, "") !== (process.env.CODARIA_PAGAMENTOS_URL || atualCfg("pagamentos_endereco")))
+        || Boolean(String(cfgEnviada.pagamentos_chave || "").trim());
       if (novaSenhaMestre && novaSenhaMestre.length < 8) return erro("A senha mestre deve ter pelo menos 8 caracteres");
       if (hashMestre && (mexeSensivel || novaSenhaMestre)) {
         const origemMestre = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -180,7 +184,18 @@ export async function POST(req: NextRequest) {
           db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, pasta);
           continue;
         }
-        if (chave === "sincronia_tem_chave") continue;
+        if (["sincronia_tem_chave", "pagamentos_tem_chave", "pagamentos_configurada", "senha_mestre_definida"].includes(chave)) continue;
+        if (chave === "pagamentos_endereco") {
+          const endereco = texto(valor, 500).replace(/\/+$/, "");
+          if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da cobrança da Codaria começando com https://");
+          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, endereco);
+          continue;
+        }
+        if (chave === "pagamentos_chave") {
+          const chaveAcesso = String(valor || "").trim().slice(0, 300);
+          if (chaveAcesso) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso);
+          continue;
+        }
         if (chave === "sincronia_endereco") {
           const endereco = texto(valor, 500).replace(/\/+$/, "");
           if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da sincronia começando com https://");
@@ -219,6 +234,17 @@ export async function POST(req: NextRequest) {
       respostaExtra = { backup: destino };
     } else if (acao === "sincronizar_agora") {
       respostaExtra = { sincronia_resultado: await sincronizarAgora() };
+      if (pagamentosConfigurado()) {
+        try { respostaExtra.pagamentos_resultado = await conferirPagamentos(); } catch { respostaExtra.pagamentos_resultado = { configurada: true, erro: "Não foi possível conferir a cobrança com a Codaria agora" }; }
+      }
+    } else if (acao === "pagamentos_criar_cobranca") {
+      const metodo = texto(corpo.metodo, 20);
+      if (!["cartao", "boleto", "ambos"].includes(metodo || "ambos")) return erro("Escolha cartão, boleto ou os dois para pagar a mensalidade");
+      const referencia = texto(corpo.referencia, 80);
+      if (referencia && !/^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$/.test(referencia)) return erro("Referência da cobrança inválida");
+      respostaExtra = { cobranca: await criarCobrancaMensalidade((metodo || "ambos") as "cartao" | "boleto" | "ambos", referencia || undefined) };
+    } else if (acao === "pagamentos_conferir") {
+      respostaExtra = { pagamentos_resultado: await conferirPagamentos() };
     } else if (acao === "restaurar_nuvem") {
       const hashMestreRestaurar = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
       if (hashMestreRestaurar && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreRestaurar)) return erro("Restaurar a cópia da nuvem só com a senha mestre da Codaria. Nada foi alterado.", 403);
@@ -566,7 +592,7 @@ export async function POST(req: NextRequest) {
     } else return erro("Ação desconhecida");
   } catch (e) {
     const mensagem = e instanceof Error ? e.message : "Erro ao salvar";
-    return erro(mensagem, mensagem.includes("operação em andamento") ? 409 : 500);
+    return erro(mensagem, mensagem.includes("operação em andamento") || mensagem.includes("ainda não foi configurada") ? 409 : mensagem.includes("Sem internet") ? 502 : 500);
   }
   avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
   return NextResponse.json({ ...estado(usuarioPainel), assinatura: assinaturaAtual(), ...respostaExtra });

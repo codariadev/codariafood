@@ -154,6 +154,8 @@ function semear() {
     sincronia_ativa: "nao",
     sincronia_endereco: "",
     sincronia_chave: "",
+    pagamentos_endereco: "",
+    pagamentos_chave: "",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
   registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
@@ -174,7 +176,7 @@ db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_auto
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_pasta','')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('backup_retencao_dias','14')").run();
 db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES('url_apk_garcom',?)").run(process.env.CODARIAFOOD_APK_URL || "");
-for (const chave of ["sincronia_ativa", "sincronia_endereco", "sincronia_chave"]) db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES(?,'')").run(chave);
+for (const chave of ["sincronia_ativa", "sincronia_endereco", "sincronia_chave", "pagamentos_endereco", "pagamentos_chave"]) db.prepare("INSERT OR IGNORE INTO configuracoes(chave,valor) VALUES(?,'')").run(chave);
 if (!configValor("sincronia_ativa")) db.prepare("UPDATE configuracoes SET valor='nao' WHERE chave='sincronia_ativa'").run();
 if (!db.prepare("SELECT valor FROM configuracoes WHERE chave='primeiro_uso_concluido'").get()) {
   const nomeCasa = configValor("nome_estabelecimento", "CodariaFood");
@@ -414,6 +416,7 @@ export function estado(usuario: Usuario) {
   const config: Record<string, string> = {};
   for (const [chave, valor] of Object.entries(configBruta)) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
+    if (chave.startsWith("pagamentos_") && chave !== "pagamentos_endereco") continue;
     if (chave.startsWith("assinatura_")) continue;
     if (chave === "senha_mestre_hash") continue;
     config[chave] = valor;
@@ -422,6 +425,9 @@ export function estado(usuario: Usuario) {
   config.sincronia_endereco = process.env.CODARIAFOOD_SINCRONIA_URL || configBruta.sincronia_endereco || "";
   config.senha_mestre_definida = configBruta.senha_mestre_hash ? "sim" : "nao";
   config.sincronia_tem_chave = process.env.CODARIAFOOD_SINCRONIA_CHAVE || configBruta.sincronia_chave ? "sim" : "nao";
+  config.pagamentos_endereco = process.env.CODARIA_PAGAMENTOS_URL || configBruta.pagamentos_endereco || "";
+  config.pagamentos_tem_chave = process.env.CODARIA_PAGAMENTOS_CHAVE || configBruta.pagamentos_chave ? "sim" : "nao";
+  config.pagamentos_configurada = config.pagamentos_endereco && config.pagamentos_tem_chave === "sim" ? "sim" : "nao";
   const pedidosBrutos = db.prepare(`SELECT p.*, g.nome AS garcom_nome, pp.nome AS preparo_por_nome, fp.nome AS finalizado_por_nome, ep.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios pp ON pp.id=p.preparo_por LEFT JOIN usuarios fp ON fp.id=p.finalizado_por LEFT JOIN usuarios ep ON ep.id=p.entregue_por WHERE p.estado<>'entregue' OR p.entregue_em >= datetime('now','-1 day') ORDER BY p.id`).all() as any[];
   const itensPedido = db.prepare("SELECT * FROM pedido_itens ORDER BY id").all() as any[];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itensPedido.filter((i) => i.pedido_id === p.id) }));
@@ -454,7 +460,24 @@ export function estado(usuario: Usuario) {
     versao_nova: configBruta.sincronia_versao_nova || "",
     registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
   };
-  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos(), sincronia };
+  const pagamentos = {
+    configurada: config.pagamentos_configurada === "sim",
+    endereco: config.pagamentos_endereco,
+    tem_chave: config.pagamentos_tem_chave === "sim",
+    ultima_conferencia: configBruta.pagamentos_ultima_conferencia || "",
+    erro: configBruta.pagamentos_erro || "",
+    cobranca: configBruta.pagamentos_cobranca_referencia ? {
+      referencia: configBruta.pagamentos_cobranca_referencia,
+      tipo: configBruta.pagamentos_cobranca_tipo || "mensalidade",
+      metodo: configBruta.pagamentos_cobranca_metodo || "ambos",
+      status: configBruta.pagamentos_cobranca_status || "",
+      valor_centavos: Number(configBruta.pagamentos_cobranca_valor_centavos || 0) || 0,
+      link_pagamento: configBruta.pagamentos_cobranca_link || "",
+      repetida: configBruta.pagamentos_cobranca_repetida === "sim",
+      atualizada_em: configBruta.pagamentos_cobranca_atualizada_em || "",
+    } : null,
+  };
+  return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos(), sincronia, pagamentos };
 }
 
 function inicioDoPeriodo(dias: number) {

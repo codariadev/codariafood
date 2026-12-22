@@ -537,6 +537,82 @@ await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 8 });
 await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 8 });
 await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 8 });
 afirmar(true, "liberada volta a abrir comanda normalmente");
+const { createHash, createHmac } = await import("node:crypto");
+const chavePagamentosTeste = "cp_chave-de-teste-pagamentos";
+const cobrancasApi = new Map();
+const noncesApi = new Set();
+let criadasApi = 0;
+let pagoApi = false;
+let assinaturasValidasApi = 0;
+const apiPagamentos = createServer((req, res) => {
+  let corpo = "";
+  req.on("data", (parte) => { corpo += parte; });
+  req.on("end", () => {
+    res.setHeader("Content-Type", "application/json");
+    const url = new URL(req.url, "http://127.0.0.1");
+    const timestamp = req.headers["x-codaria-timestamp"] || "";
+    const nonce = req.headers["x-codaria-nonce"] || "";
+    const hashCorpo = createHash("sha256").update(corpo).digest("hex");
+    const manifesto = [req.method, url.pathname, timestamp, nonce, hashCorpo].join("\n");
+    const esperada = createHmac("sha256", createHash("sha256").update(chavePagamentosTeste).digest("hex")).update(manifesto).digest("hex");
+    if (req.headers.authorization !== `Bearer ${chavePagamentosTeste}`) { res.statusCode = 401; return res.end(JSON.stringify({ erro: "chave errada" })); }
+    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) { res.statusCode = 401; return res.end(JSON.stringify({ erro: "fora da janela" })); }
+    if (!/^[A-Za-z0-9_-]{16,80}$/.test(nonce) || noncesApi.has(nonce)) { res.statusCode = 409; return res.end(JSON.stringify({ erro: "nonce repetido ou inválido" })); }
+    noncesApi.add(nonce);
+    if (req.headers["x-codaria-assinatura"] !== esperada) { res.statusCode = 401; return res.end(JSON.stringify({ erro: "assinatura não confere" })); }
+    assinaturasValidasApi += 1;
+    if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "POST") {
+      const dados = JSON.parse(corpo || "{}");
+      if (cobrancasApi.has(dados.referencia)) return res.end(JSON.stringify({ cobranca: { ...cobrancasApi.get(dados.referencia), repetida: true } }));
+      criadasApi += 1;
+      const cobranca = { referencia: dados.referencia, produto: "codariafood", tipo: dados.tipo, metodo: dados.metodo, status: "aguardando_pagamento", valor_centavos: 20000, link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/${dados.referencia}`, repetida: false };
+      cobrancasApi.set(dados.referencia, cobranca);
+      res.statusCode = 201;
+      return res.end(JSON.stringify({ cobranca }));
+    }
+    if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "GET") {
+      const cobranca = cobrancasApi.get(url.searchParams.get("referencia"));
+      if (!cobranca) { res.statusCode = 404; return res.end(JSON.stringify({ erro: "não encontrada" })); }
+      return res.end(JSON.stringify({ cobranca: { ...cobranca, status: pagoApi ? "paga" : cobranca.status } }));
+    }
+    if (url.pathname === "/pagamentos/v1/assinatura" && req.method === "GET") {
+      const aberta = [...cobrancasApi.values()][0];
+      return res.end(JSON.stringify({ assinatura: { produto: "codariafood", situacao: pagoApi ? "ativa" : "suspensa", plano: "essencial", valor_centavos: 20000, banco: "compartilhado", dia_vencimento: 10, dias_atraso: pagoApi ? 0 : 20, dias_suspensao: 15, link_pagamento: pagoApi ? "" : aberta?.link_pagamento || "", contrato: "teste" } }));
+    }
+    res.statusCode = 404;
+    return res.end(JSON.stringify({ erro: "rota desconhecida" }));
+  });
+});
+await new Promise((resolve) => apiPagamentos.listen(0, "127.0.0.1", resolve));
+const enderecoApi = `http://127.0.0.1:${apiPagamentos.address().port}`;
+await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: enderecoApi, pagamentos_chave: chavePagamentosTeste } }, 403);
+await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: enderecoApi, pagamentos_chave: chavePagamentosTeste }, senha_mestre: "errada" }, 403);
+const comPagamentos = await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: enderecoApi, pagamentos_chave: chavePagamentosTeste }, senha_mestre: "mestre-de-teste" });
+afirmar(comPagamentos.config.pagamentos_configurada === "sim" && comPagamentos.config.pagamentos_tem_chave === "sim" && !("pagamentos_chave" in comPagamentos.config), "endereço e chave da API central atrás da senha mestre, chave fora das telas");
+await agir(garcom.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" }, 403);
+await agir(garcom.cookie, { acao: "pagamentos_conferir" }, 403);
+const suspensaApi = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(suspensaApi.assinatura.estado === "suspensa" && suspensaApi.assinatura.suspensa === true && suspensaApi.pagamentos.configurada === true, "assinatura suspensa na API central suspende o caixa");
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 }, 402);
+const primeiraCobranca = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" });
+const segundaCobranca = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" });
+afirmar(criadasApi === 1 && primeiraCobranca.cobranca.referencia === segundaCobranca.cobranca.referencia && primeiraCobranca.cobranca.link_pagamento === segundaCobranca.cobranca.link_pagamento && segundaCobranca.cobranca.repetida === true, "criar cobrança duas vezes com a mesma referência gera uma só");
+afirmar(/^mensalidade-\d{4}-\d{2}$/.test(primeiraCobranca.cobranca.referencia) && primeiraCobranca.cobranca.valor_centavos === 20000 && primeiraCobranca.pagamentos.cobranca.status === "aguardando_pagamento", "cobrança da mensalidade com valor do CRM e link de pagamento");
+const aguardandoApi = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(aguardandoApi.assinatura.suspensa === true && aguardandoApi.pagamentos.cobranca.status === "aguardando_pagamento", "sem pagamento confirmado a suspensão continua");
+pagoApi = true;
+const reativadaApi = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(reativadaApi.pagamentos.cobranca.status === "paga" && reativadaApi.assinatura.suspensa === false && ["em_dia", "vencendo"].includes(reativadaApi.assinatura.estado), "pagamento confirmado na API reativa a assinatura");
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 });
+await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 9 });
+await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 9 });
+afirmar(true, "reativada volta a abrir comanda normalmente");
+const adulterada = await fetch(`${enderecoApi}/pagamentos/v1/assinatura`, { headers: { Authorization: `Bearer ${chavePagamentosTeste}`, "x-codaria-timestamp": String(Math.floor(Date.now() / 1000)), "x-codaria-nonce": "nonce-adulterado-123", "x-codaria-assinatura": "0".repeat(64) } });
+afirmar(adulterada.status === 401 && assinaturasValidasApi >= 5 && noncesApi.size >= 6, "toda chamada do cliente vai assinada com timestamp e nonce único");
+const semPagamentos = await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: "" }, senha_mestre: "mestre-de-teste" });
+afirmar(semPagamentos.config.pagamentos_configurada === "nao", "sem endereço configurado a cobrança volta ao fluxo anterior");
+await agir(dono.cookie, { acao: "pagamentos_conferir" }, 409);
+await new Promise((resolve) => apiPagamentos.close(resolve));
 await agir(dono.cookie, { acao: "salvar_config", config: { sincronia_ativa: "nao" }, senha_mestre: "mestre-de-teste" });
 await new Promise((resolve) => nuvem.close(resolve));
 console.log("Fluxo das fatias 1 e 2 com checkout, limpeza, PDV completo, painel do dono e rotas de teste aprovado");

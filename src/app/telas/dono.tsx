@@ -15,6 +15,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
+  const [metodoCobranca, setMetodoCobranca] = useState("ambos");
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
   useEffect(() => {
     if (modal !== "config-app") return;
@@ -583,13 +584,50 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <span>Suspensão após {estado.assinatura?.dias_suspensao ?? 15} dias de atraso, como no contrato. Comandas abertas sempre podem ser encerradas e os dados nunca são apagados.</span>
             {estado.assinatura?.ultima_conferencia && <span>Última conferência com a Codaria: {hora(estado.assinatura.ultima_conferencia)}</span>}
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-            {estado.assinatura?.link_pagamento && <a href={estado.assinatura.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar mensalidade</button></a>}
-            <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Assinatura conferida com a Codaria"); }}>Conferir agora</button>
+          {config.pagamentos_configurada === "sim" ? <div style={{ marginTop: 16, display: "grid", gap: 10 }}>
+            <strong>Cobrança da mensalidade</strong>
+            {estado.pagamentos?.cobranca ? <span style={{ color: "#cbd5e1" }}>
+              {estado.pagamentos.cobranca.status === "paga" ? "Mensalidade paga e confirmada." : estado.pagamentos.cobranca.status === "aguardando_pagamento" ? "Cobrança gerada, aguardando pagamento." : `Cobrança ${estado.pagamentos.cobranca.referencia}: ${estado.pagamentos.cobranca.status || "sem status"}.`}
+              {estado.pagamentos.cobranca.valor_centavos ? ` Valor: ${reais(estado.pagamentos.cobranca.valor_centavos)}.` : ""}
+            </span> : <span style={{ color: "#cbd5e1" }}>Gere a cobrança do mês e pague no cartão ou boleto. Gerar de novo no mesmo mês reaproveita a mesma cobrança, sem duplicar.</span>}
+            {estado.pagamentos?.erro && <p style={{ color: "#fca5a5", margin: 0 }}>{estado.pagamentos.erro}</p>}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+              <label>Pagar com<select value={metodoCobranca} onChange={(e) => setMetodoCobranca(e.target.value)}>
+                <option value="ambos">Cartão ou boleto</option>
+                <option value="cartao">Só cartão</option>
+                <option value="boleto">Só boleto</option>
+              </select></label>
+              <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: metodoCobranca }, "Cobrança da mensalidade pronta para pagar"); }}>Gerar cobrança do mês</button>
+              {(estado.pagamentos?.cobranca?.link_pagamento && estado.pagamentos.cobranca.status !== "paga") ? <a href={estado.pagamentos.cobranca.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar mensalidade</button></a> : estado.assinatura?.link_pagamento ? <a href={estado.assinatura.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar mensalidade</button></a> : null}
+              <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Pagamento conferido com a Codaria"); }}>Já paguei, conferir</button>
+            </div>
+            <p style={{ color: "#9ca3af", margin: 0 }}>Depois de pagar, toque em conferir: a confirmação libera a assinatura aqui. Sem internet, o sistema segue com a última informação conhecida e nada para na operação.</p>
+          </div> : <div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
+              {estado.assinatura?.link_pagamento && <a href={estado.assinatura.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar mensalidade</button></a>}
+              <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Assinatura conferida com a Codaria"); }}>Conferir agora</button>
+            </div>
+            <p style={{ color: "#9ca3af" }}>A conferência usa a mesma conexão da cópia na nuvem e a mesma chave do restaurante. Sem internet, o sistema segue com a última informação conhecida.</p>
+          </div>}
+          <div style={{ marginTop: 20, borderTop: "1px solid #334155", paddingTop: 16, display: "grid", gap: 10 }}>
+            <strong>Conexão de cobrança da Codaria</strong>
+            <span style={{ color: "#9ca3af" }}>{config.pagamentos_configurada === "sim" ? "Conectada: a cobrança do mês é gerada e conferida direto com a Codaria." : "Ainda não conectada. O endereço e a chave vêm da Codaria na implantação; sem eles, vale o acompanhamento pela cópia na nuvem, como antes."} Depois de colocados, só mudam com a senha mestre da Codaria; a chave nunca aparece nas telas da equipe.</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+              <label>Endereço da cobrança<input placeholder="https://..." value={config.pagamentos_endereco || ""} onChange={(e) => setConfig({ ...config, pagamentos_endereco: e.target.value })} /></label>
+              <label>Chave de cobrança do restaurante<input type="password" autoComplete="off" placeholder={config.pagamentos_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.pagamentos_chave || ""} onChange={(e) => setConfig({ ...config, pagamentos_chave: e.target.value })} /></label>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+              {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
+              <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="new-password" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button className="secundario" onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Conexão de cobrança salva"); if (dados) { setConfig({ ...dados.config, pagamentos_chave: "", sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar conexão</button>
+              {config.pagamentos_configurada === "sim" && <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Assinatura conferida com a Codaria"); }}>Conferir assinatura</button>}
+            </div>
           </div>
-          <p style={{ color: "#9ca3af" }}>A conferência usa a mesma conexão da cópia na nuvem e a mesma chave do restaurante. Sem internet, o sistema segue com a última informação conhecida.</p>
         </div>, 760)}
-        {modal === "config-sincronia" && janela("Cópia na nuvem", <div>
+        
+{modal === "config-sincronia" && janela("Cópia na nuvem", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>O caixa continua funcionando sem internet, do mesmo jeito. Quando a internet volta, o sistema envia sozinho uma cópia dos dados e os registros novos para a nuvem. Se o computador quebrar, essa cópia recupera o restaurante numa instalação nova.</p>
           <p style={{ fontWeight: 800, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>
             {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
