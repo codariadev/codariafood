@@ -642,6 +642,11 @@ afirmar(assinaturaAtiva.assinatura.mensalidade_status === "assinatura_ativa" && 
 const criadasAntesAtiva = criadasApi;
 await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "cartao" });
 afirmar(criadasApi === criadasAntesAtiva, "assinatura ativa não gera cobrança nova da mesma competência");
+statusCobrancaApi = "aguardando_pagamento";
+assinaturaAtivaApi = false;
+assinaturaApiExtra = { ...assinaturaApiExtra, situacao: "aguardando_assinatura", status: "aguardando_pagamento", assinatura_ativa: false };
+const aguardandoAssinatura = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(aguardandoAssinatura.assinatura.mensalidade_status === "aguardando_pagamento" && aguardandoAssinatura.assinatura.assinatura_ativa === false && aguardandoAssinatura.assinatura.mensalidade_pagavel === true, "recorrente sem cartão fica aguardando assinatura, nunca ativa");
 statusCobrancaApi = "cancelada";
 assinaturaAtivaApi = false;
 assinaturaApiExtra = { competencia: "2027-02", vencimento: "2027-02-10", modo_pagamento: "manual", status: "cancelada", assinatura_ativa: false, link_pagamento: "https://exemplo.invalid/cancelada" };

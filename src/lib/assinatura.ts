@@ -8,7 +8,7 @@ export function normalizarStatusMensalidade(valor: unknown, opcoes: { assinatura
   const mapa: Record<string, string> = { baixa_externa: "paga_externa", pago: "paga", paid: "paga", substituido: "substituida", replaced: "substituida", cancelado: "cancelada", canceled: "cancelada", cancelled: "cancelada", encerrado: "encerrada" };
   const status = mapa[texto] || texto;
   if (STATUS_MENSALIDADE_QUITADA.includes(status) || ["substituida", "cancelada", "encerrada"].includes(status)) return status;
-  if (opcoes.assinaturaAtiva === true || (status === "ativa" && modoPagamentoValido(opcoes.modoPagamento) === "recorrente")) return "assinatura_ativa";
+  if (opcoes.assinaturaAtiva === true) return "assinatura_ativa";
   return status;
 }
 export function competenciaValida(valor: unknown) {
@@ -93,12 +93,12 @@ export function registrarAssinatura(dados: any) {
   if (dados.modo_pagamento !== undefined) gravar("assinatura_modo_pagamento", modoPagamentoValido(dados.modo_pagamento));
   const statusBruto = dados.mensalidade_status ?? dados.status_cobranca ?? dados.cobranca_status ?? dados.status;
   const mensalidadeStatus = normalizarStatusMensalidade(statusBruto ?? "", { assinaturaAtiva: dados.assinatura_ativa, modoPagamento: dados.modo_pagamento ?? configValor("assinatura_modo_pagamento", "") });
-  if (statusBruto !== undefined || dados.assinatura_ativa === true) gravar("assinatura_mensalidade_status", mensalidadeStatus);
+  if (statusBruto !== undefined || dados.assinatura_ativa !== undefined) gravar("assinatura_mensalidade_status", mensalidadeStatus);
   if (STATUS_MENSALIDADE_NAO_PAGAVEL.includes(mensalidadeStatus)) gravar("assinatura_link_pagamento", "");
   if (dados.dias_suspensao !== undefined) gravar("assinatura_dias_suspensao", String(Math.max(0, Math.min(90, Math.round(Number(dados.dias_suspensao) || 15)))));
   if (dados.dias_atraso !== undefined) gravar("assinatura_dias_atraso", String(Math.max(0, Math.min(3650, Math.round(Number(dados.dias_atraso) || 0)))));
   if (dados.dia_vencimento !== undefined) gravar("assinatura_dia_vencimento", String(Math.max(0, Math.min(31, Math.round(Number(dados.dia_vencimento) || 0)))));
-  if (dados.situacao !== undefined) gravar("assinatura_situacao", ["ativa", "atrasada", "suspensa", "cancelada"].includes(texto(dados.situacao, 20)) ? texto(dados.situacao, 20) : "ativa");
+  if (dados.situacao !== undefined) gravar("assinatura_situacao", ["ativa", "aguardando_assinatura", "atrasada", "suspensa", "cancelada"].includes(texto(dados.situacao, 30)) ? texto(dados.situacao, 30) : "");
   if (dados.link_pagamento !== undefined) {
     const link = texto(dados.link_pagamento, 500);
     const statusGuardado = normalizarStatusMensalidade(configValor("assinatura_mensalidade_status", ""), { modoPagamento: configValor("assinatura_modo_pagamento", "") });

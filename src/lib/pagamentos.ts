@@ -148,7 +148,7 @@ export async function conferirAssinaturaPagamentos() {
       vencimento: assinatura.vencimento !== undefined ? (vencimento && competenciaValida(vencimento) === competencia ? vencimento : "") : vencimentoConhecido ? undefined : "",
       competencia: assinatura.competencia !== undefined || assinatura.vencimento !== undefined ? competencia : vencimentoConhecido ? undefined : "",
       modo_pagamento: assinatura.modo_pagamento,
-      mensalidade_status: statusBruto !== undefined || assinatura.assinatura_ativa === true ? mensalidadeStatus : undefined,
+      mensalidade_status: statusBruto !== undefined || assinatura.assinatura_ativa !== undefined ? mensalidadeStatus : undefined,
       dias_suspensao: assinatura.dias_suspensao,
       dias_atraso: assinatura.dias_atraso,
       dia_vencimento: assinatura.dia_vencimento,
