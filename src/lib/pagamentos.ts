@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { configValor, db, registrar } from "@/lib/db";
-import { assinaturaAtual, registrarAssinatura } from "@/lib/assinatura";
+import { STATUS_MENSALIDADE_NAO_PAGAVEL, STATUS_MENSALIDADE_QUITADA, assinaturaAtual, competenciaValida, modoPagamentoValido, normalizarStatusMensalidade, registrarAssinatura, vencimentoValido } from "@/lib/assinatura";
 import { enderecoValido } from "@/lib/sincronia";
 
 export type MetodoCobranca = "cartao" | "boleto" | "ambos";
@@ -27,16 +27,30 @@ function linkValido(link: string) {
 export function cobrancaAtual() {
   const referencia = configValor("pagamentos_cobranca_referencia", "");
   if (!referencia) return null;
+  const status = normalizarStatusMensalidade(configValor("pagamentos_cobranca_status", ""), { modoPagamento: configValor("pagamentos_cobranca_modo_pagamento", "") });
+  const pagavel = !STATUS_MENSALIDADE_NAO_PAGAVEL.includes(status);
   return {
     referencia,
     tipo: configValor("pagamentos_cobranca_tipo", "mensalidade"),
     metodo: configValor("pagamentos_cobranca_metodo", "ambos"),
-    status: configValor("pagamentos_cobranca_status", ""),
+    status,
+    pagavel,
+    assinatura_ativa: status === "assinatura_ativa",
+    competencia: competenciaValida(configValor("pagamentos_cobranca_competencia", "")) || competenciaDaReferencia(referencia),
+    vencimento: vencimentoValido(configValor("pagamentos_cobranca_vencimento", "")),
+    modo_pagamento: modoPagamentoValido(configValor("pagamentos_cobranca_modo_pagamento", "")),
     valor_centavos: Number(configValor("pagamentos_cobranca_valor_centavos", "0")) || 0,
-    link_pagamento: configValor("pagamentos_cobranca_link", ""),
+    link_pagamento: pagavel ? configValor("pagamentos_cobranca_link", "") : "",
     repetida: configValor("pagamentos_cobranca_repetida", "") === "sim",
     atualizada_em: configValor("pagamentos_cobranca_atualizada_em", ""),
   };
+}
+function competenciaDaReferencia(referencia: string) {
+  const achado = String(referencia || "").match(/^mensalidade-(\d{4}-\d{2})$/);
+  return achado ? competenciaValida(achado[1]) : "";
+}
+function limparCobranca() {
+  for (const chave of ["referencia", "tipo", "metodo", "status", "competencia", "vencimento", "modo_pagamento", "valor_centavos", "link", "repetida", "atualizada_em"]) gravarConfig(`pagamentos_cobranca_${chave}`, "");
 }
 export function estadoPagamentos() {
   return {
@@ -88,47 +102,63 @@ async function chamarPagamentos(caminho: string, metodo: string, corpo?: unknown
 }
 function registrarCobranca(cobranca: any) {
   if (!cobranca || typeof cobranca !== "object" || !cobranca.referencia) throw new Error("A cobrança da Codaria respondeu sem os dados da cobrança. Tente conferir de novo.");
-  const link = String(cobranca.link_pagamento || "").trim().slice(0, 500);
-  gravarConfig("pagamentos_cobranca_referencia", String(cobranca.referencia).slice(0, 80));
+  const referencia = String(cobranca.referencia).slice(0, 80);
+  const status = normalizarStatusMensalidade(cobranca.mensalidade_status ?? cobranca.status ?? "", { assinaturaAtiva: cobranca.assinatura_ativa, modoPagamento: cobranca.modo_pagamento });
+  const pagavel = !STATUS_MENSALIDADE_NAO_PAGAVEL.includes(status);
+  const link = pagavel ? String(cobranca.link_pagamento || "").trim().slice(0, 500) : "";
+  const competencia = competenciaValida(cobranca.competencia) || competenciaDaReferencia(referencia);
+  const vencimento = vencimentoValido(cobranca.vencimento);
+  gravarConfig("pagamentos_cobranca_referencia", referencia);
   gravarConfig("pagamentos_cobranca_tipo", String(cobranca.tipo || "mensalidade").slice(0, 30));
   gravarConfig("pagamentos_cobranca_metodo", String(cobranca.metodo || "ambos").slice(0, 20));
-  gravarConfig("pagamentos_cobranca_status", String(cobranca.status || "").slice(0, 40));
+  gravarConfig("pagamentos_cobranca_status", status);
+  gravarConfig("pagamentos_cobranca_competencia", competencia);
+  gravarConfig("pagamentos_cobranca_vencimento", vencimento && competenciaValida(vencimento) === competencia ? vencimento : "");
+  gravarConfig("pagamentos_cobranca_modo_pagamento", modoPagamentoValido(cobranca.modo_pagamento));
   gravarConfig("pagamentos_cobranca_valor_centavos", String(Math.max(0, Math.round(Number(cobranca.valor_centavos) || 0))));
   gravarConfig("pagamentos_cobranca_link", linkValido(link) ? link : "");
   gravarConfig("pagamentos_cobranca_repetida", cobranca.repetida ? "sim" : "nao");
   gravarConfig("pagamentos_cobranca_atualizada_em", new Date().toISOString());
-  if (linkValido(link) && cobranca.status !== "paga") registrarAssinatura({ link_pagamento: link });
-  if (cobranca.status === "paga") registrarAssinatura({ link_pagamento: "" });
+  const competenciaVigente = assinaturaAtual().competencia;
+  if (!competencia || !competenciaVigente || competencia === competenciaVigente) registrarAssinatura({
+    mensalidade_status: status,
+    ...(competencia ? { competencia } : {}),
+    ...(vencimento && competenciaValida(vencimento) === competencia ? { vencimento } : {}),
+    ...(modoPagamentoValido(cobranca.modo_pagamento) ? { modo_pagamento: cobranca.modo_pagamento } : {}),
+    link_pagamento: pagavel && linkValido(link) ? link : "",
+  });
   return cobrancaAtual();
-}
-function vencimentoDaApi(dados: any) {
-  const dia = Math.min(28, Math.max(1, Math.round(Number(dados.dia_vencimento) || 0)));
-  if (!dia) return "";
-  const hoje = new Date();
-  const diasAtraso = Math.max(0, Math.round(Number(dados.dias_atraso) || 0));
-  const data = diasAtraso > 0
-    ? new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - diasAtraso)
-    : new Date(hoje.getFullYear(), hoje.getMonth() + (hoje.getDate() > dia ? 1 : 0), dia);
-  const iso = (n: number) => String(n).padStart(2, "0");
-  return `${data.getFullYear()}-${iso(data.getMonth() + 1)}-${iso(data.getDate())}`;
 }
 export async function conferirAssinaturaPagamentos() {
   try {
     const dados = await chamarPagamentos("/pagamentos/v1/assinatura", "GET");
     const assinatura = dados?.assinatura;
     if (!assinatura) throw new Error("A cobrança da Codaria respondeu sem os dados da assinatura.");
+    const competencia = competenciaValida(assinatura.competencia) || competenciaValida(assinatura.vencimento);
+    const vencimento = vencimentoValido(assinatura.vencimento);
+    const statusBruto = assinatura.mensalidade_status ?? assinatura.status_cobranca ?? assinatura.cobranca_status ?? assinatura.status;
+    const mensalidadeStatus = normalizarStatusMensalidade(statusBruto ?? "", { assinaturaAtiva: assinatura.assinatura_ativa, modoPagamento: assinatura.modo_pagamento });
+    const vencimentoConhecido = configValor("assinatura_vencimento_fonte", "") === "crm" && (!competencia || competencia === assinaturaAtual().competencia);
     registrarAssinatura({
       plano: assinatura.plano,
+      plano_nome: assinatura.plano_nome,
       valor_centavos: assinatura.valor_centavos,
       banco: assinatura.banco,
-      vencimento: vencimentoDaApi(assinatura),
+      banco_valor_centavos: assinatura.banco_valor_centavos,
+      vencimento: assinatura.vencimento !== undefined ? (vencimento && competenciaValida(vencimento) === competencia ? vencimento : "") : vencimentoConhecido ? undefined : "",
+      competencia: assinatura.competencia !== undefined || assinatura.vencimento !== undefined ? competencia : vencimentoConhecido ? undefined : "",
+      modo_pagamento: assinatura.modo_pagamento,
+      mensalidade_status: statusBruto !== undefined || assinatura.assinatura_ativa === true ? mensalidadeStatus : undefined,
       dias_suspensao: assinatura.dias_suspensao,
       dias_atraso: assinatura.dias_atraso,
       dia_vencimento: assinatura.dia_vencimento,
       situacao: assinatura.situacao,
-      link_pagamento: assinatura.link_pagamento || "",
+      link_pagamento: STATUS_MENSALIDADE_NAO_PAGAVEL.includes(mensalidadeStatus) ? "" : assinatura.link_pagamento,
       contrato: assinatura.contrato,
     });
+    const competenciaVigente = assinaturaAtual().competencia;
+    const cobranca = cobrancaAtual();
+    if (competenciaVigente && cobranca && cobranca.tipo === "mensalidade" && cobranca.competencia && cobranca.competencia !== competenciaVigente) limparCobranca();
     return assinaturaAtual();
   } catch (e) {
     marcarErro(e instanceof Error ? e.message : "Não foi possível conferir a assinatura com a Codaria");
@@ -136,14 +166,38 @@ export async function conferirAssinaturaPagamentos() {
   }
 }
 export function referenciaMensalidade() {
-  const vencimento = assinaturaAtual().vencimento;
-  if (/^\d{4}-\d{2}/.test(vencimento)) return `mensalidade-${vencimento.slice(0, 7)}`;
+  const assinatura = assinaturaAtual();
+  const competencia = assinatura.competencia || competenciaValida(assinatura.vencimento);
+  if (competencia) return `mensalidade-${competencia}`;
   const hoje = new Date();
   return `mensalidade-${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
 }
-export async function criarCobrancaMensalidade(metodo: MetodoCobranca = "ambos", referencia = referenciaMensalidade()) {
+let criacaoEmAndamento: Promise<any> | null = null;
+export function criarCobrancaMensalidade(metodo: MetodoCobranca = "ambos", referenciaInformada?: string) {
+  if (!criacaoEmAndamento) criacaoEmAndamento = criarCobrancaMensalidadeInterna(metodo, referenciaInformada).finally(() => { criacaoEmAndamento = null; });
+  return criacaoEmAndamento;
+}
+async function criarCobrancaMensalidadeInterna(metodo: MetodoCobranca = "ambos", referenciaInformada?: string) {
   try {
-    const dados = await chamarPagamentos("/pagamentos/v1/cobrancas", "POST", { referencia, tipo: "mensalidade", metodo });
+    await conferirAssinaturaPagamentos().catch(() => null);
+    const assinatura = assinaturaAtual();
+    const referencia = referenciaInformada || referenciaMensalidade();
+    const competencia = competenciaDaReferencia(referencia) || assinatura.competencia;
+    const mesmaCompetencia = !assinatura.competencia || !competencia || assinatura.competencia === competencia;
+    const statusConhecido = mesmaCompetencia ? assinatura.mensalidade_status : "";
+    const cobrancaConhecida = cobrancaAtual();
+    if (STATUS_MENSALIDADE_QUITADA.includes(statusConhecido) || (cobrancaConhecida?.referencia === referencia && STATUS_MENSALIDADE_QUITADA.includes(cobrancaConhecida.status))) {
+      if (cobrancaConhecida?.referencia === referencia) return cobrancaConhecida;
+      throw new Error(statusConhecido === "assinatura_ativa" ? "A assinatura no cartão já está ativa. Não precisa pagar de novo." : "Esta mensalidade já está paga. Não precisa pagar de novo.");
+    }
+    const modo = assinatura.modo_pagamento;
+    const metodoFinal: MetodoCobranca = modo === "recorrente" ? "cartao" : metodo;
+    const vencimento = mesmaCompetencia && assinatura.vencimento && competenciaValida(assinatura.vencimento) === competencia ? assinatura.vencimento : "";
+    const corpo: Record<string, string> = { referencia, tipo: "mensalidade", metodo: metodoFinal };
+    if (competencia) corpo.competencia = competencia;
+    if (vencimento) corpo.vencimento = vencimento;
+    if (modo) corpo.modo_pagamento = modo;
+    const dados = await chamarPagamentos("/pagamentos/v1/cobrancas", "POST", corpo);
     const cobranca = registrarCobranca(dados?.cobranca);
     registrar("pagamentos_cobranca", null, `Cobrança da mensalidade ${referencia} ${cobranca?.repetida ? "já existia e foi reaproveitada" : "criada"} na Codaria (${cobranca?.status || "sem status"})`);
     return cobranca;
@@ -157,16 +211,17 @@ export async function consultarCobrancaPagamentos(referencia = cobrancaAtual()?.
   try {
     const dados = await chamarPagamentos(`/pagamentos/v1/cobrancas?referencia=${encodeURIComponent(referencia)}`, "GET");
     const cobranca = registrarCobranca(dados?.cobranca);
-    if (cobranca?.status === "paga") await conferirAssinaturaPagamentos();
-    return cobranca;
+    if (cobranca && STATUS_MENSALIDADE_NAO_PAGAVEL.includes(cobranca.status)) await conferirAssinaturaPagamentos().catch(() => null);
+    return cobrancaAtual();
   } catch (e) {
     marcarErro(e instanceof Error ? e.message : "Não foi possível conferir a cobrança com a Codaria");
     throw e;
   }
 }
 export async function conferirPagamentos() {
-  const cobranca = await consultarCobrancaPagamentos();
-  if (cobranca?.status !== "paga") await conferirAssinaturaPagamentos();
+  await conferirAssinaturaPagamentos();
+  const cobranca = cobrancaAtual();
+  if (cobranca) await consultarCobrancaPagamentos(cobranca.referencia);
   return estadoPagamentos();
 }
 let agendado = false;

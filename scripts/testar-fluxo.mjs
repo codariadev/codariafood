@@ -543,6 +543,10 @@ const cobrancasApi = new Map();
 const noncesApi = new Set();
 let criadasApi = 0;
 let pagoApi = false;
+let assinaturaApiExtra = {};
+let statusCobrancaApi = null;
+let assinaturaAtivaApi = false;
+let ultimoCorpoCobranca = null;
 let assinaturasValidasApi = 0;
 const apiPagamentos = createServer((req, res) => {
   let corpo = "";
@@ -563,9 +567,10 @@ const apiPagamentos = createServer((req, res) => {
     assinaturasValidasApi += 1;
     if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "POST") {
       const dados = JSON.parse(corpo || "{}");
-      if (cobrancasApi.has(dados.referencia)) return res.end(JSON.stringify({ cobranca: { ...cobrancasApi.get(dados.referencia), repetida: true } }));
+      ultimoCorpoCobranca = dados;
+      if (cobrancasApi.has(dados.referencia)) return res.end(JSON.stringify({ cobranca: { ...cobrancasApi.get(dados.referencia), status: statusCobrancaApi || cobrancasApi.get(dados.referencia).status, assinatura_ativa: assinaturaAtivaApi, repetida: true } }));
       criadasApi += 1;
-      const cobranca = { referencia: dados.referencia, produto: "codariafood", tipo: dados.tipo, metodo: dados.metodo, status: "aguardando_pagamento", valor_centavos: 20000, link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/${dados.referencia}`, repetida: false };
+      const cobranca = { referencia: dados.referencia, produto: "codariafood", tipo: dados.tipo, metodo: dados.metodo, competencia: dados.competencia, vencimento: dados.vencimento, modo_pagamento: dados.modo_pagamento, status: statusCobrancaApi || "aguardando_pagamento", assinatura_ativa: assinaturaAtivaApi, valor_centavos: 20000, link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/${dados.referencia}`, repetida: false };
       cobrancasApi.set(dados.referencia, cobranca);
       res.statusCode = 201;
       return res.end(JSON.stringify({ cobranca }));
@@ -573,11 +578,11 @@ const apiPagamentos = createServer((req, res) => {
     if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "GET") {
       const cobranca = cobrancasApi.get(url.searchParams.get("referencia"));
       if (!cobranca) { res.statusCode = 404; return res.end(JSON.stringify({ erro: "não encontrada" })); }
-      return res.end(JSON.stringify({ cobranca: { ...cobranca, status: pagoApi ? "paga" : cobranca.status } }));
+      return res.end(JSON.stringify({ cobranca: { ...cobranca, status: statusCobrancaApi || (pagoApi ? "paga" : cobranca.status), assinatura_ativa: assinaturaAtivaApi } }));
     }
     if (url.pathname === "/pagamentos/v1/assinatura" && req.method === "GET") {
       const aberta = [...cobrancasApi.values()][0];
-      return res.end(JSON.stringify({ assinatura: { produto: "codariafood", situacao: pagoApi ? "ativa" : "suspensa", plano: "essencial", valor_centavos: 20000, banco: "compartilhado", dia_vencimento: 10, dias_atraso: pagoApi ? 0 : 20, dias_suspensao: 15, link_pagamento: pagoApi ? "" : aberta?.link_pagamento || "", contrato: "teste" } }));
+      return res.end(JSON.stringify({ assinatura: { produto: "codariafood", situacao: pagoApi ? "ativa" : "suspensa", plano: "essencial", valor_centavos: 20000, banco: "compartilhado", dia_vencimento: 10, dias_atraso: pagoApi ? 0 : 20, dias_suspensao: 15, link_pagamento: pagoApi ? "" : aberta?.link_pagamento || "", contrato: "teste", ...assinaturaApiExtra } }));
     }
     res.statusCode = 404;
     return res.end(JSON.stringify({ erro: "rota desconhecida" }));
@@ -607,6 +612,52 @@ await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 });
 await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 9 });
 await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 9 });
 afirmar(true, "reativada volta a abrir comanda normalmente");
+pagoApi = false;
+assinaturaApiExtra = { competencia: "2026-12", vencimento: "2026-12-10", modo_pagamento: "manual", status: "aguardando_pagamento", assinatura_ativa: false };
+const vigenteDezembro = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(vigenteDezembro.assinatura.competencia === "2026-12" && vigenteDezembro.assinatura.vencimento === "2026-12-10" && vigenteDezembro.assinatura.modo_pagamento === "manual" && !vigenteDezembro.pagamentos.cobranca, "competência vigente antiga limpa a cobrança de outro mês sem puxar o mês seguinte");
+const criadasAntesDezembro = criadasApi;
+const cobrancaDezembro = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "boleto" });
+afirmar(criadasApi === criadasAntesDezembro + 1 && ultimoCorpoCobranca.referencia === "mensalidade-2026-12" && ultimoCorpoCobranca.competencia === "2026-12" && ultimoCorpoCobranca.vencimento === "2026-12-10" && ultimoCorpoCobranca.modo_pagamento === "manual" && ultimoCorpoCobranca.metodo === "boleto" && cobrancaDezembro.cobranca.pagavel === true && Boolean(cobrancaDezembro.cobranca.link_pagamento), "manual envia competência, vencimento e modo da mensalidade vigente, sem virar assinatura");
+const repetidaDezembro = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "boleto" });
+afirmar(criadasApi === criadasAntesDezembro + 1 && repetidaDezembro.cobranca.referencia === "mensalidade-2026-12" && repetidaDezembro.cobranca.repetida === true && repetidaDezembro.cobranca.link_pagamento === cobrancaDezembro.cobranca.link_pagamento, "pendente válida aparece uma vez por competência, repetir reaproveita a mesma");
+statusCobrancaApi = "paga_externa";
+assinaturaApiExtra = { ...assinaturaApiExtra, status: "paga_externa", link_pagamento: "https://exemplo.invalid/pagar-de-novo" };
+const pagaExterna = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(pagaExterna.pagamentos.cobranca.status === "paga_externa" && pagaExterna.pagamentos.cobranca.pagavel === false && !pagaExterna.pagamentos.cobranca.link_pagamento && !pagaExterna.assinatura.link_pagamento && pagaExterna.assinatura.mensalidade_pagavel === false, "paga por fora não mostra botão Pagar de novo");
+const criadasAntesPagaExterna = criadasApi;
+await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" });
+afirmar(criadasApi === criadasAntesPagaExterna, "paga por fora não gera cobrança nova da mesma competência");
+statusCobrancaApi = "substituida";
+assinaturaApiExtra = { competencia: "2027-01", vencimento: "2027-01-10", modo_pagamento: "recorrente", status: "substituida", assinatura_ativa: false, link_pagamento: "https://exemplo.invalid/substituida" };
+const substituida = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(substituida.assinatura.mensalidade_status === "substituida" && substituida.assinatura.mensalidade_pagavel === false && !substituida.assinatura.link_pagamento, "substituída não é pagável");
+const cobrancaRecorrente = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "boleto" });
+afirmar(ultimoCorpoCobranca.referencia === "mensalidade-2027-01" && ultimoCorpoCobranca.competencia === "2027-01" && ultimoCorpoCobranca.vencimento === "2027-01-10" && ultimoCorpoCobranca.modo_pagamento === "recorrente" && ultimoCorpoCobranca.metodo === "cartao" && cobrancaRecorrente.cobranca.status === "substituida" && cobrancaRecorrente.cobranca.pagavel === false && !cobrancaRecorrente.cobranca.link_pagamento, "recorrente vai só no cartão conforme o modo do CRM e substituída segue sem link");
+statusCobrancaApi = "ativa";
+assinaturaAtivaApi = true;
+assinaturaApiExtra = { ...assinaturaApiExtra, status: "ativa", assinatura_ativa: true, link_pagamento: "https://exemplo.invalid/cadastrar-de-novo" };
+const assinaturaAtiva = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(assinaturaAtiva.assinatura.mensalidade_status === "assinatura_ativa" && assinaturaAtiva.assinatura.assinatura_ativa === true && assinaturaAtiva.pagamentos.cobranca.status === "assinatura_ativa" && assinaturaAtiva.pagamentos.cobranca.pagavel === false && !assinaturaAtiva.pagamentos.cobranca.link_pagamento && !assinaturaAtiva.assinatura.link_pagamento, "assinatura ativa no cartão não mostra botão Pagar de novo");
+const criadasAntesAtiva = criadasApi;
+await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "cartao" });
+afirmar(criadasApi === criadasAntesAtiva, "assinatura ativa não gera cobrança nova da mesma competência");
+statusCobrancaApi = "cancelada";
+assinaturaAtivaApi = false;
+assinaturaApiExtra = { competencia: "2027-02", vencimento: "2027-02-10", modo_pagamento: "manual", status: "cancelada", assinatura_ativa: false, link_pagamento: "https://exemplo.invalid/cancelada" };
+const cancelada = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(cancelada.assinatura.mensalidade_status === "cancelada" && cancelada.assinatura.mensalidade_pagavel === false && !cancelada.assinatura.link_pagamento && !cancelada.pagamentos.cobranca, "cancelada não é pagável e não mostra link");
+const cobrancaCancelada = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" });
+afirmar(ultimoCorpoCobranca.referencia === "mensalidade-2027-02" && ultimoCorpoCobranca.competencia === "2027-02" && ultimoCorpoCobranca.vencimento === "2027-02-10" && ultimoCorpoCobranca.modo_pagamento === "manual" && cobrancaCancelada.cobranca.status === "cancelada" && cobrancaCancelada.cobranca.pagavel === false && !cobrancaCancelada.cobranca.link_pagamento, "Pagar consulta a cobrança atual da competência e a cancelada segue sem link");
+statusCobrancaApi = null;
+assinaturaApiExtra = { competencia: "2027-03", modo_pagamento: "manual", status: "aguardando_pagamento", assinatura_ativa: false };
+const semVencimento = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(semVencimento.assinatura.competencia === "2027-03" && !semVencimento.assinatura.vencimento, "sem vencimento vindo do CRM o caixa não inventa vencimento");
+await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" });
+afirmar(ultimoCorpoCobranca.referencia === "mensalidade-2027-03" && ultimoCorpoCobranca.competencia === "2027-03" && !("vencimento" in ultimoCorpoCobranca) && ultimoCorpoCobranca.modo_pagamento === "manual", "referência estável pela competência, sem vencimento inventado no envio");
+assinaturaApiExtra = {};
+pagoApi = true;
+await agir(dono.cookie, { acao: "pagamentos_conferir" });
 const adulterada = await fetch(`${enderecoApi}/pagamentos/v1/assinatura`, { headers: { Authorization: `Bearer ${chavePagamentosTeste}`, "x-codaria-timestamp": String(Math.floor(Date.now() / 1000)), "x-codaria-nonce": "nonce-adulterado-123", "x-codaria-assinatura": "0".repeat(64) } });
 afirmar(adulterada.status === 401 && assinaturasValidasApi >= 5 && noncesApi.size >= 6, "toda chamada do cliente vai assinada com timestamp e nonce único");
 const semPagamentos = await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: "" }, senha_mestre: "mestre-de-teste" });
