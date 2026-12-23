@@ -584,7 +584,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </div>, 860)}
         {modal === "config-assinatura" && janela("Assinatura CodariaFood", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Plano, preço e banco vêm do painel da Codaria, igual ao Codaria SaaS: banco compartilhado incluso, banco dedicado opcional quando contratado. Aqui o dono só acompanha e paga.</p>
-          <p style={{ fontWeight: 800, fontSize: 19, color: estado.assinatura?.suspensa ? "#fca5a5" : estado.assinatura?.estado === "atrasada" || estado.assinatura?.estado === "vencendo" ? "#fde68a" : "#6ee7b7" }}>
+          <p style={{ fontWeight: 800, fontSize: 19, color: estado.assinatura?.suspensa || estado.assinatura?.estado === "atrasada" || estado.assinatura?.estado === "cancelada" ? "#fca5a5" : estado.assinatura?.estado === "vencendo" ? "#fde68a" : "#6ee7b7" }}>
             {estado.assinatura?.estado === "suspensa" ? "Assinatura suspensa por atraso" : estado.assinatura?.estado === "cancelada" ? "Assinatura cancelada" : estado.assinatura?.estado === "atrasada" ? `Mensalidade atrasada há ${estado.assinatura.dias_atraso} dia(s)` : estado.assinatura?.estado === "vencendo" ? `Mensalidade vence em ${estado.assinatura.dias_para_vencer} dia(s)` : estado.assinatura?.estado === "em_dia" ? "Assinatura em dia" : "Assinatura ainda não configurada pela Codaria"}
           </p>
           <div style={{ display: "grid", gap: 8, color: "#cbd5e1" }}>
