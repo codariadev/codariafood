@@ -98,7 +98,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [recibo, setRecibo] = useState<any>(null);
   const [primeiroUsoAberto, setPrimeiroUsoAberto] = useState<boolean | null>(null);
   const [primeiroUsoPasso, setPrimeiroUsoPasso] = useState(0);
-  const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
+  const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", itemCategoriaNova: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
   const sincronizandoRef = useRef(false);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
@@ -908,7 +908,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
   function abrirPrimeiroUso() {
     sessionStorage.removeItem("codariafood-primeiro-uso-pulado");
-    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
+    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", itemCategoriaNova: "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
     setPrimeiroUsoPasso(0);
     setPrimeiroUsoAberto(true);
   }
@@ -939,7 +939,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   async function adicionarItemPrimeiroUso() {
     const preco = Math.round(Number(String(primeiroUso.itemPreco).replace(",", ".")) * 100);
     if (!primeiroUso.itemNome.trim() || !preco) return setErro("Informe nome e preço do item");
-    const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: Number(primeiroUso.itemCategoria || estado.categorias[0]?.id), nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
+    let categoriaId = Number(primeiroUso.itemCategoria || estado.categorias[0]?.id);
+    if (!categoriaId) {
+      const nomeCategoria = String(primeiroUso.itemCategoriaNova || "").trim();
+      if (!nomeCategoria) return setErro("Informe o nome da primeira categoria do cardápio");
+      const criada = await agir({ acao: "salvar_categoria", nome: nomeCategoria }, "Categoria criada");
+      if (!criada) return;
+      categoriaId = Number(criada.categorias?.[criada.categorias.length - 1]?.id);
+      if (!categoriaId) return setErro("Não foi possível criar a categoria; tente de novo");
+    }
+    const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: categoriaId, nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
     if (dados) setPrimeiroUso({ ...primeiroUso, itemNome: "", itemPreco: "" });
   }
   const modalPrimeiroUso = mostrarPrimeiroUso ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Primeiro uso do CodariaFood">
@@ -962,9 +971,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <p style={{ color: "#9ca3af", gridColumn: "1 / -1" }}>A numeração continua de uma área para a outra. Dá para mudar depois em Configurações, Mesas e áreas.</p>
         </div>}
         {primeiroUsoPasso === 2 && <div>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Adicione os primeiros itens. O cardápio de exemplo pode ser editado ou excluído depois. Hoje há {estado.itens.length} item(ns) cadastrados.</p>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Adicione os primeiros itens do cardápio. Hoje há {estado.itens.length} item(ns) cadastrados.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 }}>
-            <label>Categoria<select value={primeiroUso.itemCategoria || estado.categorias[0]?.id || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoria: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+            {estado.categorias.length > 0 ? <label>Categoria<select value={primeiroUso.itemCategoria || estado.categorias[0]?.id || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoria: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label> : <label>Primeira categoria<input placeholder="Ex.: Pratos" value={primeiroUso.itemCategoriaNova || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoriaNova: e.target.value })} /></label>}
             <label>Nome do item<input placeholder="Ex.: Xis salada" value={primeiroUso.itemNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemNome: e.target.value })} /></label>
             <label>Preço em reais<input inputMode="decimal" placeholder="28,00" value={primeiroUso.itemPreco} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemPreco: e.target.value })} /></label>
           </div>

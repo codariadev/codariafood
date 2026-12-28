@@ -103,13 +103,16 @@ function semear() {
   try {
   const total = db.prepare("SELECT COUNT(*) AS n FROM usuarios").get() as { n: number };
   if (total.n > 0) { db.exec("COMMIT"); return; }
-  const usuarios: [string, Papel, string][] = [
-    ["Dono", "dono", "1000"],
-    ["Recepção", "recepcionista", "2000"],
-    ["Cozinha", "cozinha", "3000"],
-    ["Garçom 1", "garcom", "4001"],
-    ["Garçom 2", "garcom", "4002"],
-  ].map(([nome, papel, pin]) => [nome, papel, modoDemo() ? pin : randomBytes(24).toString("hex")] as [string, Papel, string]);
+  const demo = modoDemo();
+  const usuarios: [string, Papel, string][] = (demo
+    ? [
+        ["Dono", "dono", "1000"],
+        ["Recepção", "recepcionista", "2000"],
+        ["Cozinha", "cozinha", "3000"],
+        ["Garçom 1", "garcom", "4001"],
+        ["Garçom 2", "garcom", "4002"],
+      ] as [string, Papel, string][]
+    : [["Dono", "dono", randomBytes(24).toString("hex")]] as [string, Papel, string][]);
   for (const [nome, papel, pin] of usuarios) {
     db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,criado_em) VALUES(?,?,?,?)").run(nome, papel, hashPin(pin), agora());
   }
@@ -123,7 +126,7 @@ function semear() {
     ["Bebidas", [["Refrigerante lata", 700, "", "gelo"], ["Suco natural", 1200, "", "açúcar, gelo"]]],
     ["Sobremesas", [["Pudim", 1400, "calda extra", ""]]],
   ];
-  categorias.forEach(([nome, itens], ordem) => {
+  if (demo) categorias.forEach(([nome, itens], ordem) => {
     const r = db.prepare("INSERT INTO categorias(nome,ordem) VALUES(?,?)").run(nome, ordem);
     for (const [item, preco, opcionais, retiradas] of itens) {
       db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,vai_cozinha) VALUES(?,?,?,?,?,?)").run(r.lastInsertRowid, item, preco, opcionais, retiradas, nome === "Bebidas" ? 0 : 1);
@@ -162,7 +165,7 @@ function semear() {
     pagamentos_chave: "",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
-  registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
+  registrar("sistema_iniciado", null, demo ? "Base de demonstração criada com usuários, mesas e cardápio de exemplo" : "Base criada zerada: mesas livres, sem cardápio, equipe ou pedidos de exemplo");
   db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
