@@ -477,9 +477,13 @@ export function estado(usuario: Usuario) {
       modo_pagamento: configBruta.pagamentos_cobranca_modo_pagamento || "",
       valor_centavos: Number(configBruta.pagamentos_cobranca_valor_centavos || 0) || 0,
       link_pagamento: ["paga", "paga_externa", "baixa_externa", "assinatura_ativa", "substituida", "cancelada", "encerrada"].includes(configBruta.pagamentos_cobranca_status || "") ? "" : configBruta.pagamentos_cobranca_link || "",
+      descricao: configBruta.pagamentos_cobranca_descricao || "",
       repetida: configBruta.pagamentos_cobranca_repetida === "sim",
       atualizada_em: configBruta.pagamentos_cobranca_atualizada_em || "",
     } : null,
+    cobrancas: (() => { try { const lista = JSON.parse(configBruta.pagamentos_lista_json || "[]"); return Array.isArray(lista) ? lista.slice(0, 80).map((item: any) => ({ ...item, link_pagamento: ["paga", "paga_externa", "assinatura_ativa", "substituida", "cancelada", "encerrada"].includes(item?.status || "") || item?.pagavel === false ? "" : item?.link_pagamento || "" })) : []; } catch { return []; } })(),
+    lista_atualizada_em: configBruta.pagamentos_lista_atualizada_em || "",
+    lista_erro: configBruta.pagamentos_lista_erro || "",
   };
   return { ...base, caixa: caixaAtual(true), financeiro: financeiroDono(), relatorios: relatoriosDono(), pins_padrao: pinsPadraoAtivos(), sincronia, pagamentos };
 }
