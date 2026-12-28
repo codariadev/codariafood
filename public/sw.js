@@ -1,5 +1,5 @@
 const CACHE = "codariafood-v1";
-const ESSENCIAL = ["/offline.html", "/manifest.webmanifest", "/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
+const ESSENCIAL = ["/offline.html", "/manifest.webmanifest", "/api/icone?tamanho=192", "/api/icone?tamanho=512"];
 self.addEventListener("install", (evento) => {
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ESSENCIAL)).then(() => self.skipWaiting()));
 });
@@ -14,7 +14,7 @@ self.addEventListener("fetch", (evento) => {
     return;
   }
   evento.respondWith(caches.match(evento.request).then((guardado) => guardado || fetch(evento.request).then((resposta) => {
-    if (resposta.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname === "/icon.svg")) {
+    if (resposta.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/"))) {
       const copia = resposta.clone();
       caches.open(CACHE).then((cache) => cache.put(evento.request, copia));
     }

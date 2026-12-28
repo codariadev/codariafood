@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizarLogin } from "@/lib/telefone";
-import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
+import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
 import { bloqueioLocalRestanteMinutos, donoLocalPorLogin, limparFalhasLocais, registrarFalhaLocal, trocarSenhaDonoNoCrm, validarLoginDonoNoCrm, vincularDonoDoCrm } from "@/lib/login-dono";
 
 export async function GET() {
-  return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha") });
+  return NextResponse.json({ modo_demo: modoDemo(), mostrar_pins_padrao: modoDemo() && donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha") });
 }
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));
@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ token: tokenCozinha, caminho: "/cozinha" });
   }
   if (corpo.ponto_fixo) {
+    if (!modoDemo()) return NextResponse.json({ erro: "Painel sem login é só do modo demo. Entre com usuário e senha." }, { status: 403 });
     if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return NextResponse.json({ erro: "O painel sem login só abre quando o dono escolhe PIN em ponto fixo" }, { status: 403 });
     if (rota !== "geral" && rota !== "garcom") return NextResponse.json({ erro: `O painel do garçom não é da tela /${rota}` }, { status: 403 });
     registrar("painel_garcom_aberto", null, "Painel do garçom em ponto fixo aberto sem garçom logado");
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
       }
       if (resultado.tipo === "indisponivel" && !candidato) {
-        return NextResponse.json({ erro: `Primeiro acesso do dono precisa de internet e da chave do caixa configurada neste caixa (${resultado.motivo}). Depois do primeiro vínculo, o login funciona offline.` }, { status: 503 });
+        return NextResponse.json({ erro: `Primeiro acesso do dono precisa de internet para confirmar no CRM (${resultado.motivo}). Depois do primeiro vínculo, o login funciona offline.` }, { status: 503 });
       }
     }
     if (!candidato || !confereLocal) {
@@ -86,6 +87,7 @@ export async function POST(req: NextRequest) {
     limparFalhasLocais(candidato.id);
     return responderSessao(candidato);
   } else {
+    if (!modoDemo()) return NextResponse.json({ erro: "PIN rápido é só do modo demo. Entre com usuário e senha." }, { status: 403 });
     const pin = corpo.pin;
     if (!/^\d{4,8}$/.test(String(pin || ""))) return NextResponse.json({ erro: "PIN inválido" }, { status: 400 });
     const candidatos = db.prepare("SELECT id,nome,papel,ativo,pin_hash,login,senha_hash FROM usuarios WHERE ativo=1").all() as Linha[];

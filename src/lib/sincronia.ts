@@ -11,11 +11,22 @@ export const versaoAtual = pacote.version;
 function gravarConfig(chave: string, valor: string) {
   db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor);
 }
+export const ENDERECO_PADRAO_CRM = "https://codariacrm.vercel.app";
 export function enderecoSincronia() {
-  return (process.env.CODARIAFOOD_SINCRONIA_URL || configValor("sincronia_endereco", "")).trim().replace(/\/+$/, "");
+  const gravado = configValor("sincronia_endereco", "");
+  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravado) return gravado.trim().replace(/\/+$/, "");
+  return (process.env.CODARIAFOOD_SINCRONIA_URL || gravado || ENDERECO_PADRAO_CRM).trim().replace(/\/+$/, "");
+}
+export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
+  gravarConfig("sincronia_endereco", (enderecoUsado || enderecoSincronia()).trim().replace(/\/+$/, ""));
+  gravarConfig("sincronia_chave", chave);
+  gravarConfig("sincronia_vinculo_automatico", "sim");
+  registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela");
 }
 export function chaveSincronia() {
-  return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || configValor("sincronia_chave", "")).trim();
+  const gravada = configValor("sincronia_chave", "");
+  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravada) return gravada.trim();
+  return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || gravada).trim();
 }
 export function enderecoValido(endereco: string) {
   try {

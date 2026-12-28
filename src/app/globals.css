@@ -24,7 +24,7 @@ summary { list-style: none; }
 .shell { height: 100dvh; display: flex; overflow: hidden; background: #f8fafc; }
 .sidebar { flex: 0 0 248px; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; padding: 20px 14px 14px; min-height: 0; }
 .sidebar-marca { padding: 2px 10px 16px; border-bottom: 1px solid rgba(255,255,255,.09); }
-.sidebar-marca strong { display: block; font-size: 19px; color: #ffffff; letter-spacing: .2px; }
+.sidebar-marca strong { display: block; font-size: 19px; color: #ffffff; letter-spacing: .2px; overflow-wrap: anywhere; }
 .sidebar-marca small { color: #94a3b8; font-size: 13px; }
 .sidebar-nav { display: grid; gap: 4px; margin-top: 16px; }
 .sidebar-nav button { display: flex; align-items: center; gap: 11px; text-align: left; background: transparent; color: #cbd5e1; font-weight: 600; font-size: 15px; padding: 11px 12px; border-radius: 10px; }
@@ -199,7 +199,7 @@ summary { list-style: none; }
 .acao-cartao:hover .acao-dica { background: rgba(167,139,250,.3); color: #ede9fe; }
 .login-pagina { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: #f8fafc; }
 .login-cartao { width: min(400px, 100%); background: #0f172a; color: #f1f5f9; border: 1px solid rgba(15,23,42,.9); border-radius: 16px; box-shadow: 0 18px 45px rgba(15,23,42,.22); padding: 34px 30px; text-align: center; }
-.login-icone { display: block; margin: 0 auto; border-radius: 18px; }
+.login-icone { display: block; margin: 0 auto; border-radius: 18px; object-fit: cover; background: #0f172a; }
 .login-marca-pequena { color: #c9a86a; font-size: 12px; font-weight: 800; letter-spacing: 3px; margin: 18px 0 0; }
 .login-nome { color: #ffffff; font-size: 34px; margin: 6px 0 0; }
 .login-nome span { color: #34d399; }
@@ -207,7 +207,5 @@ summary { list-style: none; }
 .login-ajuda { color: #94a3b8; line-height: 1.6; margin: 8px 0 4px; text-align: left; font-size: 14px; }
 .login-cartao .rotulo { color: #cbd5e1; font-weight: 600; text-align: left; }
 .login-cartao input { text-align: left; }
-.login-ponto-fixo { background: #1e293b; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 16px; margin-top: 14px; text-align: left; }
-.login-ponto-fixo p { color: #94a3b8; line-height: 1.6; margin: 6px 0 12px; }
 .login-erro { color: #fca5a5; font-weight: 600; text-align: left; }
 .login-pins { color: #94a3b8; font-size: 13px; line-height: 1.6; text-align: left; }

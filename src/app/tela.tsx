@@ -91,7 +91,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [modalCartaoAberto, setModalCartaoAberto] = useState(false);
   const [novoPedidoPdvAberto, setNovoPedidoPdvAberto] = useState(false);
   const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
-  const [acessoGarcom, setAcessoGarcom] = useState("texto_senha");
+  const [modoDemo, setModoDemo] = useState(false);
   const [pinModal, setPinModal] = useState<any>(null);
   const pinAcaoRef = useRef<any>(null);
   const [impressao, setImpressao] = useState<any>(null);
@@ -243,7 +243,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
       history.replaceState(null, "", location.pathname);
     }
-    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); }).catch(() => {}); }, []);
+    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -302,15 +302,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setNovaSenhaDono("");
     setConfirmaSenhaDono("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
-    carregar();
-  }
-  async function abrirPainelGarcom() {
-    setErro("");
-    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ponto_fixo: true, rota }) });
-    const dados = await r.json();
-    if (!r.ok) return setErro(dados.erro || "Não foi possível abrir o painel do garçom");
-    if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
-    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     carregar();
   }
   function pedirPin(titulo: string, descricao: string, executar: (pin: string) => Promise<any>) {
@@ -558,16 +549,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   if (!estado) return (
     <main className="login-pagina">
       <section className="login-cartao">
-        <img src="/icons/icon-512.png" alt="CodariaFood" width={72} height={72} className="login-icone" />
+        <img src="/api/icone?tamanho=512" alt="" width={72} height={72} className="login-icone" />
         <p className="login-marca-pequena">CODARIADEV</p>
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
-        <p className="login-ajuda">Dono entra com o e-mail e a senha criados pela Codaria. Caixa entra com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
-        {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div className="login-ponto-fixo">
-          <strong style={{ fontSize: 19 }}>Painel do garçom · ponto fixo</strong>
-          <p>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
-          <button className="sucesso" style={{ width: "100%", fontSize: 19, padding: 15 }} onClick={abrirPainelGarcom}>Abrir painel do garçom</button>
-        </div>}
+        <p className="login-ajuda">{modoDemo ? "Modo demo: PIN rápido liberado para demonstração. Dono também entra com o e-mail e a senha criados pela Codaria." : "Dono entra com o e-mail e a senha criados pela Codaria. Equipe entra com o usuário e a senha criados pelo dono."}</p>
         {trocaSenhaDono ? <>
           <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
           <label className="rotulo">E-mail</label>
@@ -580,11 +566,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <button onClick={trocarSenhaInicialDono} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Trocar senha e entrar</button>
           <button className="secundario" onClick={() => { setTrocaSenhaDono(null); setLoginSenha(""); setErro(""); }} style={{ width: "100%", marginTop: 8 }}>Voltar</button>
         </> : <>
-        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+        {modoDemo && <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
           <button className={loginModo === "senha" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("senha")}>Usuário e senha</button>
           <button className={loginModo === "pin" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("pin")}>PIN rápido</button>
-        </div>
-        {loginModo === "senha" ? <>
+        </div>}
+        {loginModo === "senha" || !modoDemo ? <>
           <label className="rotulo">E-mail ou usuário</label>
           <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
           <label className="rotulo">Senha</label>
@@ -595,7 +581,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </>}
         {erro && <p className="login-erro">{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. O dono também pode entrar com o e-mail e a senha inicial criados pela Codaria no CRM; no primeiro acesso o sistema pede a troca da senha.</p>}
+        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. O dono entra com o e-mail e a senha inicial criados pela Codaria no CRM: no primeiro acesso (com internet) o sistema pede a troca da senha e vincula este caixa sozinho, sem configurar nada.</p>}
         </>}
       </section>
     </main>
@@ -963,7 +949,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <h2 style={{ margin: 0, fontSize: 24 }}>Bem-vindo ao CodariaFood</h2>
           <small style={{ color: "#9ca3af" }}>Passo {primeiroUsoPasso + 1} de 4 · dá para pular e voltar depois em Configurações</small>
         </div>
-        <img src="/icons/icon-512.png" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
+        <img src="/api/icone?tamanho=512" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
       </div>
       <div className="modal-painel-corpo">
         {primeiroUsoPasso === 0 && <div>
@@ -1016,7 +1002,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
-          <img src="/icons/icon-512.png" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
+          <img src="/api/icone?tamanho=512" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
           <strong>{nomeCasa}</strong>
           <small>{estado.usuario.metodo === "ponto_fixo" ? "CodariaFood · Ponto fixo · sem garçom logado" : `CodariaFood · ${papeis[papel]} · ${estado.usuario.nome}`}</small>
         </div>

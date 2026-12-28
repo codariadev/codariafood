@@ -14,6 +14,8 @@ function afirmar(condicao, mensagem) {
 let senhaAtualCrm = "SenhaInicial123";
 let precisaTrocar = true;
 let revogado = false;
+let chaveVinculada = "";
+const CHAVE_GERADA = "cf_teste_vinculo_automatico";
 const crm = createServer((req, res) => {
   let corpo = "";
   req.on("data", (parte) => (corpo += parte));
@@ -23,7 +25,9 @@ const crm = createServer((req, res) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(objeto));
     };
-    if (req.headers.authorization !== "Bearer chave-caixa-teste") return responder(401, { ok: false, erro: "Chave inválida" });
+    const autorizacao = req.headers.authorization || "";
+    if (autorizacao && autorizacao !== `Bearer ${chaveVinculada}`) return responder(401, { ok: false, erro: "Chave de acesso inválida ou revogada." });
+    if (!autorizacao && !precisaTrocar) return responder(409, { ok: false, erro: "Este caixa ainda não está vinculado e a senha já foi trocada. Peça à CodariaDev uma senha inicial nova para vincular este caixa; o caixa anterior perde o acesso online." });
     const dono = { nome: "Maria Dono", email: "maria@restaurante.com", telefone: "", nomeNegocio: "Restaurante Teste", precisaTrocarSenha: precisaTrocar };
     if (req.url === "/codariafood/login-dono") {
       if (dados.email !== dono.email || dados.senha !== senhaAtualCrm) return responder(401, { ok: false, erro: "E-mail ou senha inválidos" });
@@ -33,14 +37,16 @@ const crm = createServer((req, res) => {
     if (req.url === "/codariafood/login-dono/trocar-senha") {
       if (dados.email !== dono.email || dados.senhaAtual !== senhaAtualCrm) return responder(401, { ok: false, erro: "E-mail ou senha inválidos" });
       senhaAtualCrm = dados.novaSenha;
+      const vinculo = precisaTrocar && !autorizacao ? { chaveCaixa: CHAVE_GERADA } : undefined;
+      if (vinculo) chaveVinculada = CHAVE_GERADA;
       precisaTrocar = false;
-      return responder(200, { ok: true, dono: { ...dono, precisaTrocarSenha: false } });
+      return responder(200, { ok: true, dono: { ...dono, precisaTrocarSenha: false }, ...(vinculo ? { vinculo } : {}) });
     }
     return responder(404, { ok: false, erro: "Rota desconhecida" });
   });
 });
 await new Promise((resolve) => crm.listen(portaCrm, resolve));
-console.log(`CRM simulado em http://localhost:${portaCrm} — suba o CodariaFood com CODARIAFOOD_SINCRONIA_URL=http://localhost:${portaCrm} CODARIAFOOD_SINCRONIA_CHAVE=chave-caixa-teste e uma pasta data nova.`);
+console.log(`CRM simulado em http://localhost:${portaCrm} — suba o CodariaFood com CODARIAFOOD_SINCRONIA_URL=http://localhost:${portaCrm} CODARIAFOOD_SINCRONIA_CHAVE=chave-antiga-revogada (caixa com chave revogada no env) e uma pasta data nova.`);
 
 async function login(corpo) {
   const r = await fetch(`${base}/api/login`, {
@@ -62,8 +68,15 @@ afirmar(precisaTrocar === false && senhaAtualCrm === "minhaSenha456", "CRM simul
 const inicialDeNovo = await login({ usuario: "maria@restaurante.com", senha: "SenhaInicial123" });
 afirmar(inicialDeNovo.status === 401, "senha inicial não entra mais depois da troca");
 
+afirmar(chaveVinculada === CHAVE_GERADA, "vínculo automático: CRM gerou a chave do caixa na troca, sem ninguém colar nada");
+
 const pinDono = await login({ pin: "1000" });
 afirmar(pinDono.status === 403, "PIN de fábrica do dono deixa de valer depois do vínculo");
+
+revogado = true;
+const revogadoOnline = await login({ usuario: "maria@restaurante.com", senha: "minhaSenha456" });
+afirmar(revogadoOnline.status === 403, "acesso revogado no CRM vale no próximo login online");
+revogado = false;
 
 await new Promise((resolve) => crm.close(resolve));
 const offline = await login({ usuario: "maria@restaurante.com", senha: "minhaSenha456" });

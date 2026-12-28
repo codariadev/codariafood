@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { conferirSenha, criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { conferirSenha, criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, modoDemo, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
     if (comPin.includes(acao)) {
       const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
       if (!dentroDoLimitePublico(`pin-painel:${origem}`, 60, 60000)) return NextResponse.json({ erro: "Muitas tentativas de PIN. Espere um minuto e tente de novo.", precisa_pin: true }, { status: 429 });
+      if (!modoDemo()) return NextResponse.json({ erro: "PIN do garçom é só do modo demo. Entre com usuário e senha." }, { status: 403 });
       const garcom = garcomPorPin(texto(corpo.pin_garcom, 8));
       if (!garcom) return NextResponse.json({ erro: "PIN do garçom não reconhecido. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
       usuario = garcom;
@@ -131,8 +132,11 @@ export async function POST(req: NextRequest) {
         if (pin) db.prepare("UPDATE usuarios SET pin_hash=? WHERE id=?").run(hashPin(pin), id);
         if (senha) db.prepare("UPDATE usuarios SET senha_hash=? WHERE id=?").run(hashSenha(senha), id);
       } else {
-        if (!/^\d{4,8}$/.test(pin)) return erro("PIN deve ter de 4 a 8 números");
-        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash) VALUES(?,?,?,?,?,?,?)").run(nome, papel, hashPin(pin), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null);
+        if (!modoDemo() && (!login || !senha)) return erro("Em produção, a equipe entra com credencial própria: informe usuário e senha para esta pessoa");
+        if (pin && !/^\d{4,8}$/.test(pin)) return erro("PIN deve ter de 4 a 8 números");
+        if (modoDemo() && !pin) return erro("PIN deve ter de 4 a 8 números");
+        const pinEfetivo = pin || Array.from({ length: 24 }, () => Math.floor(Math.random() * 10)).join("");
+        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash) VALUES(?,?,?,?,?,?,?)").run(nome, papel, hashPin(pinEfetivo), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null);
       }
       registrar("usuario_salvo", usuario.id, `${nome} (${papel})`);
     } else if (acao === "salvar_config") {
