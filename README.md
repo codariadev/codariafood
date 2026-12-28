@@ -261,3 +261,11 @@ O caixa se atualiza sozinho, sem o dono baixar nem executar nada:
 - Se a versão nova não subir, o sistema volta sozinho para a anterior e segue operando; o dono vê só um aviso simples de que atualizou ou de que tentará de novo na próxima abertura. O botão **Atualizar agora** no painel do dono continua existindo para antecipar fora do serviço.
 
 Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.json`, merge na `main`, crie a tag `vX.Y.Z` e envie. O GitHub Actions compila o APK do garçom e o pacote completo, publica o asset na release e aponta o manifesto para ele. Passo a passo, permissões de uma vez só, chave definitiva do APK, rollback e a expiração do link temporário da 0.3.1 em 30/12/2026 estão em `docs/publicacao-automatica.md`.
+
+## Download de teste (temporário)
+
+Build completo de teste (0.3.0), para instalação limpa:
+
+https://muse.ai/files/1467864823082948/3572839369543495/g65w406265vdi4p5bnk8hats/codariafood-completo-0.3.0.zip
+
+Link temporário de teste, válido até 30/12/2026 às 18h55 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
