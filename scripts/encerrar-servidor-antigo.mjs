@@ -91,7 +91,13 @@ function listarProcessos() {
 }
 
 function ehServidorFood(processo, raiz, servidorEhFood, ancestrais = new Set()) {
-  if (!processo?.pid || processo.pid === process.pid || ancestrais.has(processo.pid)) return false;
+  if (!processo?.pid || processo.pid === process.pid) return false;
+  // Na abertura, o supervisor (iniciar.mjs) chamou o atualizador e precisa
+  // continuar vivo para subir o servidor depois da troca: ancestrais ficam.
+  // No botao "Atualizar agora", o atualizador e filho do servidor; excluir
+  // ancestrais excluiria justamente o servidor e o supervisor a encerrar,
+  // e a atualizacao adiava para sempre sem identificar o processo.
+  if (process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA && ancestrais.has(processo.pid)) return false;
   const comando = String(processo.comando || "").replace(/\\/g, "/").toLowerCase();
   const nome = String(processo.nome || "").toLowerCase();
   if (/encerrar-servidor-antigo\.mjs|instalar-windows\.ps1|atualizar-windows\.ps1|scripts\/abrir\.mjs/.test(comando)) return false;
@@ -140,21 +146,29 @@ function descendentes(processos, raizes) {
   return resultado;
 }
 
-async function matarProcessos(processos) {
+function ehSupervisor(processo) {
+  return String(processo.comando || "").replace(/\\/g, "/").toLowerCase().includes("scripts/iniciar.mjs");
+}
+
+async function matarProcessos(processos, ancestrais = new Set()) {
+  // Supervisor primeiro: se o servidor cair antes, ele reinicia o codigo
+  // velho no meio da troca. Ancestral do atualizador morre sem /T, para a
+  // arvore nao levar o proprio atualizador junto.
+  const ordenados = [...processos].sort((a, b) => Number(ehSupervisor(b)) - Number(ehSupervisor(a)));
   if (process.platform === "win32") {
-    const ids = new Set(processos.map((p) => p.pid));
-    const raizes = processos.filter((p) => !ids.has(p.ppid));
-    for (const processo of raizes) {
-      spawnSync("taskkill.exe", ["/PID", String(processo.pid), "/T", "/F"], {
-        stdio: "ignore",
-        windowsHide: true,
-        timeout: 15000,
-      });
+    const ids = new Set(ordenados.map((p) => p.pid));
+    for (const processo of ordenados) {
+      const ehRaiz = !ids.has(processo.ppid);
+      if (!ehRaiz && !ancestrais.has(processo.pid)) continue;
+      const args = ancestrais.has(processo.pid)
+        ? ["/PID", String(processo.pid), "/F"]
+        : ["/PID", String(processo.pid), "/T", "/F"];
+      spawnSync("taskkill.exe", args, { stdio: "ignore", windowsHide: true, timeout: 15000 });
     }
     return;
   }
   for (const sinal of ["SIGTERM", "SIGKILL"]) {
-    for (const processo of processos) {
+    for (const processo of ordenados) {
       try { process.kill(processo.pid, sinal); } catch { }
     }
     if (sinal === "SIGTERM") await esperar(1200);
@@ -173,7 +187,14 @@ export async function encerrarServidorAntigo({ raiz, motivo = "atualizacao", reg
     const servidor = await consultarServidor();
     const processos = listarProcessos();
     const ancestrais = ancestraisDoProcessoAtual(processos);
-    const candidatos = processos.filter((processo) => ehServidorFood(processo, raizResolvida, servidor.ehFood, ancestrais));
+    let candidatos = processos.filter((processo) => ehServidorFood(processo, raizResolvida, servidor.ehFood, ancestrais));
+    if (!candidatos.length && servidor.ehFood) {
+      // Sem administrador, a linha de comando de processo de outro dono
+      // pode vir vazia. Quem ouve na 3100 e responde como CodariaFood e
+      // o servidor antigo, mesmo sem linha de comando visivel.
+      candidatos = processos.filter((processo) => processo.ouvinte && processo.pid !== process.pid
+        && !(process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA && ancestrais.has(processo.pid)));
+    }
     const ouvintes = processos.filter((processo) => processo.ouvinte);
 
     if (!candidatos.length) {
@@ -192,11 +213,12 @@ export async function encerrarServidorAntigo({ raiz, motivo = "atualizacao", reg
       throw new Error(ultimoErro);
     }
 
-    const arvore = descendentes(processos, candidatos);
+    const descendentesDeMim = new Set(descendentes(processos, processos.filter((p) => p.pid === process.pid)).map((p) => p.pid));
+    const arvore = descendentes(processos, candidatos).filter((p) => p.pid !== process.pid && !descendentesDeMim.has(p.pid));
     for (const processo of arvore) {
       log(`Encerrando forcadamente processo antigo do CodariaFood: PID ${processo.pid}${processo.comando ? ` - ${limparTexto(processo.comando)}` : ""}`);
     }
-    await matarProcessos(arvore);
+    await matarProcessos(arvore, ancestrais);
     await esperar(900);
 
     const depois = await consultarServidor();

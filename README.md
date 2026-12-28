@@ -257,9 +257,10 @@ Publicar uma versão nova: gerar o pacote (`npm run pacote`), hospedar o `.tar.g
 O caixa se atualiza sozinho, sem o dono baixar nem executar nada:
 
 - Ao abrir e a cada 6 horas, o sistema lê o manifesto público `atualizacao.json`, baixa a versão nova em segundo plano e confere o SHA-256, sem atrapalhar a operação.
-- A troca acontece na próxima abertura, antes de começar a operar. Nunca no meio do serviço com mesa ou pedido aberto: nesse caso ela fica pronta e entra ao fechar e reabrir.
+- A troca acontece na próxima abertura, antes de começar a operar. Fechar só o navegador não fecha o servidor (ele roda pela tarefa agendada): ao abrir pelo atalho com atualização preparada e sem mesa ou pedido aberto, o atalho reinicia o servidor uma vez para aplicar. Nunca no meio do serviço com mesa ou pedido aberto: nesse caso ela fica pronta e entra ao fechar e reabrir.
 - A troca é do conjunto inteiro de arquivos: a versão antiga sai inteira e a nova entra no lugar, sem sobrar arquivo obsoleto gerando conflito. Só a pasta `data` e o `.env.local` do cliente ficam fora da troca.
-- Se a versão nova não subir, o sistema volta sozinho para a anterior e segue operando; o dono vê só um aviso simples de que atualizou ou de que tentará de novo na próxima abertura. O botão **Atualizar agora** no painel do dono continua existindo para antecipar fora do serviço.
+- O botão **Atualizar agora** lança o atualizador fora da árvore de processos do servidor, para ele conseguir encerrar o servidor antigo e o supervisor sem ser encerrado junto, sem exigir administrador do dono. Só um servidor disputa a porta 3100: iniciador que encontra outro CodariaFood respondendo sai sem brigar pela porta.
+- Se a versão nova não subir, o sistema volta sozinho para a anterior e segue operando. Se a troca falhar antes de começar, nada é alterado. O aviso **Atualização adiada** diz o motivo em linguagem simples, com o motivo técnico registrado logo abaixo e detalhes em `data/codariafood.log`. Depois de 3 falhas seguidas na mesma versão, o sistema para de tentar sozinho e espera o dono tocar em **Atualizar agora**.
 
 Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.json`, merge na `main`, crie a tag `vX.Y.Z` e envie. O GitHub Actions compila o APK do garçom e o pacote completo, publica o asset na release e aponta o manifesto para ele. Passo a passo, permissões de uma vez só, chave definitiva do APK, rollback e a expiração do link temporário da 0.3.1 em 30/12/2026 estão em `docs/publicacao-automatica.md`.
 

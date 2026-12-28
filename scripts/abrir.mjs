@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
+import { lerPendente, operacaoAberta } from "./atualizar-sistema.mjs";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const url = process.env.CODARIAFOOD_URL || "http://localhost:3100";
@@ -55,10 +56,17 @@ async function servidorCorreto() {
 }
 
 async function garantirServidor() {
-  if (await servidorCorreto()) return true;
+  // Fechar o navegador nao fecha o servidor (tarefa agendada/supervisor).
+  // Sem isto, "fechar e abrir" nunca reiniciava o processo e a atualizacao
+  // preparada nunca aplicava. Com pendente e sem mesa/pedido aberto, o
+  // atalho reinicia o servidor uma vez; o iniciar aplica antes de operar.
+  const pendente = lerPendente(raiz);
+  const aplicarNaReabertura = Boolean(pendente) && Number(pendente.tentativas || 0) < 3 && !operacaoAberta(pastaDados);
+  if (!aplicarNaReabertura && await servidorCorreto()) return true;
 
   const atual = await consultarServidor();
   if (atual.respondendo) {
+    if (aplicarNaReabertura) registrar(`Atualizacao ${pendente.versao} preparada; reiniciando o servidor pelo atalho para aplicar antes de operar.`);
     const esperado = buildEsperado();
     registrar(`Servidor antigo ou de outro build respondendo em ${url} (build no ar: ${atual.dados.build_id || "sem identificacao"}; build esperado: ${esperado || "desenvolvimento"}). Encerrando forcadamente antes de abrir.`);
     await encerrarServidorAntigo({ raiz, motivo: "atalho com build antigo no ar", registrar });

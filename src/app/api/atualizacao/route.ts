@@ -101,8 +101,26 @@ export async function POST(req: NextRequest) {
   mkdirSync(pasta, { recursive: true });
   cpSync(origemAtualizador, path.join(pasta, "atualizar-sistema.mjs"));
   cpSync(origemEncerrar, path.join(pasta, "encerrar-servidor-antigo.mjs"));
-  const filho = spawn(process.execPath, [path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()], {
-    cwd: pasta, stdio: "ignore", detached: true, windowsHide: true, env: process.env,
+  // Lancador intermediario que sai na hora: o atualizador nao pode ser
+  // filho do servidor, porque ele precisa encerrar o servidor e o
+  // supervisor sem ser encerrado junto na mesma arvore de processos.
+  const lancador = [
+    "const { spawn } = require('node:child_process');",
+    "const args = JSON.parse(process.env.CODARIAFOOD_ATUALIZADOR_ARGS || '[]');",
+    "const filho = spawn(process.execPath, args, { cwd: process.env.CODARIAFOOD_ATUALIZADOR_CWD, stdio: 'ignore', detached: true, windowsHide: true, env: process.env });",
+    "filho.unref();",
+  ].join("\n");
+  const filho = spawn(process.execPath, ["-e", lancador], {
+    cwd: pasta,
+    stdio: "ignore",
+    detached: true,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      CODARIAFOOD_ATUALIZACAO_MANUAL: "1",
+      CODARIAFOOD_ATUALIZADOR_CWD: pasta,
+      CODARIAFOOD_ATUALIZADOR_ARGS: JSON.stringify([path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()]),
+    },
   });
   filho.unref();
   return NextResponse.json({ iniciada: true, detalhe: "Atualização iniciada. O sistema vai baixar, trocar os arquivos sem tocar nos dados e reabrir na versão nova." });

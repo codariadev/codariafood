@@ -462,6 +462,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fca5a5" }}>
           <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
+          {atualizacao.status.detalhe_tecnico && <p style={{ color: "#9ca3af", margin: "6px 0", fontSize: 13 }}>Motivo registrado: {atualizacao.status.detalhe_tecnico} Detalhes em data/codariafood.log neste caixa.</p>}
         </section>}
         {!atualizando && atualizacao?.status?.estado === "pronta" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>{atualizacao.status.detalhe}</p>}
         {!atualizando && atualizacao?.status?.estado === "concluida" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>Sistema atualizado para a versão {atualizacao.status.versao_atual}. Tudo certo, pode operar normalmente.</p>}
