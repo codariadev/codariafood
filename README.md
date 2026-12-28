@@ -269,3 +269,7 @@ Build completo de teste (0.3.0), para instalação limpa:
 https://muse.ai/files/1467864823082948/3572839369543495/g65w406265vdi4p5bnk8hats/codariafood-completo-0.3.0.zip
 
 Link temporário de teste, válido até 30/12/2026 às 18h55 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+
+## Remover por completo no Windows (antes de instalar do zero)
+
+Se a instalação antiga estiver travando a atualização, com arquivo em uso ou permissão negada ao apagar, use o script `scripts/remover-codariafood.ps1`: baixe o arquivo, clique com o botão direito e escolha **Executar com o PowerShell** como administrador. Ele para e apaga a tarefa agendada, encerra qualquer servidor do CodariaFood rodando e quem estiver na porta 3100, confere a porta livre e apaga as pastas e o atalho da instalação antiga. Se alguma pasta restar, reinicie o notebook e rode o script de novo antes de abrir qualquer coisa do Food. Depois instale a versão nova do zero pelo pacote completo.
