@@ -14,3 +14,4 @@ app-garcom/android/keystore.properties
 *.keystore
 *.jks
 dist-pacote/
+public/downloads/*.apk

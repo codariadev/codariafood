@@ -11,7 +11,7 @@ function rodar(comando, args, pasta = raiz) {
   if (r.status !== 0) process.exit(r.status || 1);
 }
 if (!process.env.ANDROID_HOME && !process.env.ANDROID_SDK_ROOT) {
-  console.error("Android SDK não encontrado. Instale o Android Studio, abra uma vez para baixar o SDK e defina ANDROID_HOME.");
+  console.error("Android SDK não encontrado. Instale JDK 21 + command-line tools e defina ANDROID_HOME: passo a passo em app-garcom/README.md, sem Android Studio.");
   process.exit(1);
 }
 if (tipo === "release" && !existsSync(path.join(raiz, "android", "keystore.properties"))) {

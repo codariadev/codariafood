@@ -39,7 +39,7 @@ if (!existsSync(path.join(standalone, "server.js"))) {
 rmSync(destino, { recursive: true, force: true });
 mkdirSync(destino, { recursive: true });
 cpSync(standalone, destino, { recursive: true });
-for (const lixo of ["src", "app-garcom", "data", "AGENTS.md", "next.config.ts", "postcss.config.mjs", "tsconfig.json", "tsconfig.tsbuildinfo", "package-lock.json", "next-env.d.ts"]) {
+for (const lixo of ["src", "app-garcom", "data", "dist-pacote", "AGENTS.md", "next.config.ts", "postcss.config.mjs", "tsconfig.json", "tsconfig.tsbuildinfo", "package-lock.json", "next-env.d.ts"]) {
   rmSync(path.join(destino, lixo), { recursive: true, force: true });
 }
 mkdirSync(path.join(destino, ".next"), { recursive: true });
@@ -57,6 +57,15 @@ for (const arquivo of [
   "README.md", ".env.example",
 ]) {
   cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
+}
+const apkOrigem = ["app-garcom/dist/codariafood-garcom.apk", "app-garcom/dist/codariafood-garcom-debug.apk", "public/downloads/codariafood-garcom.apk"]
+  .map((c) => path.join(raiz, c)).find((c) => existsSync(c));
+if (apkOrigem) {
+  mkdirSync(path.join(destino, "public", "downloads"), { recursive: true });
+  cpSync(apkOrigem, path.join(destino, "public", "downloads", "codariafood-garcom.apk"));
+  console.log("APK do garcom incluido no pacote: o QR do painel do dono baixa direto do caixa.");
+} else {
+  console.log("Sem APK em app-garcom/dist: o QR do painel do dono so baixa se houver endereco externo configurado.");
 }
 writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, gerado_em: new Date().toISOString() }, null, 2) + "\n");
 

@@ -104,4 +104,4 @@ echo
 echo "Pronto. O computador continua livre para uso normal."
 echo "Neste computador: http://localhost:3100"
 if [ -n "${IP:-}" ]; then echo "Nos outros aparelhos da rede: http://$IP:3100"; fi
-echo "Primeiro acesso pelo PIN rapido: dono 1000. Depois cadastre usuario e senha no primeiro uso guiado."
+echo "Primeiro acesso do dono: e-mail e senha inicial criados no CRM (Admin Food). No primeiro login a senha e trocada e o caixa se vincula sozinho."

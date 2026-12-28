@@ -95,4 +95,4 @@ Write-Host ""
 Write-Host "Pronto. O computador continua livre para uso normal."
 Write-Host "Neste computador: http://localhost:3100"
 if ($Ip) { Write-Host "Nos outros aparelhos da rede: http://${Ip}:3100" }
-Write-Host "Primeiro acesso pelo PIN rapido: dono 1000. Depois cadastre usuario e senha no primeiro uso guiado."
+Write-Host "Primeiro acesso do dono: e-mail e senha inicial criados no CRM (Admin Food). No primeiro login a senha e trocada e o caixa se vincula sozinho."
