@@ -515,7 +515,7 @@ export async function POST(req: NextRequest) {
         if (jaExiste) {
           respostaExtra = { pedido_id: jaExiste.id, duplicado: true };
           avisar(acao, usuario.nome);
-          return NextResponse.json({ ...estado(usuarioPainel), assinatura: assinaturaAtual(), ...respostaExtra });
+          return NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), ...respostaExtra });
         }
       }
       let feitoEm = new Date().toISOString();
@@ -595,5 +595,5 @@ export async function POST(req: NextRequest) {
     return erro(mensagem, mensagem.includes("operação em andamento") || mensagem.includes("ainda não foi configurada") ? 409 : mensagem.includes("Sem internet") ? 502 : 500);
   }
   avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
-  return NextResponse.json({ ...estado(usuarioPainel), assinatura: assinaturaAtual(), ...respostaExtra });
+  return NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), ...respostaExtra });
 }

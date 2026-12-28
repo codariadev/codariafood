@@ -26,6 +26,28 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const modoPagamento = estado.assinatura?.modo_pagamento || estado.pagamentos?.cobranca?.modo_pagamento || "";
   const linkPagar = mensalidadeQuitada ? "" : estado.pagamentos?.cobranca?.pagavel === false ? estado.assinatura?.link_pagamento || "" : estado.pagamentos?.cobranca?.link_pagamento || estado.assinatura?.link_pagamento || "";
   const mensagemMensalidade = statusMensalidade === "paga" || statusMensalidade === "paga_externa" ? "Mensalidade paga. Não precisa pagar de novo." : statusMensalidade === "assinatura_ativa" ? "Cartão cadastrado e assinatura ativa. Não precisa pagar de novo." : statusMensalidade === "substituida" ? "Esta cobrança foi substituída e não deve ser paga. Toque em Pagar para ver a cobrança atual desta mensalidade." : statusMensalidade === "cancelada" || statusMensalidade === "encerrada" ? "Esta cobrança foi cancelada e não deve ser paga. Toque em Pagar para ver a cobrança atual desta mensalidade." : statusMensalidade === "aguardando_assinatura" || statusMensalidade === "aguardando_autorizacao" ? "Falta cadastrar o cartão para ativar a assinatura." : ["aguardando_pagamento", "aguardando", "atrasada", "vencida", "inadimplente"].includes(statusMensalidade) && linkPagar ? "Cobrança pronta, aguardando pagamento." : modoPagamento === "recorrente" ? "Pagamento recorrente no cartão. Toque em Pagar para cadastrar o cartão." : "Toque em Pagar para gerar a cobrança desta mensalidade. Repetir não duplica.";
+  const listaCobrancas: any[] = Array.isArray(estado.pagamentos?.cobrancas) ? estado.pagamentos.cobrancas : [];
+  const statusPagos = ["paga", "paga_externa"];
+  const statusEncerrados = ["substituida", "cancelada", "encerrada"];
+  const ordenaVencimento = (a: any, b: any) => String(a.vencimento || "9999-12-31").localeCompare(String(b.vencimento || "9999-12-31"));
+  const cobrancasPendentes = listaCobrancas.filter((c: any) => c.tipo !== "implementacao" && !statusPagos.includes(c.status) && !statusEncerrados.includes(c.status)).sort(ordenaVencimento);
+  const implementacaoPendente = listaCobrancas.filter((c: any) => c.tipo === "implementacao" && !statusPagos.includes(c.status) && !statusEncerrados.includes(c.status)).sort(ordenaVencimento);
+  const historicoPagos = listaCobrancas.filter((c: any) => statusPagos.includes(c.status)).sort((a: any, b: any) => String(b.paga_em || b.vencimento || "").localeCompare(String(a.paga_em || a.vencimento || "")));
+  const totalMensalCentavos = (Number(estado.assinatura?.valor_centavos) || 0) + (Number(estado.assinatura?.banco_valor_centavos) || 0);
+  const proximoVencimento = estado.assinatura?.vencimento || cobrancasPendentes.find((c: any) => c.tipo === "mensalidade" && c.vencimento)?.vencimento || "";
+  const dataBr = (valor: string) => valor ? valor.slice(0, 10).split("-").reverse().join("/") : "";
+  const rotuloTipoCobranca = (tipo: string) => tipo === "implementacao" ? "Implementação" : tipo === "avulsa" ? "Avulsa" : "Mensalidade";
+  const rotuloStatusCobranca = (c: any) => c.status === "assinatura_ativa" ? "Assinatura ativa no cartão" : c.status === "paga" ? "Paga" : c.status === "paga_externa" ? "Paga por fora" : ["aguardando_assinatura", "aguardando_autorizacao"].includes(c.status) ? "Aguardando cadastro do cartão" : ["atrasada", "vencida", "inadimplente"].includes(c.status) ? "Atrasada" : "Aguardando pagamento";
+  const linhaCobranca = (c: any) => <div key={c.referencia} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", border: "1px solid #334155", borderRadius: 12, padding: "10px 12px" }}>
+    <span style={{ display: "grid", gap: 2 }}>
+      <strong>{rotuloTipoCobranca(c.tipo)} · {c.descricao || rotuloTipoCobranca(c.tipo)}</strong>
+      <small style={{ color: "#9ca3af" }}>{c.vencimento ? `Vence em ${dataBr(c.vencimento)} · ` : ""}{rotuloStatusCobranca(c)}{c.paga_em ? ` · paga em ${dataBr(c.paga_em)}` : ""}{c.tipo !== "implementacao" && (c.multa_centavos || c.juros_centavos) ? ` · encargos do CRM: multa ${reais(c.multa_centavos || 0)}, juros ${reais(c.juros_centavos || 0)}` : ""}</small>
+    </span>
+    <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      <strong style={{ color: "#a78bfa" }}>{c.valor_centavos ? reais(c.valor_centavos) : "valor no painel"}</strong>
+      {c.status === "assinatura_ativa" ? <small style={{ color: "#6ee7b7", fontWeight: 700 }}>Sem pagar de novo</small> : c.pagavel && (c.link_pagamento ? <a href={c.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: c.tipo === "mensalidade" && (c.modo_pagamento === "recorrente" || modoPagamento === "recorrente") ? "cartao" : metodoCobranca, referencia: c.referencia }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
+    </span>
+  </div>;
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
   useEffect(() => {
     if (modal !== "config-app") return;
@@ -591,11 +613,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <span>Plano: <strong>{estado.assinatura?.plano_nome || estado.assinatura?.plano || "a definir no painel"}</strong>{estado.assinatura?.valor_centavos ? ` · ${reais(estado.assinatura.valor_centavos)}/mês` : ""}</span>
             <span>Banco: <strong>{estado.assinatura?.banco === "dedicado" ? "dedicado" : "compartilhado incluso"}</strong>{estado.assinatura?.banco_valor_centavos ? ` · ${reais(estado.assinatura.banco_valor_centavos)}/mês` : ""}</span>
             {estado.assinatura?.competencia && <span>Mensalidade: <strong>{estado.assinatura.competencia.split("-").reverse().join("/")}</strong>{estado.assinatura?.vencimento ? <> · vence em <strong>{estado.assinatura.vencimento.slice(0, 10).split("-").reverse().join("/")}</strong></> : ""}{modoPagamento ? <> · {modoPagamento === "recorrente" ? "recorrente no cartão" : "pagamento manual"}</> : ""}</span>}
+            {totalMensalCentavos > 0 && <span>Total mensal: <strong>{reais(totalMensalCentavos)}/mês</strong>{estado.assinatura?.banco_valor_centavos ? " (plano + banco dedicado)" : ""}</span>}
+            {proximoVencimento && <span>Próximo vencimento: <strong>{dataBr(proximoVencimento)}</strong></span>}
             <span>Suspensão após {estado.assinatura?.dias_suspensao ?? 15} dias de atraso, como no contrato. Comandas abertas sempre podem ser encerradas e os dados nunca são apagados.</span>
             {estado.assinatura?.ultima_conferencia && <span>Última conferência com a Codaria: {hora(estado.assinatura.ultima_conferencia)}</span>}
           </div>
           {config.pagamentos_configurada === "sim" ? <div style={{ marginTop: 16, display: "grid", gap: 10 }}>
-            <strong>Mensalidade</strong>
+            <strong>Cobrança</strong>
             <span style={{ color: "#cbd5e1" }}>{mensagemMensalidade}{estado.pagamentos?.cobranca?.valor_centavos ? ` Valor: ${reais(estado.pagamentos.cobranca.valor_centavos)}.` : ""}</span>
             {estado.pagamentos?.erro && <p style={{ color: "#fca5a5", margin: 0 }}>{estado.pagamentos.erro}</p>}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
@@ -604,10 +628,21 @@ export default function TelaDono({ ctx }: { ctx: any }) {
                 <option value="cartao">Só cartão</option>
                 <option value="boleto">Só boleto</option>
               </select></label>}
-              {!mensalidadeQuitada && (linkPagar && !cobrancaEncerrada ? <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: modoPagamento === "recorrente" ? "cartao" : metodoCobranca }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
+              {!listaCobrancas.length && !mensalidadeQuitada && (linkPagar && !cobrancaEncerrada ? <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: modoPagamento === "recorrente" ? "cartao" : metodoCobranca }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
               <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Pagamento conferido com a Codaria"); }}>{mensalidadeQuitada || cobrancaEncerrada ? "Conferir" : "Já paguei, conferir"}</button>
             </div>
             <p style={{ color: "#9ca3af", margin: 0 }}>Depois de pagar, toque em conferir: a confirmação libera a assinatura aqui. Sem internet, o sistema segue com a última informação conhecida e nada para na operação.</p>
+            {estado.pagamentos?.lista_erro && <p style={{ color: "#fde68a", margin: 0 }}>{listaCobrancas.length ? "A lista completa não atualizou agora; abaixo está a última conhecida." : "A lista completa de cobranças ainda não está disponível; vale a mensalidade acima."}</p>}
+            <strong style={{ marginTop: 6 }}>Cobranças pendentes</strong>
+            {cobrancasPendentes.length ? cobrancasPendentes.map(linhaCobranca) : <p style={{ color: "#9ca3af", margin: 0 }}>{listaCobrancas.length ? "Nenhuma cobrança pendente." : "Sem lista da Codaria por enquanto; toque em conferir quando houver internet."}</p>}
+            {implementacaoPendente.length > 0 && <>
+              <strong style={{ marginTop: 6 }}>Implementação</strong>
+              <p style={{ color: "#9ca3af", margin: 0 }}>Valor fechado, separado da mensalidade, sem multa nem juros.</p>
+              {implementacaoPendente.map(linhaCobranca)}
+            </>}
+            <strong style={{ marginTop: 6 }}>Histórico de pagamentos</strong>
+            {historicoPagos.length ? historicoPagos.map(linhaCobranca) : <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pagamento registrado ainda.</p>}
+            {estado.pagamentos?.lista_atualizada_em && <small style={{ color: "#9ca3af" }}>Lista conferida com a Codaria às {hora(estado.pagamentos.lista_atualizada_em)}.</small>}
           </div> : <div>
             <span style={{ color: "#cbd5e1", display: "block", marginTop: 16 }}>{mensagemMensalidade}</span>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
