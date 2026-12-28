@@ -86,9 +86,13 @@ export function hashPin(pin: string) {
   return `${salt}:${scryptSync(pin, salt, 64).toString("hex")}`;
 }
 export function conferirPin(pin: string, guardado: string) {
-  const [salt, hash] = guardado.split(":");
-  const calculado = scryptSync(pin, salt, 64);
-  return timingSafeEqual(calculado, Buffer.from(hash, "hex"));
+  try {
+    const [salt, hash] = String(guardado || "").split(":");
+    if (!salt || !hash || !/^[a-f0-9]+$/i.test(hash)) return false;
+    const esperado = Buffer.from(hash, "hex");
+    if (esperado.length !== 64) return false;
+    return timingSafeEqual(scryptSync(pin, salt, 64), esperado);
+  } catch { return false; }
 }
 export const hashSenha = hashPin;
 export function conferirSenha(senha: string, guardado: string | null | undefined) {
@@ -426,6 +430,21 @@ export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 
 }
 export function estado(usuario: Usuario) {
   const configBruta = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  if (configBruta.primeiro_uso_concluido !== "sim") {
+    const nomeCustomizado = Boolean(configBruta.nome_estabelecimento?.trim()) && configBruta.nome_estabelecimento.trim() !== "CodariaFood";
+    const itensCadastrados = (db.prepare("SELECT COUNT(*) AS n FROM itens WHERE ativo=1").get() as { n: number }).n;
+    if (nomeCustomizado || itensCadastrados > 0) {
+      db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('primeiro_uso_concluido','sim') ON CONFLICT(chave) DO UPDATE SET valor='sim'").run();
+      configBruta.primeiro_uso_concluido = "sim";
+      registrar("primeiro_uso_concluido", null, "Primeiro uso marcado como concluído: estabelecimento já configurado, sem repetir os passos iniciais");
+    }
+  }
+  if (configBruta.sincronia_vinculo_automatico === "sim" && configBruta.sincronia_chave && (!configBruta.pagamentos_chave || !configBruta.pagamentos_endereco)) {
+    const gravar = db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
+    if (!configBruta.pagamentos_endereco && configBruta.sincronia_endereco) { gravar.run("pagamentos_endereco", configBruta.sincronia_endereco); configBruta.pagamentos_endereco = configBruta.sincronia_endereco; }
+    if (!configBruta.pagamentos_chave) { gravar.run("pagamentos_chave", configBruta.sincronia_chave); configBruta.pagamentos_chave = configBruta.sincronia_chave; }
+    registrar("vinculo_automatico_crm", null, "Chave do caixa do vínculo automático também aplicada à cobrança da Codaria");
+  }
   const config: Record<string, string> = {};
   for (const [chave, valor] of Object.entries(configBruta)) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;

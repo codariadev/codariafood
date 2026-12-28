@@ -37,10 +37,13 @@ export function enderecoSincronia() {
   return ENDERECO_PADRAO_CRM;
 }
 export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
-  gravarConfig("sincronia_endereco", (enderecoUsado || enderecoSincronia()).trim().replace(/\/+$/, ""));
+  const endereco = (enderecoUsado || enderecoSincronia()).trim().replace(/\/+$/, "");
+  gravarConfig("sincronia_endereco", endereco);
   gravarConfig("sincronia_chave", chave);
   gravarConfig("sincronia_vinculo_automatico", "sim");
-  registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela");
+  gravarConfig("pagamentos_endereco", endereco);
+  gravarConfig("pagamentos_chave", chave);
+  registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela e usada na sincronia e na cobrança");
 }
 export function chaveSincronia() {
   const gravada = configValor("sincronia_chave", "").trim();

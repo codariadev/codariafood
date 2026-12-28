@@ -99,8 +99,11 @@ export async function POST(req: NextRequest) {
     } else if (acao === "salvar_categoria") {
       const nome = texto(corpo.nome, 40);
       if (!nome) return erro("Informe o nome da categoria");
-      db.prepare("INSERT INTO categorias(nome,ordem) VALUES(?,(SELECT COALESCE(MAX(ordem),-1)+1 FROM categorias))").run(nome);
-      registrar("categoria_criada", usuario.id, nome);
+      const existente = db.prepare("SELECT id,nome FROM categorias WHERE lower(trim(nome))=lower(trim(?)) ORDER BY id LIMIT 1").get(nome) as { id: number; nome: string } | undefined;
+      if (!existente) {
+        db.prepare("INSERT INTO categorias(nome,ordem) VALUES(?,(SELECT COALESCE(MAX(ordem),-1)+1 FROM categorias))").run(nome);
+        registrar("categoria_criada", usuario.id, nome);
+      }
     } else if (acao === "salvar_item") {
       const id = inteiro(corpo.id, 0, 999999);
       const categoriaId = inteiro(corpo.categoria_id, 1, 999999);
@@ -114,7 +117,9 @@ export async function POST(req: NextRequest) {
       const estoqueMinimo = inteiro(corpo.estoque_minimo ?? 0, 0, 1000000);
       if ((estoqueBruto !== null && estoqueBruto !== undefined && estoqueBruto !== "" && estoque === null) || estoqueMinimo === null) return erro("Estoque deve ser uma quantidade válida ou ficar vazio para não controlar");
       const vaiCozinha = corpo.vai_cozinha === "nao" || corpo.vai_cozinha === false || corpo.vai_cozinha === 0 ? 0 : 1;
+      const existente = id === 0 ? db.prepare("SELECT id FROM itens WHERE categoria_id=? AND ativo=1 AND lower(trim(nome))=lower(trim(?)) ORDER BY id LIMIT 1").get(categoriaId, nome) as { id: number } | undefined : undefined;
       if (id > 0) db.prepare("UPDATE itens SET categoria_id=?,nome=?,preco_centavos=?,opcionais=?,retiradas=?,estoque_quantidade=?,estoque_minimo=?,vai_cozinha=? WHERE id=?").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo, vaiCozinha, id);
+      else if (existente) db.prepare("UPDATE itens SET nome=?,preco_centavos=?,opcionais=?,retiradas=?,estoque_quantidade=?,estoque_minimo=?,vai_cozinha=? WHERE id=?").run(nome, preco, opcionais, retiradas, estoque, estoqueMinimo, vaiCozinha, existente.id);
       else db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,estoque_quantidade,estoque_minimo,vai_cozinha) VALUES(?,?,?,?,?,?,?,?)").run(categoriaId, nome, preco, opcionais, retiradas, estoque, estoqueMinimo, vaiCozinha);
       registrar("item_salvo", usuario.id, nome);
     } else if (acao === "excluir_item") {

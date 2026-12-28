@@ -29,6 +29,11 @@ await agir(dono.cookie, { acao: "salvar_config", config: { pagamento_modo: "caix
 dados = await agir(dono.cookie, { acao: "salvar_item", id: 0, categoria_id: dados.categorias[0].id, nome: "Item de teste", preco_centavos: 1234, opcionais: "queijo", retiradas: "cebola" });
 const itemTeste = dados.itens.find((i) => i.nome === "Item de teste");
 afirmar(Boolean(itemTeste), "dono criou item no cardápio");
+dados = await agir(dono.cookie, { acao: "salvar_item", id: 0, categoria_id: dados.categorias[0].id, nome: "item de teste", preco_centavos: 1500, opcionais: "queijo", retiradas: "cebola" });
+afirmar(dados.itens.filter((i) => i.nome.toLowerCase() === "item de teste").length === 1 && dados.itens.find((i) => i.id === itemTeste.id).preco_centavos === 1500, "salvar prato com mesmo nome na mesma categoria atualiza sem duplicar");
+const totalCategorias = dados.categorias.length;
+dados = await agir(dono.cookie, { acao: "salvar_categoria", nome: dados.categorias[0].nome });
+afirmar(dados.categorias.length === totalCategorias, "salvar categoria com mesmo nome reaproveita sem duplicar");
 await agir(dono.cookie, { acao: "excluir_item", id: itemTeste.id });
 const garcom = await entrar("4001");
 await agir(garcom.cookie, { acao: "salvar_config", config: { pagamento_modo: "mesa" } }, 403);

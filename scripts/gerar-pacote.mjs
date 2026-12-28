@@ -60,7 +60,13 @@ for (const arquivo of [
   cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
 }
 const apkOrigem = ["app-garcom/dist/codariafood-garcom.apk", "app-garcom/dist/codariafood-garcom-debug.apk", "public/downloads/codariafood-garcom.apk"]
-  .map((c) => path.join(raiz, c)).find((c) => existsSync(c));
+  .map((c) => path.join(raiz, c)).find((c) => existsSync(c) && statSync(c).size > 0);
+if (!apkOrigem && !process.argv.includes("--sem-apk")) {
+  console.error("APK do garcom nao encontrado em app-garcom/dist nem em public/downloads. Pacote sem APK quebra o QR de download no caixa, entao a geracao para aqui. Gere o APK primeiro ou use --sem-apk somente para teste interno.");
+  process.exit(1);
+}
+let apkIncluido = false;
+let versaoApkPacote = "";
 if (apkOrigem) {
   mkdirSync(path.join(destino, "public", "downloads"), { recursive: true });
   cpSync(apkOrigem, path.join(destino, "public", "downloads", "codariafood-garcom.apk"));
@@ -76,9 +82,12 @@ if (apkOrigem) {
     } catch { }
   }
   if (versaoApk) writeFileSync(path.join(destino, "public", "downloads", "codariafood-garcom.json"), JSON.stringify({ versao: versaoApk }, null, 2) + "\n");
+  apkIncluido = existsSync(path.join(destino, "public", "downloads", "codariafood-garcom.apk")) && statSync(path.join(destino, "public", "downloads", "codariafood-garcom.apk")).size > 0;
+  versaoApkPacote = versaoApk;
+  if (!apkIncluido) { console.error("APK nao entrou no pacote; geracao interrompida."); process.exit(1); }
   console.log(`APK do garcom ${versaoApk || ""} incluido no pacote: o QR do painel do dono baixa direto do caixa.`.replace("  ", " "));
 } else {
-  console.log("Sem APK em app-garcom/dist: o QR do painel do dono so baixa se houver endereco externo configurado.");
+  console.log("Pacote gerado sem APK (--sem-apk): somente teste interno, nunca entregar nem publicar como atualizacao.");
 }
 // O app nao usa otimizacao de imagem. Remover binarios nativos da plataforma
 // de build evita levar Sharp/SWC de Linux para um pacote que roda no Windows.
@@ -95,7 +104,7 @@ for (const nativo of [
   rmSync(path.join(destino, nativo), { recursive: true, force: true });
 }
 const buildId = `${pacote.version}-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
-writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString(), apk_garcom_incluido: apkIncluido, apk_garcom_versao: versaoApkPacote }, null, 2) + "\n");
 console.log(`Build do pacote: ${buildId}`);
 
 const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
