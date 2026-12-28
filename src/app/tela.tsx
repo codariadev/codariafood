@@ -56,6 +56,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [loginModo, setLoginModo] = useState<"senha" | "pin">("senha");
   const [loginUsuario, setLoginUsuario] = useState("");
   const [loginSenha, setLoginSenha] = useState("");
+  const [trocaSenhaDono, setTrocaSenhaDono] = useState<any>(null);
+  const [novaSenhaDono, setNovaSenhaDono] = useState("");
+  const [confirmaSenhaDono, setConfirmaSenhaDono] = useState("");
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [entregasCientes, setEntregasCientes] = useState<string[]>([]);
@@ -274,11 +277,31 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoLogin) });
     const dados = await r.json();
     if (!r.ok) return setErro(dados.erro || "Não foi possível entrar");
+    if (dados.precisa_trocar_senha) {
+      setTrocaSenhaDono({ email: dados.email, nome: dados.nome, senhaAtual: loginSenha });
+      setNovaSenhaDono("");
+      setConfirmaSenhaDono("");
+      return;
+    }
     setPin("");
     setLoginSenha("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     (window as any).Capacitor?.Plugins?.LocalNotifications?.requestPermissions?.().catch(() => { });
+    carregar();
+  }
+  async function trocarSenhaInicialDono() {
+    setErro("");
+    if (novaSenhaDono.length < 6) return setErro("A nova senha precisa ter pelo menos 6 caracteres");
+    if (novaSenhaDono !== confirmaSenhaDono) return setErro("A confirmação não confere com a nova senha");
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rota, trocar_senha_dono: { email: trocaSenhaDono.email, senha_atual: trocaSenhaDono.senhaAtual, nova_senha: novaSenhaDono } }) });
+    const dados = await r.json();
+    if (!r.ok) return setErro(dados.erro || "Não foi possível trocar a senha");
+    setTrocaSenhaDono(null);
+    setLoginSenha("");
+    setNovaSenhaDono("");
+    setConfirmaSenhaDono("");
+    if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
     carregar();
   }
   async function abrirPainelGarcom() {
@@ -539,12 +562,24 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <p className="login-marca-pequena">CODARIADEV</p>
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
-        <p className="login-ajuda">Dono e caixa entram com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
+        <p className="login-ajuda">Dono entra com o e-mail e a senha criados pela Codaria. Caixa entra com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
         {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div className="login-ponto-fixo">
           <strong style={{ fontSize: 19 }}>Painel do garçom · ponto fixo</strong>
           <p>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
           <button className="sucesso" style={{ width: "100%", fontSize: 19, padding: 15 }} onClick={abrirPainelGarcom}>Abrir painel do garçom</button>
         </div>}
+        {trocaSenhaDono ? <>
+          <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
+          <label className="rotulo">E-mail</label>
+          <input readOnly value={trocaSenhaDono.email} style={{ fontSize: 20 }} />
+          <label className="rotulo">Nova senha</label>
+          <input autoFocus type="password" autoComplete="new-password" value={novaSenhaDono} onChange={(e) => setNovaSenhaDono(e.target.value)} style={{ fontSize: 20 }} />
+          <label className="rotulo">Repita a nova senha</label>
+          <input type="password" autoComplete="new-password" value={confirmaSenhaDono} onChange={(e) => setConfirmaSenhaDono(e.target.value)} onKeyDown={(e) => e.key === "Enter" && trocarSenhaInicialDono()} style={{ fontSize: 20 }} />
+          {erro && <p className="login-erro">{erro}</p>}
+          <button onClick={trocarSenhaInicialDono} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Trocar senha e entrar</button>
+          <button className="secundario" onClick={() => { setTrocaSenhaDono(null); setLoginSenha(""); setErro(""); }} style={{ width: "100%", marginTop: 8 }}>Voltar</button>
+        </> : <>
         <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
           <button className={loginModo === "senha" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("senha")}>Usuário e senha</button>
           <button className={loginModo === "pin" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("pin")}>PIN rápido</button>
@@ -560,7 +595,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </>}
         {erro && <p className="login-erro">{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. Depois cadastre usuário e senha do dono em Equipe.</p>}
+        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. O dono também pode entrar com o e-mail e a senha inicial criados pela Codaria no CRM; no primeiro acesso o sistema pede a troca da senha.</p>}
+        </>}
       </section>
     </main>
   );

@@ -14,7 +14,7 @@ function gravarConfig(chave: string, valor: string) {
 export function enderecoSincronia() {
   return (process.env.CODARIAFOOD_SINCRONIA_URL || configValor("sincronia_endereco", "")).trim().replace(/\/+$/, "");
 }
-function chaveSincronia() {
+export function chaveSincronia() {
   return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || configValor("sincronia_chave", "")).trim();
 }
 export function enderecoValido(endereco: string) {
@@ -24,7 +24,7 @@ export function enderecoValido(endereco: string) {
     return url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
   } catch { return false; }
 }
-function instalacao() {
+export function instalacao() {
   let id = configValor("sincronia_instalacao", "");
   if (!id) { id = randomUUID(); gravarConfig("sincronia_instalacao", id); }
   return id;

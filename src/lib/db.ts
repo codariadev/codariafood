@@ -61,6 +61,9 @@ adicionarColuna("mesas", "tipo", "TEXT NOT NULL DEFAULT 'mesa'");
 adicionarColuna("mesas", "cliente_nome", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("usuarios", "login", "TEXT");
 adicionarColuna("usuarios", "senha_hash", "TEXT");
+adicionarColuna("usuarios", "origem_crm", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("usuarios", "login_falhas", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("usuarios", "login_bloqueado_ate", "TEXT");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS usuarios_login ON usuarios(lower(login)) WHERE login IS NOT NULL AND login<>''");
 adicionarColuna("mesas", "cliente_telefone", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("mesas", "cliente_endereco", "TEXT NOT NULL DEFAULT ''");
@@ -446,7 +449,7 @@ export function estado(usuario: Usuario) {
   }
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();
-  const usuarios = usuario.papel === "dono" ? (db.prepare("SELECT id,nome,papel,ativo,login,senha_hash FROM usuarios ORDER BY papel,nome").all() as any[]).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo, login: u.login || "", tem_senha: Boolean(u.senha_hash) })) : [];
+  const usuarios = usuario.papel === "dono" ? (db.prepare("SELECT id,nome,papel,ativo,login,senha_hash,origem_crm FROM usuarios ORDER BY papel,nome").all() as any[]).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo, login: u.login || "", tem_senha: Boolean(u.senha_hash), origem_crm: Boolean(u.origem_crm) })) : [];
   const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
   const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
   if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };

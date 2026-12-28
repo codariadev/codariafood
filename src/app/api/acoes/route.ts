@@ -122,7 +122,10 @@ export async function POST(req: NextRequest) {
       if (pin && outros.some((u) => conferirPin(pin, u.pin_hash))) return erro("Este PIN já é de outra pessoa; cada login precisa de PIN próprio");
       if (id > 0) {
         if (pin && !/^\d{4,8}$/.test(pin)) return erro("PIN deve ter de 4 a 8 números");
-        const atualLogin = db.prepare("SELECT login,senha_hash FROM usuarios WHERE id=?").get(id) as { login: string | null; senha_hash: string | null } | undefined;
+        const atualLogin = db.prepare("SELECT login,senha_hash,origem_crm FROM usuarios WHERE id=?").get(id) as { login: string | null; senha_hash: string | null; origem_crm: number } | undefined;
+        if (atualLogin?.origem_crm && (senha || (login && login !== (atualLogin.login || "").toLowerCase()) || papel !== "dono" || !ativo)) {
+          return erro("O login do dono é gerenciado no CRM da Codaria: e-mail e senha mudam no Admin CodariaFood, não em Equipe. Nada foi alterado.");
+        }
         if (senha && !login && !atualLogin?.login) return erro("Informe o usuário para cadastrar a senha");
         db.prepare("UPDATE usuarios SET nome=?,papel=?,ativo=?,login=? WHERE id=?").run(nome, papel, ativo, login || atualLogin?.login || null, id);
         if (pin) db.prepare("UPDATE usuarios SET pin_hash=? WHERE id=?").run(hashPin(pin), id);

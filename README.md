@@ -82,6 +82,8 @@ Para remover o início automático e o atalho, sem apagar dados: dois cliques em
 
 Primeiro acesso pelo PIN rápido: dono `1000`. Ao entrar, o sistema mostra o primeiro uso guiado: nome do estabelecimento, mesas, primeiros itens do cardápio e usuário e senha do dono. Dá para pular e voltar depois em Configurações, Primeiro uso guiado.
 
+O dono também entra com o **e-mail e a senha inicial criados pela Codaria no CRM** (Admin CodariaFood → **Login do dono**), no mesmo padrão do Codaria SaaS: no primeiro acesso o sistema pede a troca da senha inicial por uma senha do dono, e a cópia visível no CRM é apagada. Esse primeiro acesso precisa de internet e da chave do caixa já configurada neste caixa (Configurações → Cópia na nuvem, atrás da senha mestre da Codaria); depois do vínculo, o login do dono funciona **offline** neste caixa, porque aqui fica só o hash da senha, nunca a senha em claro. Com internet, o CRM manda: senha redefinida ou acesso revogado no CRM valem no próximo login online. E-mail e senha do dono vinculado não mudam em Equipe, só no CRM. Não confundir com a senha mestre da Codaria, que continua protegendo chave, endereço e restauração.
+
 PINs de fábrica da equipe: recepção `2000`, cozinha `3000`, garçom 1 `4001`, garçom 2 `4002`. Troque em Equipe.
 
 ### Atualizar sem perder dados
@@ -213,3 +215,10 @@ Exclusão do cliente no CRM: apagar o cadastro deve ser sempre permitido, mesmo 
 ## Som personalizado da cozinha
 
 Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado `cozinha.mp3` ou `cozinha.wav` na pasta `public/sons` do sistema instalado e reinicie o sistema. Quando o arquivo existe, ele toca no aviso da cozinha; sem arquivo, vale o bip gerado automaticamente, com a intensidade escolhida em Configurações → Avisos e impressão.
+
+## Login do dono (CRM)
+
+- A Codaria cria o login no CRM (Admin CodariaFood → **Login do dono**: nome e e-mail do dono) e repassa a senha inicial gerada, que fica visível no CRM até a troca.
+- No caixa, o dono entra em **Usuário e senha** com o e-mail e a senha inicial. O caixa valida no CRM com a chave do caixa (`POST /codariafood/login-dono`, no endereço da sincronia) e, sendo primeiro acesso, pede a nova senha na hora (`POST /codariafood/login-dono/trocar-senha`); a troca apaga a cópia visível no CRM e vincula o dono neste caixa guardando só o hash scrypt da nova senha.
+- Depois do vínculo, sem internet o dono continua entrando pelo hash local, com bloqueio de 5 tentativas erradas = 15 minutos (o mesmo vale online, no CRM). A troca da senha inicial exige internet.
+- Login local antigo do dono (criado em Equipe/primeiro uso) continua funcionando; ao vincular o login do CRM, ele assume o usuário dono deste caixa, mantendo o histórico, e o PIN rápido do dono deixa de valer.
