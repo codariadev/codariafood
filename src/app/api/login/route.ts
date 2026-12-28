@@ -3,7 +3,7 @@ import { normalizarLogin } from "@/lib/telefone";
 import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
 
 export async function GET() {
-  return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo() });
+  return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
 }
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));

@@ -66,7 +66,7 @@ Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na past
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho, abrindo em tela cheia.
+O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé, espera ele responder e só então abre em tela cheia. Erros de subida ficam em `data/codariafood.log`, na pasta do sistema.
 
 Para atualizar sem perder dados: dois cliques em `atualizar-windows.bat`
 Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
@@ -75,8 +75,9 @@ Para remover o início automático e o atalho, sem apagar dados: dois cliques em
 
 - No caixa: `http://localhost:3100`
 - Nos outros aparelhos da mesma rede (garçom, cozinha, celular): `http://IP-DO-CAIXA:3100`
-- Para descobrir o IP do caixa: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
-- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa.
+- O app do garçom encontra o caixa automaticamente na rede local, sem IP fixo e sem mexer no roteador. Endereço manual e QR do painel do dono continuam como reserva.
+- Para descobrir o IP do caixa manualmente: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
+- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa. Se o servidor não subir, veja `data/codariafood.log`.
 
 ### Primeiro uso
 
@@ -152,7 +153,7 @@ PIN de outro papel é recusado na tela errada e as permissões continuam conferi
 
 ## App do garçom e cozinha
 
-O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. O pacote gerado com `npm run pacote` já leva o APK dentro (`public/downloads/codariafood-garcom.apk`) quando ele existe em `app-garcom/dist/`: o QR em Configurações → App do garçom e cozinha, no painel do dono, baixa direto do caixa pela rede do restaurante, mesmo sem internet, e mostra o endereço do caixa para digitar no app depois de instalar. Para o celular alcançar, abra o painel pelo endereço de rede do caixa (IP:3100), não por localhost. Endereço externo continua opcional: cole em Configurações → App do garçom e cozinha ou defina `CODARIAFOOD_APK_URL` antes da primeira subida, e o QR passa a apontar para ele.
+O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. O pacote gerado com `npm run pacote` já leva o APK dentro (`public/downloads/codariafood-garcom.apk`) quando ele existe em `app-garcom/dist/`: o QR em Configurações → App do garçom e cozinha, no painel do dono, baixa direto do caixa pela rede do restaurante, mesmo sem internet, e mostra o endereço do caixa como reserva manual. Depois de instalar, o app procura o caixa automaticamente na rede local: um caixa encontrado entra direto, mais de um vira lista para escolher, e se o IP mudar o endereço guardado é atualizado pela nova procura. Para o celular alcançar, abra o painel pelo endereço de rede do caixa (IP:3100), não por localhost. Endereço externo continua opcional: cole em Configurações → App do garçom e cozinha ou defina `CODARIAFOOD_APK_URL` antes da primeira subida, e o QR passa a apontar para ele.
 
 A cozinha usa o próprio sistema instalável pelo navegador: abra o endereço do caixa no tablet ou monitor, toque em instalar o app ou adicionar à tela inicial e entre com o PIN da cozinha. Se a cozinha for um monitor secundário do próprio computador do caixa, não precisa de PIN: na Operação, o botão Abrir cozinha abre a tela da cozinha em outra janela já autorizada por quem está no caixa, só com permissão de ver a fila, preparar e finalizar. Fechar a janela encerra esse acesso.
 

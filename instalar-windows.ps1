@@ -57,6 +57,13 @@ if ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
 }
 
 $NodeBin = (Get-Command node).Source
+try {
+  if (-not (Get-NetFirewallRule -DisplayName "CodariaFood caixa" -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName "CodariaFood caixa" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3100 -Profile Private | Out-Null
+  }
+} catch {
+  Write-Host "Nao consegui liberar a porta 3100 no firewall. Se o celular nao alcancar o caixa, libere a porta 3100 na rede privada."
+}
 $Lancador = Join-Path $Raiz "scripts\iniciar-oculto.vbs"
 $Aspas = [char]34
 $LinhaRun = "shell.Run " + $Aspas + $Aspas + $Aspas + $NodeBin + $Aspas + $Aspas + " " + $Aspas + $Aspas + $Raiz + "\scripts\iniciar.mjs" + $Aspas + $Aspas + $Aspas + ", 0, False"
@@ -90,9 +97,21 @@ $Atalho.WorkingDirectory = $Raiz
 $Atalho.Description = "Abrir o sistema do restaurante em tela cheia"
 $Atalho.Save()
 
+$Respondendo = $false
+for ($Tentativa = 0; $Tentativa -lt 30; $Tentativa++) {
+  try {
+    $Resposta = Invoke-WebRequest "http://localhost:3100/api/login" -UseBasicParsing -TimeoutSec 2
+    if ($Resposta.StatusCode -eq 200) { $Respondendo = $true; break }
+  } catch { Start-Sleep -Seconds 1 }
+}
+if (-not $Respondendo) {
+  Write-Host "O servidor ainda nao respondeu. Abrindo pelo atalho ele tenta subir de novo; o erro fica em $Raiz\data\codariafood.log."
+}
+
 $Ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike "169.254.*" -and $_.IPAddress -ne "127.0.0.1" } | Select-Object -First 1).IPAddress
 Write-Host ""
 Write-Host "Pronto. O computador continua livre para uso normal."
 Write-Host "Neste computador: http://localhost:3100"
 if ($Ip) { Write-Host "Nos outros aparelhos da rede: http://${Ip}:3100" }
+Write-Host "Log do servidor: $Raiz\data\codariafood.log"
 Write-Host "Primeiro acesso do dono: e-mail e senha inicial criados no CRM (Admin Food). No primeiro login a senha e trocada e o caixa se vincula sozinho."
