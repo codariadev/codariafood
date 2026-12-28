@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { usuarioDaRequisicao } from "@/lib/db";
+import { db, usuarioDaRequisicao } from "@/lib/db";
 import { buildAtual, versaoAtual } from "@/lib/sincronia";
 
 const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
@@ -69,6 +69,8 @@ export async function GET(req: NextRequest) {
       versao_nova: disponivel ? String(m.versao) : "",
       build_novo: disponivel ? String(m.build_id || "") : "",
       notas: disponivel ? String(m.notas || "") : "",
+      silenciosa: true,
+      pronta: base.status?.estado === "pronta",
     });
   } catch {
     return NextResponse.json({
@@ -82,6 +84,13 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode atualizar o sistema" }, { status: 403 });
+  try {
+    const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
+    const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
+    if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) {
+      return NextResponse.json({ aguardando: true, detalhe: "Há mesa ou pedido aberto. A atualização já fica pronta e entra sozinha ao fechar e reabrir o sistema, sem interromper o serviço." }, { status: 409 });
+    }
+  } catch { }
   const { raiz, dados } = pastas();
   const origemAtualizador = path.join(raiz, "scripts", "atualizar-sistema.mjs");
   const origemEncerrar = path.join(raiz, "scripts", "encerrar-servidor-antigo.mjs");

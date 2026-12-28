@@ -451,18 +451,20 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   return (
     <div className="dono-conteudo">
         {atualizacao?.disponivel && !atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
-          <strong style={{ fontSize: 18 }}>Atualização disponível: versão {atualizacao.versao_nova}</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você está na versão {atualizacao.versao_atual}.{atualizacao.notas ? ` ${atualizacao.notas}` : ""} Atualizar não apaga mesas, cardápio, equipe nem financeiro; o sistema baixa, troca os arquivos e reabre sozinho. Faça fora do horário de pico.</p>
-          <button onClick={async () => { setAtualizando(true); try { await fetch("/api/atualizacao", { method: "POST" }); } catch { } }}>Atualizar agora</button>
+          <strong style={{ fontSize: 18 }}>Atualização a caminho: versão {atualizacao.versao_nova}</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você não precisa fazer nada: ela baixa em segundo plano e entra sozinha na próxima abertura do sistema, sem interromper mesas nem pedidos. Se preferir antecipar, toque no botão fora do horário de serviço.</p>
+          <button onClick={async () => { setAtualizando(true); try { const r = await fetch("/api/atualizacao", { method: "POST" }); if (r.status === 409) { setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), status: { estado: "pronta", detalhe: "Há mesa ou pedido aberto. A atualização entra sozinha ao fechar e reabrir o sistema." } })); } } catch { } }}>Atualizar agora</button>
         </section>}
         {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fde68a" }}>
           <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar.</p>
         </section>}
         {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fca5a5" }}>
-          <strong style={{ fontSize: 18 }}>A atualização não deu certo</strong>
+          <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
         </section>}
+        {!atualizando && atualizacao?.status?.estado === "pronta" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>{atualizacao.status.detalhe}</p>}
+        {!atualizando && atualizacao?.status?.estado === "concluida" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>Sistema atualizado para a versão {atualizacao.status.versao_atual}. Tudo certo, pode operar normalmente.</p>}
         {!atualizacao?.disponivel && atualizacao?.aviso && <p style={{ color: "#9ca3af", margin: "0 0 10px" }}>{atualizacao.aviso}</p>}
         {aba === "operacao" && conteudoOperacao}
         {aba === "financeiro" && secaoFinanceiro}

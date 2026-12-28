@@ -44,7 +44,7 @@ async function consultarServidor() {
 function processosWindows() {
   const comando = [
     "$ErrorActionPreference='SilentlyContinue'",
-    "try { Stop-ScheduledTask -TaskName 'CodariaFood' -ErrorAction SilentlyContinue } catch {}",
+    ...(process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA ? [] : ["try { Stop-ScheduledTask -TaskName 'CodariaFood' -ErrorAction SilentlyContinue } catch {}"]),
     "$ouvintes=@(Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)",
     "$processos=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(node|next)(\\.exe)?$' -or $_.CommandLine -match 'codariafood|scripts[\\\\/]iniciar\\.mjs|server\\.js' } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; nome=[string]$_.Name; comando=[string]$_.CommandLine; ouvinte=($ouvintes -contains $_.ProcessId) } })",
     "if ($processos.Count -eq 0) { '[]' } else { $processos | ConvertTo-Json -Compress }",
@@ -64,7 +64,7 @@ function processosWindows() {
 }
 
 function processosLinux() {
-  try { spawnSync("systemctl", ["--user", "stop", "codariafood.service"], { stdio: "ignore", timeout: 10000 }); } catch { }
+  if (!process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA) { try { spawnSync("systemctl", ["--user", "stop", "codariafood.service"], { stdio: "ignore", timeout: 10000 }); } catch { } }
   const ouvintes = new Set();
   const ss = spawnSync("ss", ["-ltnp", "sport = :3100"], { encoding: "utf8", timeout: 10000 });
   for (const trecho of String(ss.stdout || "").matchAll(/pid=(\d+)/g)) ouvintes.add(Number(trecho[1]));
