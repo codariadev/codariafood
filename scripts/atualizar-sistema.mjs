@@ -180,6 +180,15 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
   }
 
   }
+  const apkNovo = path.join(novaRaiz, "public", "downloads", "codariafood-garcom.apk");
+  const apkAtual = path.join(raiz, "public", "downloads", "codariafood-garcom.apk");
+  if ((!existsSync(apkNovo) || statSync(apkNovo).size === 0) && existsSync(apkAtual) && statSync(apkAtual).size > 0) {
+    mkdirSync(path.dirname(apkNovo), { recursive: true });
+    cpSync(apkAtual, apkNovo);
+    const jsonAtual = path.join(raiz, "public", "downloads", "codariafood-garcom.json");
+    if (existsSync(jsonAtual)) cpSync(jsonAtual, path.join(novaRaiz, "public", "downloads", "codariafood-garcom.json"));
+    registrar("Atualização: pacote novo veio sem o APK do garçom; mantido o APK que já estava neste caixa para o QR não quebrar.");
+  }
   const pendenteAnterior = lerPendente(raiz);
   gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas: pendenteAnterior?.build_id === manifesto.build_id ? Number(pendenteAnterior.tentativas || 0) : 0 });
   if (somentePreparar) {

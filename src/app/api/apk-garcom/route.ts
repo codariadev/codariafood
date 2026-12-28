@@ -13,6 +13,7 @@ function candidatos() {
     path.join(raiz, "downloads", "codariafood-garcom.apk"),
     path.join(raiz, "app-garcom", "dist", "codariafood-garcom.apk"),
     path.join(raiz, "app-garcom", "dist", "codariafood-garcom-debug.apk"),
+    path.join(raiz, ".atualizacao", "anterior", "public", "downloads", "codariafood-garcom.apk"),
   ].filter(Boolean);
 }
 

@@ -86,9 +86,13 @@ export function hashPin(pin: string) {
   return `${salt}:${scryptSync(pin, salt, 64).toString("hex")}`;
 }
 export function conferirPin(pin: string, guardado: string) {
-  const [salt, hash] = guardado.split(":");
-  const calculado = scryptSync(pin, salt, 64);
-  return timingSafeEqual(calculado, Buffer.from(hash, "hex"));
+  try {
+    const [salt, hash] = String(guardado || "").split(":");
+    if (!salt || !hash || !/^[a-f0-9]+$/i.test(hash)) return false;
+    const esperado = Buffer.from(hash, "hex");
+    if (esperado.length !== 64) return false;
+    return timingSafeEqual(scryptSync(pin, salt, 64), esperado);
+  } catch { return false; }
 }
 export const hashSenha = hashPin;
 export function conferirSenha(senha: string, guardado: string | null | undefined) {

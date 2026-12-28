@@ -85,26 +85,47 @@ registrar(`Iniciando CodariaFood${versao ? ` ${versao}` : ""} build ${buildId} e
 const comando = pacotePronto
   ? [servidorPronto]
   : [createRequire(import.meta.url).resolve("next/dist/bin/next"), "start", "-H", "0.0.0.0", "-p", "3100"];
-const filho = spawn(process.execPath, comando, {
-  cwd: raiz,
-  stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao },
-});
-
-for (const fluxo of [filho.stdout, filho.stderr]) {
-  fluxo.setEncoding("utf8");
-  let resto = "";
-  fluxo.on("data", (trecho) => {
-    resto += trecho;
-    const linhas = resto.split(/\r?\n/u);
-    resto = linhas.pop() || "";
-    for (const linha of linhas) if (linha.trim()) registrar(linha);
+let filho = null;
+let encerrando = false;
+let reinicios = [];
+function subirFilho() {
+  filho = spawn(process.execPath, comando, {
+    cwd: raiz,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao },
   });
-  fluxo.on("end", () => { if (resto.trim()) registrar(resto); });
+  for (const fluxo of [filho.stdout, filho.stderr]) {
+    fluxo.setEncoding("utf8");
+    let resto = "";
+    fluxo.on("data", (trecho) => {
+      resto += trecho;
+      const linhas = resto.split(/\r?\n/u);
+      resto = linhas.pop() || "";
+      for (const linha of linhas) if (linha.trim()) registrar(linha);
+    });
+    fluxo.on("end", () => { if (resto.trim()) registrar(resto); });
+  }
+  filho.on("error", (erro) => {
+    registrar(`ERRO ao iniciar o servidor: ${erro.stack || erro.message}`);
+  });
+  filho.on("exit", (codigo, sinal) => {
+    registrar(`Servidor encerrou (codigo ${codigo ?? "sem codigo"}${sinal ? `, sinal ${sinal}` : ""}).`);
+    if (encerrando) return;
+    const agoraMs = Date.now();
+    reinicios = reinicios.filter((t) => agoraMs - t < 5 * 60 * 1000);
+    reinicios.push(agoraMs);
+    if (reinicios.length > 10) {
+      registrar("Servidor caiu muitas vezes seguidas; parando de reiniciar para nao entrar em loop. Veja este log e abra o CodariaFood de novo pelo atalho.");
+      process.exit(codigo ?? 1);
+    }
+    const esperaMs = Math.min(15000, 1000 * reinicios.length);
+    registrar(`Reiniciando o servidor sozinho em ${Math.round(esperaMs / 1000)}s (tentativa ${reinicios.length}); dados e operacao ficam guardados.`);
+    setTimeout(() => { if (!encerrando) subirFilho(); }, esperaMs);
+  });
 }
+subirFilho();
 
 let anuncio = null;
-let encerrando = false;
 async function conferirServidor() {
   try {
     const resposta = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
@@ -127,21 +148,13 @@ const espera = setInterval(conferirServidor, 1000);
 const nomes = setInterval(conferirServidor, 30000);
 conferirServidor();
 
-filho.on("error", (erro) => {
-  registrar(`ERRO ao iniciar o servidor: ${erro.stack || erro.message}`);
-  process.exitCode = 1;
-});
-filho.on("exit", (codigo, sinal) => {
-  clearInterval(espera);
-  clearInterval(nomes);
-  anuncio?.fechar();
-  registrar(`Servidor encerrou (codigo ${codigo ?? "sem codigo"}${sinal ? `, sinal ${sinal}` : ""}). Veja este log se ele nao subir.`);
-  if (!encerrando) process.exit(codigo ?? 1);
-});
-
 for (const sinal of ["SIGINT", "SIGTERM"]) {
   process.on(sinal, () => {
     encerrando = true;
-    filho.kill(sinal);
+    clearInterval(espera);
+    clearInterval(nomes);
+    anuncio?.fechar();
+    filho?.kill(sinal);
+    setTimeout(() => process.exit(0), 3000).unref?.();
   });
 }
