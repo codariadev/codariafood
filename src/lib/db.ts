@@ -6,7 +6,7 @@ import path from "node:path";
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
 export type Usuario = { id: number; nome: string; papel: Papel; ativo: number; metodo?: string };
 
-const dir = path.join(process.cwd(), "data");
+const dir = process.env.CODARIAFOOD_DATA_DIR || (process.env.VERCEL ? "/tmp/codariafood-data" : path.join(process.cwd(), "data"));
 mkdirSync(dir, { recursive: true });
 const restauracaoPendente = path.join(dir, "restauracao-pendente.db");
 if (existsSync(restauracaoPendente)) {
