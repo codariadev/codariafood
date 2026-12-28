@@ -207,7 +207,5 @@ summary { list-style: none; }
 .login-ajuda { color: #94a3b8; line-height: 1.6; margin: 8px 0 4px; text-align: left; font-size: 14px; }
 .login-cartao .rotulo { color: #cbd5e1; font-weight: 600; text-align: left; }
 .login-cartao input { text-align: left; }
-.login-ponto-fixo { background: #1e293b; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 16px; margin-top: 14px; text-align: left; }
-.login-ponto-fixo p { color: #94a3b8; line-height: 1.6; margin: 6px 0 12px; }
 .login-erro { color: #fca5a5; font-weight: 600; text-align: left; }
 .login-pins { color: #94a3b8; font-size: 13px; line-height: 1.6; text-align: left; }

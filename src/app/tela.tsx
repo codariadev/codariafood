@@ -91,7 +91,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [modalCartaoAberto, setModalCartaoAberto] = useState(false);
   const [novoPedidoPdvAberto, setNovoPedidoPdvAberto] = useState(false);
   const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
-  const [acessoGarcom, setAcessoGarcom] = useState("texto_senha");
   const [pinModal, setPinModal] = useState<any>(null);
   const pinAcaoRef = useRef<any>(null);
   const [impressao, setImpressao] = useState<any>(null);
@@ -243,7 +242,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
       history.replaceState(null, "", location.pathname);
     }
-    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); }).catch(() => {}); }, []);
+    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -302,15 +301,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setNovaSenhaDono("");
     setConfirmaSenhaDono("");
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
-    carregar();
-  }
-  async function abrirPainelGarcom() {
-    setErro("");
-    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ponto_fixo: true, rota }) });
-    const dados = await r.json();
-    if (!r.ok) return setErro(dados.erro || "Não foi possível abrir o painel do garçom");
-    if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
-    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     carregar();
   }
   function pedirPin(titulo: string, descricao: string, executar: (pin: string) => Promise<any>) {
@@ -563,11 +553,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
         <p className="login-ajuda">Dono entra com o e-mail e a senha criados pela Codaria. Caixa entra com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
-        {acessoGarcom === "pin_fixo" && rota !== "dono" && rota !== "pdv" && rota !== "cozinha" && <div className="login-ponto-fixo">
-          <strong style={{ fontSize: 19 }}>Painel do garçom · ponto fixo</strong>
-          <p>Sem garçom logado: selecione a mesa, o balcão ou a entrega, monte o pedido e confirme com seu PIN. Para entregar, o PIN também identifica quem entregou.</p>
-          <button className="sucesso" style={{ width: "100%", fontSize: 19, padding: 15 }} onClick={abrirPainelGarcom}>Abrir painel do garçom</button>
-        </div>}
         {trocaSenhaDono ? <>
           <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
           <label className="rotulo">E-mail</label>
