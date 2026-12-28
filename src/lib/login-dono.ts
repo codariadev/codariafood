@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { db, hashPin, hashSenha, registrar, Usuario } from "@/lib/db";
-import { chaveSincronia, enderecoSincronia, enderecoValido, instalacao } from "@/lib/sincronia";
+import { chaveSincronia, enderecoSincronia, enderecoValido, gravarVinculoAutomatico, instalacao } from "@/lib/sincronia";
 
 export type DonoCrm = {
   nome: string;
@@ -15,12 +15,9 @@ export type ResultadoCrm =
   | { tipo: "recusado"; status: number; erro: string }
   | { tipo: "indisponivel"; motivo: string };
 
-async function chamarCrm(caminho: string, corpo: Record<string, unknown>): Promise<ResultadoCrm> {
+async function chamarCrm(caminho: string, corpo: Record<string, unknown>, comChave = true): Promise<ResultadoCrm> {
   const endereco = enderecoSincronia();
-  const chave = chaveSincronia();
-  if (!endereco || !chave) {
-    return { tipo: "indisponivel", motivo: "endereço ou chave do caixa ainda não configurados neste caixa" };
-  }
+  const chave = comChave ? chaveSincronia() : "";
   if (!enderecoValido(endereco)) {
     return { tipo: "indisponivel", motivo: "endereço do serviço precisa ser https" };
   }
@@ -28,10 +25,16 @@ async function chamarCrm(caminho: string, corpo: Record<string, unknown>): Promi
     const resposta = await fetch(`${endereco}${caminho}`, {
       method: "POST",
       signal: AbortSignal.timeout(8000),
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
+      headers: { "Content-Type": "application/json", ...(chave ? { Authorization: `Bearer ${chave}` } : {}) },
       body: JSON.stringify({ ...corpo, instalacao: instalacao() }),
     });
     const dados = await resposta.json().catch(() => ({}));
+    if (chave && resposta.status === 401 && dados.chaveInvalida) {
+      return chamarCrm(caminho, corpo, false);
+    }
+    if (resposta.ok && dados.vinculo?.chaveCaixa) {
+      gravarVinculoAutomatico(String(dados.vinculo.chaveCaixa));
+    }
     if (resposta.ok && dados.ok && dados.dono) {
       return {
         tipo: "ok",

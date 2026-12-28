@@ -11,8 +11,14 @@ export const versaoAtual = pacote.version;
 function gravarConfig(chave: string, valor: string) {
   db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor);
 }
+export const ENDERECO_PADRAO_CRM = "https://codariacrm.vercel.app";
 export function enderecoSincronia() {
-  return (process.env.CODARIAFOOD_SINCRONIA_URL || configValor("sincronia_endereco", "")).trim().replace(/\/+$/, "");
+  return (process.env.CODARIAFOOD_SINCRONIA_URL || configValor("sincronia_endereco", "") || ENDERECO_PADRAO_CRM).trim().replace(/\/+$/, "");
+}
+export function gravarVinculoAutomatico(chave: string) {
+  gravarConfig("sincronia_endereco", enderecoSincronia());
+  gravarConfig("sincronia_chave", chave);
+  registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela");
 }
 export function chaveSincronia() {
   return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || configValor("sincronia_chave", "")).trim();

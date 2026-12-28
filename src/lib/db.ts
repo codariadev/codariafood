@@ -97,6 +97,7 @@ const agora = () => new Date().toISOString();
 export function registrar(tipo: string, usuarioId: number | null, detalhe: string) {
   db.prepare("INSERT INTO eventos(tipo,usuario_id,detalhe,criado_em) VALUES(?,?,?,?)").run(tipo, usuarioId, detalhe, agora());
 }
+export const modoDemo = () => process.env.CODARIAFOOD_DEMO === "1";
 function semear() {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -108,7 +109,7 @@ function semear() {
     ["Cozinha", "cozinha", "3000"],
     ["Garçom 1", "garcom", "4001"],
     ["Garçom 2", "garcom", "4002"],
-  ];
+  ].map(([nome, papel, pin]) => [nome, papel, modoDemo() ? pin : randomBytes(24).toString("hex")] as [string, Papel, string]);
   for (const [nome, papel, pin] of usuarios) {
     db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,criado_em) VALUES(?,?,?,?)").run(nome, papel, hashPin(pin), agora());
   }
@@ -311,6 +312,7 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
       return cozinha ? { ...cozinha, metodo: "cozinha_derivada" } : null;
     }
     if (dados.metodo === "ponto_fixo" && dados.id === 0) {
+      if (!modoDemo()) return null;
       if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
       return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
     }

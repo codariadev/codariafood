@@ -91,6 +91,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [modalCartaoAberto, setModalCartaoAberto] = useState(false);
   const [novoPedidoPdvAberto, setNovoPedidoPdvAberto] = useState(false);
   const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
+  const [modoDemo, setModoDemo] = useState(false);
   const [pinModal, setPinModal] = useState<any>(null);
   const pinAcaoRef = useRef<any>(null);
   const [impressao, setImpressao] = useState<any>(null);
@@ -242,7 +243,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
       history.replaceState(null, "", location.pathname);
     }
-    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); }).catch(() => {}); }, []);
+    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -552,7 +553,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <p className="login-marca-pequena">CODARIADEV</p>
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
-        <p className="login-ajuda">Dono entra com o e-mail e a senha criados pela Codaria. Caixa entra com usuário e senha. Garçom e cozinha podem usar o PIN rápido.</p>
+        <p className="login-ajuda">{modoDemo ? "Modo demo: PIN rápido liberado para demonstração. Dono também entra com o e-mail e a senha criados pela Codaria." : "Dono entra com o e-mail e a senha criados pela Codaria. Equipe entra com o usuário e a senha criados pelo dono."}</p>
         {trocaSenhaDono ? <>
           <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
           <label className="rotulo">E-mail</label>
@@ -565,11 +566,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <button onClick={trocarSenhaInicialDono} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Trocar senha e entrar</button>
           <button className="secundario" onClick={() => { setTrocaSenhaDono(null); setLoginSenha(""); setErro(""); }} style={{ width: "100%", marginTop: 8 }}>Voltar</button>
         </> : <>
-        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+        {modoDemo && <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
           <button className={loginModo === "senha" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("senha")}>Usuário e senha</button>
           <button className={loginModo === "pin" ? "" : "secundario"} style={{ flex: 1 }} onClick={() => setLoginModo("pin")}>PIN rápido</button>
-        </div>
-        {loginModo === "senha" ? <>
+        </div>}
+        {loginModo === "senha" || !modoDemo ? <>
           <label className="rotulo">E-mail ou usuário</label>
           <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
           <label className="rotulo">Senha</label>
@@ -580,7 +581,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </>}
         {erro && <p className="login-erro">{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
-        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. O dono também pode entrar com o e-mail e a senha inicial criados pela Codaria no CRM; no primeiro acesso o sistema pede a troca da senha.</p>}
+        {mostrarPinsPadrao && <p className="login-pins">Primeiro acesso pelo PIN rápido: dono 1000, recepção 2000, cozinha 3000, garçom 1: 4001, garçom 2: 4002. O dono entra com o e-mail e a senha inicial criados pela Codaria no CRM: no primeiro acesso (com internet) o sistema pede a troca da senha e vincula este caixa sozinho, sem configurar nada.</p>}
         </>}
       </section>
     </main>
