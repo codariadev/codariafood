@@ -78,6 +78,14 @@ Só a cópia na nuvem e a cobrança online esperam a internet voltar, em fila, s
 - Pedido cuja mesa fechou no meio-tempo cai para **decisão do caixa** (aprovar ou descartar com registro), nunca some.
 - Cozinha recebe os pedidos sincronizados com som, como pedido novo.
 
+## i) Servidor local do caixa demorou (no próprio notebook do caixa)
+
+- **Caixa em `localhost`:** salvar pessoa da equipe, item ou configuração pode demorar se o servidor local estiver ocupado, reiniciando ou atualizando. Isso **não é falta de internet nem de Wi-Fi** e a tela não deve dizer que é: ela avisa que o servidor local demorou/não respondeu e manda aguardar e conferir a lista antes de tentar de novo.
+- Ações administrativas esperam até 30 segundos (acima do tempo que o banco local pode esperar por uma escrita). Se mesmo assim a resposta não vier ao salvar uma pessoa, o sistema **confere a lista de Equipe antes de declarar falha**: se a pessoa já foi criada, mostra como salva e não duplica; se não apareceu, manda conferir a lista antes de repetir.
+- Pedido do garçom continua com espera curta para cair na fila offline rápido; a espera maior é só do administrativo.
+- Um erro isolado da conexão de avisos em tempo real não marca "sem conexão" na hora: o sistema espera um instante e confirma consultando o caixa; só marca se a consulta também falhar.
+- **Chave do caixa e senha mestra:** o dono não gera chave. No primeiro acesso com o login do CRM, ao trocar a senha inicial, o CRM devolve a chave do caixa e o sistema grava sozinho, valendo para a cópia na nuvem e para a cobrança da Assinatura. A senha mestra da Codaria é outra senha, local deste caixa, só para a Codaria alterar essa conexão e restaurar cópia; não é a senha do dono nem a do CRM.
+
 ---
 
 ## Modalidades e quem entra onde

@@ -103,6 +103,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [primeiroUsoPasso, setPrimeiroUsoPasso] = useState(0);
   const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", itemCategoriaNova: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
   const sincronizandoRef = useRef(false);
+  const confirmacaoConexaoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const credencialFilaRef = useRef<any>(null);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
@@ -231,6 +232,21 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const token = rota === "geral" ? "" : sessionStorage.getItem(chaveSessao) || "";
     return { "x-codariafood-rota": rota, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   }
+  function ehCaixaLocal() {
+    return typeof window !== "undefined" && ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
+  }
+  function mensagemSemResposta(salvarUsuario = false) {
+    if (ehCaixaLocal()) return salvarUsuario
+      ? "O servidor local deste caixa demorou ou não respondeu ao salvar a pessoa. Aguarde alguns segundos, confira em Equipe se ela já foi criada e só tente de novo se não estiver na lista, para não duplicar. Se continuar, veja data/codariafood.log."
+      : "O servidor local deste caixa demorou ou não respondeu. Aguarde alguns segundos e tente de novo; se continuar, veja data/codariafood.log.";
+    return salvarUsuario
+      ? "Sem conexão com o servidor do caixa ao salvar a pessoa. Confira o Wi-Fi do estabelecimento, aguarde e confira em Equipe se ela já foi criada antes de tentar de novo, para não duplicar."
+      : "Sem conexão com o servidor do caixa. Confira o Wi-Fi do estabelecimento.";
+  }
+  function timeoutAcao(acao: string) {
+    const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
+    return administrativa ? 30000 : 8000;
+  }
   async function carregar() {
     try {
       const r = await fetch("/api/estado", { headers: cabecalhos(), signal: AbortSignal.timeout(8000) });
@@ -260,9 +276,22 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   useEffect(() => {
     if (!estado) return;
     const fonte = new EventSource(rota === "geral" ? "/api/eventos" : `/api/eventos?rota=${rota}&token=${encodeURIComponent(sessionStorage.getItem(chaveSessao) || "")}`);
-    fonte.onopen = () => setSemConexao(false);
-    fonte.onerror = () => setSemConexao(true);
+    fonte.onopen = () => {
+      if (confirmacaoConexaoRef.current) clearTimeout(confirmacaoConexaoRef.current);
+      confirmacaoConexaoRef.current = null;
+      setSemConexao(false);
+    };
+    fonte.onerror = () => {
+      if (confirmacaoConexaoRef.current) return;
+      confirmacaoConexaoRef.current = setTimeout(() => {
+        confirmacaoConexaoRef.current = null;
+        carregar();
+      }, 2500);
+    };
     fonte.onmessage = (evento) => {
+      if (confirmacaoConexaoRef.current) clearTimeout(confirmacaoConexaoRef.current);
+      confirmacaoConexaoRef.current = null;
+      setSemConexao(false);
       const dados = JSON.parse(evento.data);
       if (dados.tipo === "pulso" || dados.tipo === "conectado") return;
       const atual = estadoRef.current;
@@ -288,7 +317,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       }
       carregar();
     };
-    return () => fonte.close();
+    return () => {
+      if (confirmacaoConexaoRef.current) clearTimeout(confirmacaoConexaoRef.current);
+      confirmacaoConexaoRef.current = null;
+      fonte.close();
+    };
   }, [Boolean(estado)]);
 
   useEffect(() => {
@@ -372,11 +405,35 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function agirResultado(corpo: any, mensagem: string, silencioso = false) {
     if (!silencioso) setErro("");
+    const usuariosAntes = new Set<number>((estadoRef.current?.usuarios || []).map((u: any) => u.id));
     let r: Response;
     try {
-      r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(8000) });
+      r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(timeoutAcao(corpo?.acao)) });
       setSemConexao(false);
     } catch {
+      if (corpo?.acao === "salvar_usuario") {
+        try {
+          const reconsulta = await fetch("/api/estado", { headers: cabecalhos(), signal: AbortSignal.timeout(15000) });
+          if (reconsulta.ok) {
+            const dados = await reconsulta.json();
+            setSemConexao(false);
+            const login = String(corpo.login || "").trim().toLowerCase();
+            const salva = (dados.usuarios || []).some((u: any) => corpo.id > 0
+              ? u.id === corpo.id && u.nome === corpo.nome && u.papel === corpo.papel && Boolean(u.ativo) === (corpo.ativo !== false)
+              : !usuariosAntes.has(u.id) && u.nome === corpo.nome && u.papel === corpo.papel && (!login || String(u.login || "").toLowerCase() === login));
+            aplicar(dados);
+            if (salva) {
+              setAviso(mensagem);
+              return { dados };
+            }
+            const erroRede = ehCaixaLocal()
+              ? "O servidor local deste caixa demorou para responder e a pessoa não apareceu na lista ao conferir. Confira em Equipe antes de tentar de novo, para não duplicar."
+              : "A conexão com o caixa falhou ao salvar e a pessoa não apareceu na lista ao conferir. Confira o Wi-Fi e a lista em Equipe antes de tentar de novo, para não duplicar.";
+            if (!silencioso) setErro(erroRede);
+            return { erro: erroRede };
+          }
+        } catch { }
+      }
       setSemConexao(true);
       if (corpo?.acao === "abrir_mesa" && corpo?.numero && estadoRef.current?.usuario?.papel === "garcom") {
         const clienteUuid = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -385,7 +442,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         setAviso(`Sem conexão: ${nomeComanda(corpo.numero)} aberta neste aparelho e aguardando envio. O caixa e a cozinha ainda não sabem.`);
         return { dados: { offline: true } };
       }
-      const erroRede = "Sem conexão com o servidor do caixa. Confira o Wi-Fi do estabelecimento.";
+      const erroRede = mensagemSemResposta(corpo?.acao === "salvar_usuario");
       if (!silencioso) setErro(erroRede);
       return { erro: erroRede };
     }
@@ -1120,11 +1177,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             </div>
           </section>}
           {semConexao && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.12)" }}>
-            <strong style={{ color: "#fca5a5", fontSize: 20 }}>Sem conexão com o caixa</strong>
+            <strong style={{ color: "#fca5a5", fontSize: 20 }}>{ehCaixaLocal() ? "Servidor local deste caixa não respondeu" : "Sem conexão com o caixa"}</strong>
             <p style={{ color: "#fecaca", margin: "6px 0 0", fontWeight: 700, lineHeight: 1.5 }}>
-              {papel === "cozinha"
-                ? "A fila abaixo pode estar desatualizada: pedido novo não aparece e preparo/pronto não confirma até a conexão voltar. Não apague nada; quando voltar, atualiza sozinho."
-                : "Pedidos lançados agora ficam guardados neste aparelho e a cozinha ainda não recebeu. Continue atendendo: quando o Wi-Fi voltar, sincroniza sozinho, sem duplicar."}
+              {ehCaixaLocal()
+                ? "Isto não é falta de internet nem de Wi-Fi: o programa do caixa demorou ou está reiniciando/atualizando. Aguarde alguns segundos; se continuar, veja data/codariafood.log. Não lance de novo o que já foi confirmado sem conferir a lista."
+                : papel === "cozinha"
+                  ? "A fila abaixo pode estar desatualizada: pedido novo não aparece e preparo/pronto não confirma até a conexão voltar. Não apague nada; quando voltar, atualiza sozinho."
+                  : "Pedidos lançados agora ficam guardados neste aparelho e a cozinha ainda não recebeu. Continue atendendo: quando o Wi-Fi voltar, sincroniza sozinho, sem duplicar."}
             </p>
           </section>}
           {(dono || papel === "recepcionista") && (estado.pedidos_conflito?.length ?? 0) > 0 && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "34dvh", overflowY: "auto", borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.10)" }}>

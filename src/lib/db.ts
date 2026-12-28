@@ -426,6 +426,12 @@ export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 
 }
 export function estado(usuario: Usuario) {
   const configBruta = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  if (configBruta.sincronia_vinculo_automatico === "sim" && configBruta.sincronia_chave && (!configBruta.pagamentos_chave || !configBruta.pagamentos_endereco)) {
+    const gravar = db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
+    if (!configBruta.pagamentos_endereco && configBruta.sincronia_endereco) { gravar.run("pagamentos_endereco", configBruta.sincronia_endereco); configBruta.pagamentos_endereco = configBruta.sincronia_endereco; }
+    if (!configBruta.pagamentos_chave) { gravar.run("pagamentos_chave", configBruta.sincronia_chave); configBruta.pagamentos_chave = configBruta.sincronia_chave; }
+    registrar("vinculo_automatico_crm", null, "Chave do caixa do vínculo automático também aplicada à cobrança da Codaria");
+  }
   const config: Record<string, string> = {};
   for (const [chave, valor] of Object.entries(configBruta)) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
