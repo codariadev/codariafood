@@ -1,15 +1,24 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { iniciarAnuncioCaixa } from "./descoberta.mjs";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const servidorPronto = path.join(raiz, "server.js");
 const pacotePronto = existsSync(servidorPronto) && existsSync(path.join(raiz, "pacote-pronto.json"));
-const pastaDados = path.join(raiz, "data");
+const pastaDados = process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data");
 mkdirSync(pastaDados, { recursive: true });
+const arquivoLog = path.join(pastaDados, "codariafood.log");
+
+function registrar(mensagem) {
+  const linha = `[${new Date().toISOString()}] ${String(mensagem).replace(/\s+$/u, "")}\n`;
+  try { appendFileSync(arquivoLog, linha); } catch { }
+  process.stdout.write(linha);
+}
+
 const arquivoChave = path.join(pastaDados, ".chave-sessao");
 let chaveSessao = process.env.SESSION_SECRET || "";
 if (!chaveSessao) {
@@ -19,12 +28,120 @@ if (!chaveSessao) {
     writeFileSync(arquivoChave, chaveSessao, { mode: 0o600 });
   }
 }
+
+const arquivoId = path.join(pastaDados, ".id-caixa");
+let idCaixa = existsSync(arquivoId) ? readFileSync(arquivoId, "utf8").trim() : "";
+if (!idCaixa) {
+  idCaixa = randomUUID();
+  writeFileSync(arquivoId, idCaixa, { mode: 0o600 });
+}
+
+let versao = "";
+let buildId = process.env.CODARIAFOOD_BUILD_ID || "";
+try { versao = JSON.parse(readFileSync(path.join(raiz, "package.json"), "utf8")).version || ""; } catch { }
+try {
+  const pacoteProntoDados = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8"));
+  versao = String(pacoteProntoDados.versao || versao);
+  buildId = String(pacoteProntoDados.build_id || buildId);
+} catch { }
+if (!buildId) buildId = "desenvolvimento";
+
+// Atualização silenciosa: se há versão preparada, aplica antes de operar.
+// Se falhar, o atualizador volta sozinho para a anterior e seguimos abrindo.
+if (pacotePronto && existsSync(path.join(raiz, ".atualizacao", "pendente.json"))) {
+  try {
+    const pastaAtualizador = path.join(pastaDados, "atualizacoes");
+    mkdirSync(pastaAtualizador, { recursive: true });
+    for (const arquivo of ["atualizar-sistema.mjs", "encerrar-servidor-antigo.mjs"]) {
+      cpSync(path.join(raiz, "scripts", arquivo), path.join(pastaAtualizador, arquivo));
+    }
+    registrar("Atualização preparada encontrada; aplicando antes de começar a operar.");
+    const resultado = spawnSync(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--aplicar-pendente", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "inherit", timeout: 180000, env: { ...process.env, CODARIAFOOD_ATUALIZACAO_NA_ABERTURA: "1" } });
+    if (resultado.status !== 0) registrar("Atualização não aplicada agora; seguindo na versão atual e tentando de novo na próxima abertura.");
+    try {
+      const dadosPacote = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8"));
+      versao = String(dadosPacote.versao || versao);
+      buildId = String(dadosPacote.build_id || buildId);
+    } catch { }
+  } catch (erro) {
+    registrar(`Atualização silenciosa ignorada nesta abertura: ${erro.message}`);
+  }
+}
+
+function prepararAtualizacaoEmSegundoPlano() {
+  if (!pacotePronto) return;
+  try {
+    const pastaAtualizador = path.join(pastaDados, "atualizacoes");
+    mkdirSync(pastaAtualizador, { recursive: true });
+    for (const arquivo of ["atualizar-sistema.mjs", "encerrar-servidor-antigo.mjs"]) {
+      cpSync(path.join(raiz, "scripts", arquivo), path.join(pastaAtualizador, arquivo));
+    }
+    const filho = spawn(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--preparar", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "ignore", detached: true, windowsHide: true, env: process.env });
+    filho.unref();
+  } catch { }
+}
+
+registrar(`Iniciando CodariaFood${versao ? ` ${versao}` : ""} build ${buildId} em ${raiz}. Log: ${arquivoLog}`);
 const comando = pacotePronto
   ? [servidorPronto]
   : [createRequire(import.meta.url).resolve("next/dist/bin/next"), "start", "-H", "0.0.0.0", "-p", "3100"];
 const filho = spawn(process.execPath, comando, {
   cwd: raiz,
-  stdio: "inherit",
-  env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0" },
+  stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao },
 });
-filho.on("exit", (codigo) => process.exit(codigo ?? 0));
+
+for (const fluxo of [filho.stdout, filho.stderr]) {
+  fluxo.setEncoding("utf8");
+  let resto = "";
+  fluxo.on("data", (trecho) => {
+    resto += trecho;
+    const linhas = resto.split(/\r?\n/u);
+    resto = linhas.pop() || "";
+    for (const linha of linhas) if (linha.trim()) registrar(linha);
+  });
+  fluxo.on("end", () => { if (resto.trim()) registrar(resto); });
+}
+
+let anuncio = null;
+let encerrando = false;
+async function conferirServidor() {
+  try {
+    const resposta = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
+    if (!resposta.ok) return false;
+    const dados = await resposta.json().catch(() => ({}));
+    if (!anuncio) {
+      registrar(`Servidor respondendo em http://localhost:3100 (build no ar: ${dados.build_id || "sem identificacao"}).`);
+      anuncio = iniciarAnuncioCaixa({ id: idCaixa, nome: dados.nome_estabelecimento || "CodariaFood", porta: 3100, versao, registrar });
+      prepararAtualizacaoEmSegundoPlano();
+      setInterval(prepararAtualizacaoEmSegundoPlano, 6 * 60 * 60 * 1000).unref?.();
+    } else {
+      anuncio.atualizarNome(dados.nome_estabelecimento || "CodariaFood");
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+const espera = setInterval(conferirServidor, 1000);
+const nomes = setInterval(conferirServidor, 30000);
+conferirServidor();
+
+filho.on("error", (erro) => {
+  registrar(`ERRO ao iniciar o servidor: ${erro.stack || erro.message}`);
+  process.exitCode = 1;
+});
+filho.on("exit", (codigo, sinal) => {
+  clearInterval(espera);
+  clearInterval(nomes);
+  anuncio?.fechar();
+  registrar(`Servidor encerrou (codigo ${codigo ?? "sem codigo"}${sinal ? `, sinal ${sinal}` : ""}). Veja este log se ele nao subir.`);
+  if (!encerrando) process.exit(codigo ?? 1);
+});
+
+for (const sinal of ["SIGINT", "SIGTERM"]) {
+  process.on(sinal, () => {
+    encerrando = true;
+    filho.kill(sinal);
+  });
+}

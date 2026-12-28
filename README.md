@@ -32,12 +32,12 @@ Isso compila o sistema e monta `dist-pacote/codariafood-VERSAO` com o sistema ja
 
 Para entregar: envie o arquivo compactado, o cliente descompacta numa pasta e roda o instalador do sistema dele (`instalar-linux.sh` ou dois cliques em `instalar-windows.bat`). Como o pacote ja vem compilado, o instalador nao baixa dependencias nem compila: so confere o Node.js 22 ou mais novo, ativa o inicio automatico e cria o atalho. Funciona igual em Linux e Windows, inclusive em computador fraco.
 
-Para atualizar um cliente: envie o pacote novo, descompacte em outra pasta e rode o atualizador da pasta instalada apontando para a pasta nova:
+Para atualizar um cliente: envie o pacote novo, descompacte em outra pasta e rode o atualizador **de dentro da pasta nova**:
 
-- Linux: `./atualizar-linux.sh /caminho/da/pasta-nova`
-- Windows: `powershell -ExecutionPolicy Bypass -File .\atualizar-windows.ps1 -Novo C:\caminho\da\pasta-nova`
+- Linux: `./atualizar-linux.sh`
+- Windows: dois cliques em `atualizar-windows.bat` (como administrador, se o Windows pedir)
 
-O atualizador copia os arquivos novos por cima e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca e tocada.
+O atualizador localiza a pasta já instalada, **encerra forçadamente qualquer servidor antigo do CodariaFood antes de copiar ou subir o novo, sem exceção e sem depender de fechar nada**, copia os arquivos novos preservando a pasta `data`, registra o início automático, sobe o servidor, confere se o build novo é o que está respondendo em `http://localhost:3100` e abre o navegador direto nesse endereço em tela cheia. Para sair da tela cheia, aperte **Esc**. Se não conseguir encerrar o servidor antigo, a atualização para e registra o erro em `data/codariafood.log`, em vez de deixar código velho no ar. A pasta `data`, com o banco e os backups, nunca é tocada.
 
 Quem baixa o codigo-fonte continua instalando do jeito antigo: o instalador percebe que nao e o pacote pronto e baixa as dependencias e compila na hora.
 
@@ -53,9 +53,9 @@ Na pasta do CodariaFood, rode:
 ./instalar-linux.sh
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador e cria o atalho CodariaFood na área de trabalho e no menu, abrindo em tela cheia.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador, confere o build novo respondendo e cria o atalho CodariaFood na área de trabalho e no menu, abrindo direto em `http://localhost:3100` em tela cheia. Para sair da tela cheia, aperte **Esc**.
 
-Para atualizar sem perder dados: `./atualizar-linux.sh`
+Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e rode `./atualizar-linux.sh` de dentro dela. Ele localiza a instalação atual e preserva a pasta `data`.
 Para remover o início automático e os atalhos, sem apagar dados: `./desinstalar-linux.sh`
 
 ### Windows
@@ -66,17 +66,18 @@ Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na past
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho, abrindo em tela cheia.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows, confere o build novo respondendo e cria o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé; se houver um servidor de build antigo respondendo, ele encerra esse servidor forçadamente e sobe o novo antes de abrir. O navegador abre direto em `http://localhost:3100`, sem digitar endereço e sem modo kiosk que prende a tela: para sair da tela cheia, aperte **Esc**. Erros de subida e encerramentos ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
 
-Para atualizar sem perder dados: dois cliques em `atualizar-windows.bat`
+Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e dê dois cliques em `atualizar-windows.bat` de dentro dela, como administrador se o Windows pedir. Ele localiza a instalação atual, encerra forçadamente o servidor antigo, copia os arquivos novos preservando a pasta `data`, sobe o build novo, confere a resposta e abre `http://localhost:3100`.
 Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
 
 ### Acessar
 
 - No caixa: `http://localhost:3100`
 - Nos outros aparelhos da mesma rede (garçom, cozinha, celular): `http://IP-DO-CAIXA:3100`
-- Para descobrir o IP do caixa: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
-- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa.
+- O app do garçom encontra o caixa automaticamente na rede local, sem IP fixo e sem mexer no roteador. Endereço manual e QR do painel do dono continuam como reserva.
+- Para descobrir o IP do caixa manualmente: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
+- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa. Se o servidor não subir, veja `data/codariafood.log`.
 
 ### Primeiro uso
 
@@ -89,7 +90,7 @@ O dono também entra com o **e-mail e a senha inicial criados pela Codaria no CR
 
 ### Atualizar sem perder dados
 
-Use o atualizador do seu sistema (`atualizar-linux.sh` ou `atualizar-windows.bat`). Ele baixa a versão nova, prepara e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca é apagada na atualização. Se atualizar na mão, copie os arquivos novos por cima mantendo a pasta `data`, rode `npm install` e `npm run build`, e reinicie.
+Use o atualizador do pacote novo (`atualizar-linux.sh` ou `atualizar-windows.bat`, rodado de dentro da pasta nova descompactada). Toda atualização encerra forçadamente qualquer servidor antigo do CodariaFood antes de copiar, compilar ou subir o novo, sem exceção e sem depender de o usuário fechar nada; depois ela preserva a pasta `data`, sobe o servidor e confere se o build novo está respondendo. A pasta `data`, com o banco e os backups, nunca é apagada na atualização.
 
 ### Backup automático
 
@@ -152,7 +153,7 @@ PIN de outro papel é recusado na tela errada e as permissões continuam conferi
 
 ## App do garçom e cozinha
 
-O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. O pacote gerado com `npm run pacote` já leva o APK dentro (`public/downloads/codariafood-garcom.apk`) quando ele existe em `app-garcom/dist/`: o QR em Configurações → App do garçom e cozinha, no painel do dono, baixa direto do caixa pela rede do restaurante, mesmo sem internet, e mostra o endereço do caixa para digitar no app depois de instalar. Para o celular alcançar, abra o painel pelo endereço de rede do caixa (IP:3100), não por localhost. Endereço externo continua opcional: cole em Configurações → App do garçom e cozinha ou defina `CODARIAFOOD_APK_URL` antes da primeira subida, e o QR passa a apontar para ele.
+O garçom usa app Android próprio, fora da Play Store, para o aviso sonoro de pedido pronto funcionar mesmo com o app minimizado. O projeto fica em `app-garcom/` e o passo a passo de gerar e assinar o APK, sempre com a mesma chave, está em `app-garcom/README.md`. O pacote gerado com `npm run pacote` já leva o APK dentro (`public/downloads/codariafood-garcom.apk`) quando ele existe em `app-garcom/dist/`: o QR em Configurações → App do garçom e cozinha, no painel do dono, baixa direto do caixa pela rede do restaurante, mesmo sem internet, e mostra o endereço do caixa como reserva manual. Depois de instalar, o app procura o caixa automaticamente na rede local: um caixa encontrado entra direto, mais de um vira lista para escolher, e se o IP mudar o endereço guardado é atualizado pela nova procura. O QR aponta automaticamente para o endereço de rede local do caixa (IP:3100), mesmo com o painel aberto por localhost, e a tela mostra a versão do APK servido (arquivo `public/downloads/codariafood-garcom.json` ao lado do APK). Endereço externo continua opcional: cole em Configurações → App do garçom e cozinha ou defina `CODARIAFOOD_APK_URL` antes da primeira subida, e o QR passa a apontar para ele.
 
 A cozinha usa o próprio sistema instalável pelo navegador: abra o endereço do caixa no tablet ou monitor, toque em instalar o app ou adicionar à tela inicial e entre com o PIN da cozinha. Se a cozinha for um monitor secundário do próprio computador do caixa, não precisa de PIN: na Operação, o botão Abrir cozinha abre a tela da cozinha em outra janela já autorizada por quem está no caixa, só com permissão de ver a fila, preparar e finalizar. Fechar a janela encerra esse acesso.
 
@@ -233,3 +234,42 @@ Inclusos na mensalidade, sem cobrança a mais: PDV/caixa, garçom mobile, ponto 
 O tipo do login define a tela que abre, sempre pela mesma tela de login: dono, caixa/PDV, garçom mobile, ponto fixo (login de garçom marcado como ponto fixo pelo dono em Equipe, com o ponto fixo ligado nas configurações) e cozinha. Login de terminal não acessa as outras áreas. PIN rápido é só do modo demo; em produção, usuário e senha próprios para todo mundo, inclusive ponto fixo e cozinha.
 
 Sem internet a operação continua igual (internet só serve à cópia na nuvem e à cobrança). Sem rede local no aparelho, pedido fica em fila no aparelho com aviso claro de que a cozinha ainda não recebeu, sincroniza sozinho quando voltar sem duplicar, e conflito de mesa fechada no meio-tempo cai para decisão do caixa. Matriz completa, cenário por cenário: [docs/cenarios-conexao.md](docs/cenarios-conexao.md).
+
+## Atualização pelo sistema (sem baixar zip, sem executar bat)
+
+A partir da 0.3.0 o CodariaFood se atualiza por dentro: na tela do dono aparece o aviso **Atualização disponível** com a versão atual e a nova, e o botão **Atualizar agora**. Nada de baixar arquivo nem rodar instalador.
+
+Como funciona:
+
+1. O caixa lê o manifesto público em `atualizacao.json` na raiz do repositório (`https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json`, sem login do cliente), com `versao`, `build_id`, `pacote_url` (pacote `.tar.gz` hospedado em link público, destino final: asset da release no GitHub), `sha256` e `notas`.
+2. Ao tocar em Atualizar agora, o atualizador (`scripts/atualizar-sistema.mjs`, copiado para `data/atualizacoes/` para sobreviver à troca) baixa o pacote, confere o SHA-256 e só então mexe na instalação. Hash errado ou download falho: nada muda.
+3. Regra permanente: toda atualização encerra forçadamente qualquer servidor antigo antes de trocar os arquivos, sem exceção.
+4. A pasta `data` (banco, configurações, chave de sessão, perfil do navegador) e o `.env.local` nunca são tocados. A versão anterior fica guardada em `.atualizacao/anterior`.
+5. A versão nova sobe e precisa responder em `/api/login` com o `build_id` do manifesto. Se não responder, o atualizador volta sozinho para a versão anterior, sobe ela de novo e mostra o erro na tela do dono, com log em `data/codariafood.log` e status em `data/atualizacao-status.json`.
+6. Sem internet, a verificação só avisa que não conseguiu verificar; a operação continua offline normalmente.
+7. Windows e Linux: o pacote é o mesmo `.tar.gz` (o `tar` vem no Windows 10+ e no Linux), e o encerramento forçado usa o mesmo `scripts/encerrar-servidor-antigo.mjs` do instalador.
+
+Publicar uma versão nova: gerar o pacote (`npm run pacote`), hospedar o `.tar.gz` em link público, atualizar `atualizacao.json` na `main` com versão, build, URL e SHA-256 do arquivo. Quem já tem a 0.3.0 ou mais nova recebe o aviso na tela do dono. Instalação anterior à 0.3.0 não tem o atualizador: precisa da instalação completa da 0.3.0 uma única vez, e nunca mais baixa zip.
+
+## Atualização silenciosa e publicação pelo GitHub
+
+O caixa se atualiza sozinho, sem o dono baixar nem executar nada:
+
+- Ao abrir e a cada 6 horas, o sistema lê o manifesto público `atualizacao.json`, baixa a versão nova em segundo plano e confere o SHA-256, sem atrapalhar a operação.
+- A troca acontece na próxima abertura, antes de começar a operar. Nunca no meio do serviço com mesa ou pedido aberto: nesse caso ela fica pronta e entra ao fechar e reabrir.
+- A troca é do conjunto inteiro de arquivos: a versão antiga sai inteira e a nova entra no lugar, sem sobrar arquivo obsoleto gerando conflito. Só a pasta `data` e o `.env.local` do cliente ficam fora da troca.
+- Se a versão nova não subir, o sistema volta sozinho para a anterior e segue operando; o dono vê só um aviso simples de que atualizou ou de que tentará de novo na próxima abertura. O botão **Atualizar agora** no painel do dono continua existindo para antecipar fora do serviço.
+
+Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.json`, merge na `main`, crie a tag `vX.Y.Z` e envie. O GitHub Actions compila o APK do garçom e o pacote completo, publica o asset na release e aponta o manifesto para ele. Passo a passo, permissões de uma vez só, chave definitiva do APK, rollback e a expiração do link temporário da 0.3.1 em 30/12/2026 estão em `docs/publicacao-automatica.md`.
+
+## Download de teste (temporário)
+
+Build completo de teste (0.3.0), para instalação limpa:
+
+https://muse.ai/files/1467864823082948/3572839369543495/g65w406265vdi4p5bnk8hats/codariafood-completo-0.3.0.zip
+
+Link temporário de teste, válido até 30/12/2026 às 18h55 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+
+## Remover por completo no Windows (antes de instalar do zero)
+
+Se a instalação antiga estiver travando a atualização, com arquivo em uso ou permissão negada ao apagar, use o script `scripts/remover-codariafood.ps1`: baixe o arquivo, clique com o botão direito e escolha **Executar com o PowerShell** como administrador. Ele para e apaga a tarefa agendada, encerra qualquer servidor do CodariaFood rodando e quem estiver na porta 3100, confere a porta livre e apaga as pastas e o atalho da instalação antiga. Se alguma pasta restar, reinicie o notebook e rode o script de novo antes de abrir qualquer coisa do Food. Depois instale a versão nova do zero pelo pacote completo.

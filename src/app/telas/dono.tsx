@@ -50,16 +50,57 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       {c.status === "assinatura_ativa" ? <small style={{ color: "#6ee7b7", fontWeight: 700 }}>Sem pagar de novo</small> : c.pagavel && (c.link_pagamento ? <a href={c.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: c.tipo === "mensalidade" && (c.modo_pagamento === "recorrente" || modoPagamento === "recorrente") ? "cartao" : metodoCobranca, referencia: c.referencia }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
     </span>
   </div>;
-  const [qrApp, setQrApp] = useState<{ apk: string; pwa: string }>({ apk: "", pwa: "" });
+  const [atualizacao, setAtualizacao] = useState<any>(null);
+  const [atualizando, setAtualizando] = useState(false);
+  useEffect(() => {
+    if (!dono) return;
+    let ativo = true;
+    const conferir = async () => {
+      try {
+        const r = await fetch("/api/atualizacao", { cache: "no-store" });
+        const d = await r.json();
+        if (ativo && r.ok) setAtualizacao(d);
+      } catch { }
+    };
+    conferir();
+    const t = setInterval(conferir, 30 * 60 * 1000);
+    return () => { ativo = false; clearInterval(t); };
+  }, [dono]);
+  useEffect(() => {
+    if (!atualizando) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch("/api/atualizacao?status=1", { cache: "no-store" });
+        const d = await r.json();
+        if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual }));
+        if (d?.status?.estado === "concluida") { clearInterval(t); window.location.reload(); }
+        if (d?.status?.estado === "erro") { clearInterval(t); setAtualizando(false); }
+      } catch { }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [atualizando]);
+  const [qrApp, setQrApp] = useState<{ apk: string; pwa: string; versaoApk: string; enderecoCaixa: string; apkDisponivel: boolean }>({ apk: "", pwa: "", versaoApk: "", enderecoCaixa: "", apkDisponivel: true });
   useEffect(() => {
     if (modal !== "config-app") return;
     let ativo = true;
-    import("qrcode").then(async (modulo) => {
+    (async () => {
+      let enderecoCaixa = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? "" : window.location.origin;
+      let versaoApk = "";
+      let apkDisponivel = true;
+      try {
+        const resposta = await fetch("/api/apk-garcom?info=1", { cache: "no-store" });
+        const info = await resposta.json();
+        if (info?.endereco_caixa) enderecoCaixa = info.endereco_caixa;
+        versaoApk = info?.versao_apk || "";
+        apkDisponivel = info?.disponivel !== false;
+      } catch { }
+      const modulo = await import("qrcode");
       const gerar = (texto: string) => modulo.default.toDataURL(texto, { width: 420, margin: 2 });
-      const pwa = await gerar(window.location.origin + "/");
-      const apk = await gerar(config.url_apk_garcom || window.location.origin + "/api/apk-garcom");
-      if (ativo) setQrApp({ apk, pwa });
-    }).catch(() => { });
+      const base = enderecoCaixa || window.location.origin;
+      const pwa = await gerar(base + "/");
+      const apk = await gerar(config.url_apk_garcom || base + "/api/apk-garcom");
+      if (ativo) setQrApp({ apk, pwa, versaoApk, enderecoCaixa, apkDisponivel });
+    })().catch(() => { });
     return () => { ativo = false; };
   }, [modal, config.url_apk_garcom]);
   useEffect(() => {
@@ -409,6 +450,22 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   );
   return (
     <div className="dono-conteudo">
+        {atualizacao?.disponivel && !atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
+          <strong style={{ fontSize: 18 }}>Atualização a caminho: versão {atualizacao.versao_nova}</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você não precisa fazer nada: ela baixa em segundo plano e entra sozinha na próxima abertura do sistema, sem interromper mesas nem pedidos. Se preferir antecipar, toque no botão fora do horário de serviço.</p>
+          <button onClick={async () => { setAtualizando(true); try { const r = await fetch("/api/atualizacao", { method: "POST" }); if (r.status === 409) { setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), status: { estado: "pronta", detalhe: "Há mesa ou pedido aberto. A atualização entra sozinha ao fechar e reabrir o sistema." } })); } } catch { } }}>Atualizar agora</button>
+        </section>}
+        {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fde68a" }}>
+          <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar.</p>
+        </section>}
+        {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fca5a5" }}>
+          <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
+        </section>}
+        {!atualizando && atualizacao?.status?.estado === "pronta" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>{atualizacao.status.detalhe}</p>}
+        {!atualizando && atualizacao?.status?.estado === "concluida" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>Sistema atualizado para a versão {atualizacao.status.versao_atual}. Tudo certo, pode operar normalmente.</p>}
+        {!atualizacao?.disponivel && atualizacao?.aviso && <p style={{ color: "#9ca3af", margin: "0 0 10px" }}>{atualizacao.aviso}</p>}
         {aba === "operacao" && conteudoOperacao}
         {aba === "financeiro" && secaoFinanceiro}
         {aba === "relatorios" && secaoRelatorios}
@@ -618,9 +675,10 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Endereço do app salvo"); if (dados) setModal(null); }}>Salvar endereço</button>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 20 }}>
             <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
-              <h3 style={{ marginTop: 0 }}>App do garçom</h3>
+              <h3 style={{ marginTop: 0 }}>App do garçom{qrApp.versaoApk ? ` · versão ${qrApp.versaoApk}` : ""}</h3>
               {qrApp.apk ? <img src={qrApp.apk} alt="QR para baixar o app do garçom" width={220} height={220} style={{ borderRadius: 12 }} /> : <p style={{ color: "#fde68a", fontWeight: 700 }}>Gerando o QR de download...</p>}
-              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera do celular, baixe e instale. Como o app não vem da loja, o Android pode pedir para permitir a instalação: toque em permitir. Na primeira abertura, informe o endereço do caixa: <strong style={{ color: "#fff" }}>{typeof window !== "undefined" ? window.location.host : ""}</strong>{typeof window !== "undefined" && window.location.hostname === "localhost" ? " — atenção: você abriu pelo localhost; para o celular baixar, abra esta tela pelo endereço de rede do caixa (o IP que o instalador mostrou, ex. 192.168.0.10:3100)." : ""}</p>
+              {!qrApp.apkDisponivel && !config.url_apk_garcom ? <p style={{ color: "#fca5a5", lineHeight: 1.6, fontWeight: 700 }}>O arquivo do app ainda não está neste caixa. Atualize o CodariaFood ou cole um endereço externo acima.</p> : null}
+              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera do celular, baixe e instale. Como o app não vem da loja, o Android pode pedir para permitir a instalação: toque em permitir. O QR já aponta para o endereço de rede deste caixa{qrApp.enderecoCaixa ? <>: <strong style={{ color: "#fff" }}>{qrApp.enderecoCaixa.replace("http://", "")}</strong></> : ""}. Na primeira abertura, o app procura o caixa sozinho na rede; se pedir o endereço, informe esse mesmo.</p>
             </section>
             <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
               <h3 style={{ marginTop: 0 }}>Cozinha no tablet ou monitor</h3>

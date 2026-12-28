@@ -1,8 +1,8 @@
 # App do garçom (Android)
 
-App leve do garçom, fora da Play Store. Na primeira abertura ele pede o endereço do computador do caixa na rede do restaurante, por exemplo `192.168.0.10:3100`, confere se o caixa responde e guarda o endereço. Depois abre o CodariaFood do caixa dentro do app, com a mesma fila offline do sistema: pedido sem conexão fica guardado no aparelho e sincroniza quando a rede voltar.
+App leve do garçom, fora da Play Store. Ao abrir, ele procura o computador do caixa automaticamente na rede do restaurante, sem internet, sem IP fixo e sem mexer no roteador: o caixa se anuncia na rede local, um caixa encontrado preenche o endereço e entra direto, e mais de um vira lista para escolher. Se o endereço guardado parar de responder porque o IP mudou, o app procura de novo e atualiza. Campo manual (exemplo `192.168.0.10:3100`) e QR/endereço do painel do dono continuam como reserva. Depois abre o CodariaFood do caixa dentro do app, com a mesma fila offline do sistema: pedido sem conexão fica guardado no aparelho e sincroniza quando a rede voltar.
 
-Permissões pedidas: internet, para falar com o caixa, e notificações, para avisar com som quando o pedido fica pronto mesmo com o app minimizado. Nada além disso.
+Permissões pedidas: internet e estado do Wi-Fi/rede, para falar com o caixa e ouvir o anúncio dele na rede local, e notificações, para avisar com som quando o pedido fica pronto mesmo com o app minimizado.
 
 ## Gerar o APK no VS Code, sem Android Studio
 

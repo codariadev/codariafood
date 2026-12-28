@@ -49,17 +49,25 @@ async function chamarCrm(caminho: string, corpo: Record<string, unknown>, comCha
       };
     }
     if (resposta.status >= 500) {
-      return { tipo: "indisponivel", motivo: `serviço respondeu ${resposta.status}` };
+      return { tipo: "indisponivel", motivo: `o CRM respondeu HTTP ${resposta.status}` };
     }
+    const erroCrm = String(dados.erro || dados.error || "").trim();
     return {
       tipo: "recusado",
       status: resposta.status,
-      erro: /chave de acesso inv/i.test(String(dados.erro || ""))
+      erro: /chave de acesso inv/i.test(erroCrm)
         ? "A chave deste caixa foi revogada ou o CRM chamado não é o mesmo onde o login foi criado. Gere uma senha inicial nova no CRM (Admin CodariaFood → Login do dono) e entre com ela para revincular este caixa."
-        : String(dados.erro || dados.error || "E-mail ou senha inválidos"),
+        : erroCrm || `O CRM recusou o login (HTTP ${resposta.status}) sem detalhar o motivo. Confira se a senha inicial visível no Admin CodariaFood é a mais recente.`,
     };
-  } catch {
-    return { tipo: "indisponivel", motivo: "sem internet ou serviço fora do ar" };
+  } catch (erro) {
+    const nome = erro instanceof Error ? erro.name : "";
+    const mensagem = erro instanceof Error ? erro.message : String(erro);
+    const motivo = nome === "TimeoutError" || /timed?\s*out/i.test(mensagem)
+      ? "o CRM não respondeu em 8 segundos"
+      : /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|network/i.test(mensagem)
+        ? "sem internet neste caixa ou CRM inacessível"
+        : `falha ao chamar o CRM: ${mensagem}`;
+    return { tipo: "indisponivel", motivo };
   }
 }
 

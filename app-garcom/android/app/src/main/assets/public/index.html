@@ -15,23 +15,33 @@
   button { width: 100%; margin-top: 16px; padding: 16px; border: 0; border-radius: 12px; background: #a78bfa; color: #111827; font-size: 19px; font-weight: 800; }
   button.secundario { background: #1e293b; color: #f3f4f6; }
   #erro { color: #fca5a5; font-weight: 700; }
+  #status { color: #a7f3d0; font-weight: 700; }
+  #caixas { display: grid; gap: 10px; margin-top: 14px; }
+  #caixas button { margin-top: 0; text-align: left; }
+  .reserva { color: #94a3b8; font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
   <svg width="76" height="76" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0f172a"/><path d="M 392 168 A 150 150 0 1 0 392 344" fill="none" stroke="#34d399" stroke-width="52" stroke-linecap="round"/><path d="M 176 300 A 80 80 0 0 1 336 300 Z" fill="#a78bfa"/><circle cx="256" cy="204" r="16" fill="#c9a86a"/><rect x="160" y="316" width="192" height="18" rx="9" fill="#c9a86a"/></svg>
   <h1>CodariaFood Garçom</h1>
-  <p>Informe o endereço do computador do caixa na rede do restaurante. Ele aparece na tela do caixa, por exemplo <strong>192.168.0.10:3100</strong>.</p>
+  <p>O app procura o computador do caixa automaticamente na rede do restaurante. Se não encontrar, informe o endereço manualmente ou peça o QR/endereço mostrado no painel do dono.</p>
   <label for="endereco">Endereço do caixa</label>
   <input id="endereco" inputmode="url" autocomplete="off" placeholder="192.168.0.10:3100">
+  <p id="status">Procurando o caixa na rede...</p>
+  <div id="caixas"></div>
   <p id="erro"></p>
-  <button id="entrar">Entrar</button>
+  <button id="procurar">Procurar caixa automaticamente</button>
+  <button id="entrar" class="secundario">Entrar pelo endereço manual</button>
+  <p class="reserva">Reserva manual: exemplo 192.168.0.10:3100. O QR do painel do dono continua servindo para baixar o app e conferir o endereço do caixa.</p>
   <button id="trocar" class="secundario" hidden>Usar outro endereço</button>
 </main>
 <script>
   const chave = "codariafood_endereco_caixa";
   const campo = document.getElementById("endereco");
   const erro = document.getElementById("erro");
+  const status = document.getElementById("status");
+  const lista = document.getElementById("caixas");
   const salvo = localStorage.getItem(chave) || "";
   campo.value = salvo;
   function normalizar(valor) {
@@ -46,25 +56,81 @@
       return "";
     }
   }
-  async function entrar() {
-    const endereco = normalizar(campo.value);
-    if (!endereco) {
-      erro.textContent = "Confira o endereço do caixa e tente de novo.";
-      return;
-    }
-    erro.textContent = "Procurando o caixa...";
+  async function responde(endereco) {
     try {
       const resposta = await fetch(endereco + "/api/login", { cache: "no-store" });
-      if (!resposta.ok) throw new Error("sem resposta");
-      localStorage.setItem(chave, endereco);
-      location.href = endereco + "/";
+      return resposta.ok;
     } catch {
-      erro.textContent = "Não achei o caixa nesse endereço. Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+      return false;
     }
   }
-  document.getElementById("entrar").addEventListener("click", entrar);
+  async function entrar(enderecoInformado) {
+    const endereco = normalizar(enderecoInformado || campo.value);
+    if (!endereco) {
+      erro.textContent = "Confira o endereço do caixa e tente de novo.";
+      return false;
+    }
+    erro.textContent = "";
+    status.textContent = "Conferindo o caixa...";
+    if (await responde(endereco)) {
+      localStorage.setItem(chave, endereco);
+      campo.value = endereco.replace(/^https?:\/\//, "");
+      status.textContent = "Caixa encontrado. Entrando...";
+      location.href = endereco + "/";
+      return true;
+    }
+    status.textContent = "";
+    erro.textContent = "Não achei o caixa nesse endereço. Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+    return false;
+  }
+  async function procurar() {
+    erro.textContent = "";
+    lista.innerHTML = "";
+    status.textContent = "Procurando o caixa na rede...";
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DescobertaCaixa;
+    if (!plugin) {
+      status.textContent = "";
+      erro.textContent = "A procura automática só funciona dentro do app instalado. Use o endereço manual.";
+      return [];
+    }
+    try {
+      const resultado = await plugin.procurar({ tempoMs: 4500 });
+      const caixas = resultado.caixas || [];
+      if (caixas.length === 1) {
+        campo.value = caixas[0].endereco.replace(/^https?:\/\//, "");
+        status.textContent = "Encontrei " + (caixas[0].nome || "o caixa") + ". Entrando...";
+        await entrar(caixas[0].endereco);
+      } else if (caixas.length > 1) {
+        status.textContent = "Encontrei mais de um caixa. Toque no restaurante certo:";
+        for (const caixa of caixas) {
+          const botao = document.createElement("button");
+          botao.type = "button";
+          botao.textContent = (caixa.nome || "CodariaFood") + " — " + caixa.endereco.replace(/^https?:\/\//, "");
+          botao.addEventListener("click", () => entrar(caixa.endereco));
+          lista.appendChild(botao);
+        }
+      } else {
+        status.textContent = "";
+        erro.textContent = "Não encontrei nenhum caixa automaticamente. Confira o Wi-Fi ou use o endereço manual/QR do painel do dono.";
+      }
+      return caixas;
+    } catch {
+      status.textContent = "";
+      erro.textContent = "A procura automática falhou nesta rede. Use o endereço manual ou o QR do painel do dono.";
+      return [];
+    }
+  }
+  document.getElementById("procurar").addEventListener("click", procurar);
+  document.getElementById("entrar").addEventListener("click", () => entrar());
   campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") entrar(); });
-  if (salvo && !location.search.includes("configurar")) entrar();
+  (async () => {
+    if (location.search.includes("configurar")) {
+      status.textContent = "Procure automaticamente ou informe outro endereço.";
+      return;
+    }
+    if (salvo && await entrar(salvo)) return;
+    await procurar();
+  })();
 </script>
 </body>
 </html>

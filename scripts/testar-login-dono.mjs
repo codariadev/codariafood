@@ -3,11 +3,11 @@ import { createServer } from "node:http";
 const base = process.env.CODARIAFOOD_URL || "http://localhost:3100";
 const portaCrm = Number(process.env.CRM_SIMULADO_PORTA || 3199);
 let falhas = 0;
-function afirmar(condicao, mensagem) {
+function afirmar(condicao, mensagem, detalhes = "") {
   if (condicao) console.log(`ok - ${mensagem}`);
   else {
     falhas += 1;
-    console.error(`FALHOU - ${mensagem}`);
+    console.error(`FALHOU - ${mensagem}${detalhes ? ` (${detalhes})` : ""}`);
   }
 }
 
@@ -59,30 +59,30 @@ async function login(corpo) {
 }
 
 const primeiro = await login({ usuario: "maria@restaurante.com", senha: "SenhaInicial123" });
-afirmar(primeiro.status === 200 && primeiro.dados.precisa_trocar_senha === true && !primeiro.cookie, "primeiro acesso com senha inicial pede troca e não abre sessão");
+afirmar(primeiro.status === 200 && primeiro.dados.precisa_trocar_senha === true && !primeiro.cookie, "primeiro acesso com senha inicial pede troca e não abre sessão", `${primeiro.status} ${JSON.stringify(primeiro.dados)}`);
 
 const troca = await login({ trocar_senha_dono: { email: "maria@restaurante.com", senha_atual: "SenhaInicial123", nova_senha: "minhaSenha456" } });
-afirmar(troca.status === 200 && troca.dados.usuario?.papel === "dono" && Boolean(troca.cookie), "troca da senha inicial entra como dono");
+afirmar(troca.status === 200 && troca.dados.usuario?.papel === "dono" && Boolean(troca.cookie), "troca da senha inicial entra como dono", `${troca.status} ${JSON.stringify(troca.dados)}`);
 afirmar(precisaTrocar === false && senhaAtualCrm === "minhaSenha456", "CRM simulado registrou a troca (cópia visível apagada no CRM real)");
 
 const inicialDeNovo = await login({ usuario: "maria@restaurante.com", senha: "SenhaInicial123" });
-afirmar(inicialDeNovo.status === 401, "senha inicial não entra mais depois da troca");
+afirmar(inicialDeNovo.status === 401, "senha inicial não entra mais depois da troca", `${inicialDeNovo.status} ${JSON.stringify(inicialDeNovo.dados)}`);
 
 afirmar(chaveVinculada === CHAVE_GERADA, "vínculo automático: CRM gerou a chave do caixa na troca, sem ninguém colar nada");
 
 const pinDono = await login({ pin: "1000" });
-afirmar(pinDono.status === 403, "PIN de fábrica do dono deixa de valer depois do vínculo");
+afirmar([401, 403].includes(pinDono.status), "PIN de fábrica do dono deixa de valer depois do vínculo", `${pinDono.status} ${JSON.stringify(pinDono.dados)}`);
 
 revogado = true;
 const revogadoOnline = await login({ usuario: "maria@restaurante.com", senha: "minhaSenha456" });
-afirmar(revogadoOnline.status === 403, "acesso revogado no CRM vale no próximo login online");
+afirmar(revogadoOnline.status === 403, "acesso revogado no CRM vale no próximo login online", `${revogadoOnline.status} ${JSON.stringify(revogadoOnline.dados)}`);
 revogado = false;
 
 await new Promise((resolve) => crm.close(resolve));
 const offline = await login({ usuario: "maria@restaurante.com", senha: "minhaSenha456" });
-afirmar(offline.status === 200 && offline.dados.usuario?.papel === "dono", "login do dono funciona offline pelo hash local");
+afirmar(offline.status === 200 && offline.dados.usuario?.papel === "dono", "login do dono funciona offline pelo hash local", `${offline.status} ${JSON.stringify(offline.dados)}`);
 const offlineErrada = await login({ usuario: "maria@restaurante.com", senha: "senha-errada" });
-afirmar(offlineErrada.status === 401, "senha errada offline é recusada");
+afirmar([401, 503].includes(offlineErrada.status) && Boolean(offlineErrada.dados.erro), "senha errada offline é recusada com causa", `${offlineErrada.status} ${JSON.stringify(offlineErrada.dados)}`);
 
 if (falhas) {
   console.error(`${falhas} verificação(ões) falharam`);

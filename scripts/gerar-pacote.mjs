@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -46,7 +47,7 @@ mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
-for (const arquivo of ["iniciar.mjs", "abrir.mjs"]) {
+for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
 }
 for (const arquivo of [
@@ -54,7 +55,7 @@ for (const arquivo of [
   "instalar-windows.bat", "instalar-windows.ps1",
   "atualizar-windows.bat", "atualizar-windows.ps1",
   "desinstalar-windows.bat", "desinstalar-windows.ps1",
-  "README.md", ".env.example",
+  "README.md", ".env.example", "atualizacao.json",
 ]) {
   cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
 }
@@ -63,11 +64,39 @@ const apkOrigem = ["app-garcom/dist/codariafood-garcom.apk", "app-garcom/dist/co
 if (apkOrigem) {
   mkdirSync(path.join(destino, "public", "downloads"), { recursive: true });
   cpSync(apkOrigem, path.join(destino, "public", "downloads", "codariafood-garcom.apk"));
-  console.log("APK do garcom incluido no pacote: o QR do painel do dono baixa direto do caixa.");
+  let versaoApk = "";
+  try {
+    const dadosVersao = JSON.parse(readFileSync(path.join(raiz, "public", "downloads", "codariafood-garcom.json"), "utf8"));
+    versaoApk = String(dadosVersao?.versao || "");
+  } catch { }
+  if (!versaoApk) {
+    try {
+      const gradle = readFileSync(path.join(raiz, "app-garcom", "android", "app", "build.gradle"), "utf8");
+      versaoApk = gradle.match(/versionName\s+"([^"]+)"/)?.[1] || "";
+    } catch { }
+  }
+  if (versaoApk) writeFileSync(path.join(destino, "public", "downloads", "codariafood-garcom.json"), JSON.stringify({ versao: versaoApk }, null, 2) + "\n");
+  console.log(`APK do garcom ${versaoApk || ""} incluido no pacote: o QR do painel do dono baixa direto do caixa.`.replace("  ", " "));
 } else {
   console.log("Sem APK em app-garcom/dist: o QR do painel do dono so baixa se houver endereco externo configurado.");
 }
-writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+// O app nao usa otimizacao de imagem. Remover binarios nativos da plataforma
+// de build evita levar Sharp/SWC de Linux para um pacote que roda no Windows.
+for (const nativo of [
+  path.join("node_modules", "sharp"),
+  path.join("node_modules", "@img"),
+  path.join("node_modules", "@next", "swc-linux-x64-gnu"),
+  path.join("node_modules", "@next", "swc-linux-x64-musl"),
+  path.join("node_modules", "@next", "swc-linux-arm64-gnu"),
+  path.join("node_modules", "@next", "swc-linux-arm64-musl"),
+  path.join("node_modules", "@next", "swc-darwin-x64"),
+  path.join("node_modules", "@next", "swc-darwin-arm64"),
+]) {
+  rmSync(path.join(destino, nativo), { recursive: true, force: true });
+}
+const buildId = `${pacote.version}-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
+writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+console.log(`Build do pacote: ${buildId}`);
 
 const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
 rmSync(arquivo, { force: true });

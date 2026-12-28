@@ -1,10 +1,121 @@
+param([switch]$NaoAbrirNavegador)
+
 $ErrorActionPreference = "Stop"
 $Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Raiz
+$PastaDados = Join-Path $Raiz "data"
+$ArquivoLog = Join-Path $PastaDados "codariafood.log"
+New-Item -ItemType Directory -Force -Path $PastaDados | Out-Null
 
-Write-Host "CodariaFood - instalacao no Windows"
-Write-Host "Pasta: $Raiz"
-Write-Host ""
+function Registrar-Log {
+  param([string]$Mensagem)
+  $Linha = "[{0}] {1}" -f (Get-Date).ToUniversalTime().ToString("o"), $Mensagem
+  try { Add-Content -Path $ArquivoLog -Value $Linha -Encoding UTF8 } catch { }
+  Write-Host $Mensagem
+}
+
+function Consultar-Servidor {
+  try {
+    $Dados = Invoke-RestMethod "http://127.0.0.1:3100/api/login" -TimeoutSec 2
+    $EhFood = ($Dados.sistema -eq "codariafood") -or ($null -ne $Dados.nome_estabelecimento) -or ($null -ne $Dados.mostrar_pins_padrao) -or ($null -ne $Dados.modo_demo)
+    return [pscustomobject]@{ Respondendo = $true; EhFood = [bool]$EhFood; Dados = $Dados }
+  } catch {
+    return [pscustomobject]@{ Respondendo = $false; EhFood = $false; Dados = $null }
+  }
+}
+
+function Encerrar-ServidorAntigoFood {
+  param([string]$Motivo = "instalacao/atualizacao")
+
+  Registrar-Log "Encerramento forcado de servidor antigo do CodariaFood iniciado ($Motivo)."
+  try { Stop-ScheduledTask -TaskName "CodariaFood" -ErrorAction SilentlyContinue } catch { }
+
+  for ($Tentativa = 1; $Tentativa -le 4; $Tentativa++) {
+    $Servidor = Consultar-Servidor
+    $Ouvintes = @()
+    try {
+      $Ouvintes = @(Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    } catch { }
+
+    $Processos = @()
+    try {
+      $Processos = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -match '^(node|next)(\.exe)?$' -or $_.CommandLine -match 'codariafood|scripts[\\/]iniciar\.mjs|server\.js'
+      })
+    } catch { }
+
+    $RaizNormalizada = $Raiz.Replace('\', '/').ToLowerInvariant()
+    $Candidatos = @($Processos | Where-Object {
+      $Comando = ([string]$_.CommandLine).Replace('\', '/').ToLowerInvariant()
+      $NomeProcesso = ([string]$_.Name).ToLowerInvariant()
+      ($NomeProcesso -match '^(node|next)(\.exe)?$') -and
+      ($Comando -notmatch 'encerrar-servidor-antigo\.mjs|instalar-windows\.ps1|atualizar-windows\.ps1|scripts/abrir\.mjs') -and (
+      ($Comando -like '*scripts/iniciar.mjs*') -or
+      ($Comando -like '*codariafood*' -and ($Comando -like '*server.js*' -or $Comando -like '*next*' -or $Comando -like '*iniciar.mjs*')) -or
+      ($RaizNormalizada -and $Comando.Contains($RaizNormalizada) -and ($Comando -like '*server.js*' -or $Comando -like '*next*')) -or
+      ((($Comando -like '*next start*') -or ($Comando -like '*next-server*') -or ($Comando -like '*next/dist/bin/next*')) -and ($Comando -match '(-p|--port)[ =]?3100\b')) -or
+      (($Ouvintes -contains $_.ProcessId) -and $Servidor.EhFood)
+      )
+    })
+
+    if ($Candidatos.Count -eq 0) {
+      if (-not $Servidor.Respondendo -and $Ouvintes.Count -eq 0) {
+        Registrar-Log "Nenhum servidor antigo do CodariaFood estava de pe; porta 3100 livre."
+        return
+      }
+      if ($Servidor.Respondendo -and -not $Servidor.EhFood) {
+        throw "A porta 3100 esta ocupada por outro programa, nao pelo CodariaFood. Feche esse programa ou libere a porta e rode de novo."
+      }
+      throw "O CodariaFood antigo continua na porta 3100, mas nao consegui identificar/encerrar o processo. Rode o instalador/atualizador como administrador e tente de novo; a atualizacao nao continua com codigo velho no ar."
+    }
+
+    $Ids = @($Candidatos | ForEach-Object { [int]$_.ProcessId })
+    $Raizes = @($Candidatos | Where-Object { $Ids -notcontains [int]$_.ParentProcessId })
+    foreach ($Processo in $Raizes) {
+      Registrar-Log "Encerrando forcadamente processo antigo do CodariaFood: PID $($Processo.ProcessId) - $($Processo.CommandLine)"
+      & taskkill.exe /PID $Processo.ProcessId /T /F | Out-Null
+    }
+    Start-Sleep -Milliseconds 900
+
+    $Depois = Consultar-Servidor
+    $OuvintesDepois = @()
+    try {
+      $OuvintesDepois = @(Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    } catch { }
+    if (-not $Depois.Respondendo -and $OuvintesDepois.Count -eq 0) {
+      Registrar-Log "Servidor antigo encerrado forcadamente; porta 3100 livre."
+      return
+    }
+    Registrar-Log "Ainda ha servidor antigo na porta 3100 apos a tentativa $Tentativa. Tentando encerrar de novo."
+    Start-Sleep -Milliseconds 700
+  }
+
+  throw "Nao consegui encerrar forcadamente o servidor antigo do CodariaFood. Rode como administrador; a atualizacao nao continua com codigo velho no ar."
+}
+
+function Build-Esperado {
+  $Arquivo = Join-Path $Raiz "pacote-pronto.json"
+  if (-not (Test-Path $Arquivo)) { return "" }
+  try { return [string](Get-Content $Arquivo -Raw | ConvertFrom-Json).build_id } catch { return "" }
+}
+
+function Esperar-ServidorNovo {
+  $Esperado = Build-Esperado
+  for ($Tentativa = 0; $Tentativa -lt 45; $Tentativa++) {
+    $Servidor = Consultar-Servidor
+    if ($Servidor.Respondendo -and $Servidor.EhFood) {
+      $BuildNoAr = [string]$Servidor.Dados.build_id
+      if (-not $Esperado -or $BuildNoAr -eq $Esperado) {
+        Registrar-Log "Servidor novo respondendo em http://localhost:3100 (build no ar: $BuildNoAr)."
+        return $true
+      }
+      Registrar-Log "Servidor respondendo com build errado (no ar: $BuildNoAr; esperado: $Esperado)."
+      return $false
+    }
+    Start-Sleep -Seconds 1
+  }
+  return $false
+}
 
 function Test-Node {
   $node = Get-Command node -ErrorAction SilentlyContinue
@@ -12,6 +123,14 @@ function Test-Node {
   $versao = [int](node -p "process.versions.node.split('.')[0]")
   return $versao -ge 22
 }
+
+Write-Host "CodariaFood - instalacao no Windows"
+Write-Host "Pasta: $Raiz"
+Write-Host ""
+
+# Regra permanente: toda instalacao/atualizacao encerra forcadamente qualquer
+# servidor antigo do Food antes de preparar, copiar ou subir o novo.
+Encerrar-ServidorAntigoFood -Motivo "instalacao/atualizacao"
 
 if (-not (Test-Node)) {
   Write-Host "O CodariaFood precisa do Node.js 22 ou mais novo, e ele nao foi encontrado."
@@ -57,6 +176,17 @@ if ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
 }
 
 $NodeBin = (Get-Command node).Source
+try {
+  $Regra = Get-NetFirewallRule -DisplayName "CodariaFood caixa" -ErrorAction SilentlyContinue
+  if (-not $Regra) {
+    New-NetFirewallRule -DisplayName "CodariaFood caixa" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3100 -Profile Private | Out-Null
+  } else {
+    Set-NetFirewallRule -DisplayName "CodariaFood caixa" -Enabled True -Direction Inbound -Action Allow -Profile Private | Out-Null
+  }
+} catch {
+  Write-Host "Nao consegui liberar a porta 3100 no firewall. Se o celular nao alcancar o caixa, libere a porta 3100 na rede privada."
+}
+
 $Lancador = Join-Path $Raiz "scripts\iniciar-oculto.vbs"
 $Aspas = [char]34
 $LinhaRun = "shell.Run " + $Aspas + $Aspas + $Aspas + $NodeBin + $Aspas + $Aspas + " " + $Aspas + $Aspas + $Raiz + "\scripts\iniciar.mjs" + $Aspas + $Aspas + $Aspas + ", 0, False"
@@ -68,6 +198,8 @@ $Gatilho = New-ScheduledTaskTrigger -AtLogOn
 $Config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 try {
   Register-ScheduledTask -TaskName "CodariaFood" -Action $Acao -Trigger $Gatilho -Settings $Config -Description "Sistema do restaurante CodariaFood" -Force | Out-Null
+  $AtalhoInicializarAntigo = Join-Path ([System.Environment]::GetFolderPath("Startup")) "CodariaFood.lnk"
+  if (Test-Path $AtalhoInicializarAntigo) { Remove-Item $AtalhoInicializarAntigo -Force -ErrorAction SilentlyContinue }
   Start-ScheduledTask -TaskName "CodariaFood"
 } catch {
   Write-Host "Sem permissao para a tarefa agendada. Usando a pasta Inicializar do usuario."
@@ -87,12 +219,31 @@ $Atalho = $Shell.CreateShortcut((Join-Path $AreaTrabalho "CodariaFood.lnk"))
 $Atalho.TargetPath = $NodeBin
 $Atalho.Arguments = "`"$Raiz\scripts\abrir.mjs`" --tela-cheia"
 $Atalho.WorkingDirectory = $Raiz
-$Atalho.Description = "Abrir o sistema do restaurante em tela cheia"
+$Atalho.Description = "Abrir o CodariaFood direto em http://localhost:3100 em tela cheia. Esc sai da tela cheia."
 $Atalho.Save()
+
+try {
+  New-Item -Path "HKCU:\Software\CodariaFood" -Force | Out-Null
+  New-ItemProperty -Path "HKCU:\Software\CodariaFood" -Name "Raiz" -Value $Raiz -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path "HKCU:\Software\CodariaFood" -Name "BuildId" -Value (Build-Esperado) -PropertyType String -Force | Out-Null
+} catch { }
+
+if (-not (Esperar-ServidorNovo)) {
+  Registrar-Log "ERRO: o servidor novo nao respondeu com o build esperado. Veja $ArquivoLog."
+  Write-Host "O servidor novo nao respondeu com o build esperado. O erro fica em $ArquivoLog."
+  exit 1
+}
+
+if (-not $NaoAbrirNavegador) {
+  Registrar-Log "Abrindo o navegador direto em http://localhost:3100 em tela cheia. Para sair da tela cheia, aperte Esc."
+  Start-Process $NodeBin -ArgumentList "`"$Raiz\scripts\abrir.mjs`" --tela-cheia" -WorkingDirectory $Raiz -Wait
+}
 
 $Ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike "169.254.*" -and $_.IPAddress -ne "127.0.0.1" } | Select-Object -First 1).IPAddress
 Write-Host ""
 Write-Host "Pronto. O computador continua livre para uso normal."
 Write-Host "Neste computador: http://localhost:3100"
+Write-Host "Tela cheia: aperte Esc para sair."
 if ($Ip) { Write-Host "Nos outros aparelhos da rede: http://${Ip}:3100" }
+Write-Host "Log do servidor: $ArquivoLog"
 Write-Host "Primeiro acesso do dono: e-mail e senha inicial criados no CRM (Admin Food). No primeiro login a senha e trocada e o caixa se vincula sozinho."
