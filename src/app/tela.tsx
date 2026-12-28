@@ -102,6 +102,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [primeiroUsoAberto, setPrimeiroUsoAberto] = useState<boolean | null>(null);
   const [primeiroUsoPasso, setPrimeiroUsoPasso] = useState(0);
   const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", itemCategoriaNova: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
+  const primeiroUsoPreenchidoRef = useRef(false);
+  useEffect(() => {
+    if (!estado || estado.usuario?.papel !== "dono" || estado.config.primeiro_uso_concluido === "sim" || primeiroUsoPreenchidoRef.current) return;
+    primeiroUsoPreenchidoRef.current = true;
+    const dono = estado.usuarios?.find((u: any) => u.id === estado.usuario.id);
+    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade ?? 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade ?? 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", itemCategoriaNova: "", donoNome: dono?.nome === "Dono" ? "" : dono?.nome || "", donoLogin: dono?.login || "", donoSenha: "", donoPin: "" });
+  }, [estado]);
   const sincronizandoRef = useRef(false);
   const confirmacaoConexaoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const credencialFilaRef = useRef<any>(null);
@@ -1022,9 +1029,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setPrimeiroUsoAberto(true);
   }
   async function avancarPrimeiroUso() {
+    setPrimeiroUsoAberto(true);
     if (primeiroUsoPasso === 0) {
       if (!primeiroUso.nome.trim()) return setErro("Informe o nome do estabelecimento");
-      const dados = await agir({ acao: "salvar_config", config: { nome_estabelecimento: primeiroUso.nome.trim() } }, "Nome do estabelecimento salvo");
+      const dados = await agir({ acao: "salvar_config", config: { nome_estabelecimento: primeiroUso.nome.trim(), primeiro_uso_concluido: "sim" } }, "Nome do estabelecimento salvo");
       if (dados) setPrimeiroUsoPasso(1);
     } else if (primeiroUsoPasso === 1) {
       const internas = Math.max(0, Math.min(500, Number(primeiroUso.internas) || 0));
@@ -1033,6 +1041,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       const areaExterna = estado.areas.find((a: any) => a.nome === "Externa");
       if (areaInterna && internas > 0) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: internas }, "Mesas internas configuradas"); if (!dados) return; }
       if (areaExterna && externas > 0) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: externas }, "Mesas externas configuradas"); if (!dados) return; }
+      const concluido = await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Mesas configuradas");
+      if (!concluido) return;
       setPrimeiroUsoPasso(2);
     } else if (primeiroUsoPasso === 2) {
       setPrimeiroUsoPasso(3);
@@ -1046,6 +1056,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
   }
   async function adicionarItemPrimeiroUso() {
+    setPrimeiroUsoAberto(true);
     const preco = Math.round(Number(String(primeiroUso.itemPreco).replace(",", ".")) * 100);
     if (!primeiroUso.itemNome.trim() || !preco) return setErro("Informe nome e preço do item");
     let categoriaId = Number(primeiroUso.itemCategoria || estado.categorias[0]?.id);
@@ -1054,7 +1065,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       if (!nomeCategoria) return setErro("Informe o nome da primeira categoria do cardápio");
       const criada = await agir({ acao: "salvar_categoria", nome: nomeCategoria }, "Categoria criada");
       if (!criada) return;
-      categoriaId = Number(criada.categorias?.[criada.categorias.length - 1]?.id);
+      categoriaId = Number(criada.categorias?.find((c: any) => String(c.nome).trim().toLowerCase() === nomeCategoria.toLowerCase())?.id || criada.categorias?.[criada.categorias.length - 1]?.id);
       if (!categoriaId) return setErro("Não foi possível criar a categoria; tente de novo");
     }
     const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: categoriaId, nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
@@ -1100,7 +1111,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
           {primeiroUsoPasso > 0 && <button className="secundario" onClick={() => setPrimeiroUsoPasso(primeiroUsoPasso - 1)}>Voltar</button>}
           <button onClick={avancarPrimeiroUso}>{primeiroUsoPasso === 3 ? "Concluir e abrir a Operação" : "Continuar"}</button>
-          <button className="secundario" onClick={() => { sessionStorage.setItem("codariafood-primeiro-uso-pulado", "1"); setPrimeiroUsoAberto(false); }}>Pular por agora</button>
+          <button className="secundario" onClick={async () => { sessionStorage.setItem("codariafood-primeiro-uso-pulado", "1"); setPrimeiroUsoAberto(false); await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Primeiro uso pulado; dá para voltar em Configurações"); }}>Pular por agora</button>
         </div>
       </div>
     </section>

@@ -426,6 +426,15 @@ export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 
 }
 export function estado(usuario: Usuario) {
   const configBruta = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
+  if (configBruta.primeiro_uso_concluido !== "sim") {
+    const nomeCustomizado = Boolean(configBruta.nome_estabelecimento?.trim()) && configBruta.nome_estabelecimento.trim() !== "CodariaFood";
+    const itensCadastrados = (db.prepare("SELECT COUNT(*) AS n FROM itens WHERE ativo=1").get() as { n: number }).n;
+    if (nomeCustomizado || itensCadastrados > 0) {
+      db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('primeiro_uso_concluido','sim') ON CONFLICT(chave) DO UPDATE SET valor='sim'").run();
+      configBruta.primeiro_uso_concluido = "sim";
+      registrar("primeiro_uso_concluido", null, "Primeiro uso marcado como concluído: estabelecimento já configurado, sem repetir os passos iniciais");
+    }
+  }
   if (configBruta.sincronia_vinculo_automatico === "sim" && configBruta.sincronia_chave && (!configBruta.pagamentos_chave || !configBruta.pagamentos_endereco)) {
     const gravar = db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
     if (!configBruta.pagamentos_endereco && configBruta.sincronia_endereco) { gravar.run("pagamentos_endereco", configBruta.sincronia_endereco); configBruta.pagamentos_endereco = configBruta.sincronia_endereco; }
