@@ -265,11 +265,11 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.0), para instalação limpa:
+Build completo de teste (0.3.2), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/3572839369543495/g65w406265vdi4p5bnk8hats/codariafood-completo-0.3.0.zip
+https://muse.ai/files/1467864823082948/1208983334816631/j3t31oul8qqrodqb0gbdehmr/codariafood-completo-0.3.2.zip
 
-Link temporário de teste, válido até 30/12/2026 às 18h55 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+Link temporário de teste, válido até 30/12/2026 às 20h20 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 

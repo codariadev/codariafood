@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.1",
-  "build_id": "0.3.1-20261228212241-5f6bc228",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1214778310890991/z31vdwab4w8d8y37wf93tnnx/codariafood-0.3.1.tar.gz",
-  "sha256": "22c8514d8d59b4c62964a7c7f9f88d2c5f9c00b8deaf8ea89215876f2dc768d7",
-  "notas": "Primeira atualização pelo sistema: escala sem rolagem, QR do app do garçom 1.0.4, login do dono e descoberta automática do caixa."
+  "versao": "0.3.2",
+  "build_id": "0.3.2-20261228232013-1d337a99",
+  "pacote_url": "https://muse.ai/files/1467864823082948/4860734907545969/ffmqs00jr1kh13kw0uuatwky/codariafood-0.3.2.tar.gz",
+  "sha256": "708e1ffe9306376a3edca659254685cbc6cda5e999418fbb88e00078709837cd",
+  "notas": "Correcoes do teste no notebook: configuracao inicial aparece uma vez so sem duplicar mesas e pratos, APK do garcom 1.0.4 sempre dentro do pacote e mantido na atualizacao, servidor reinicia sozinho se cair, criar pessoa da equipe sem falso aviso de sem Wi-Fi e chave de cobranca gravada no vinculo automatico."
 }
