@@ -90,6 +90,18 @@ function apagarPendente(raiz) { rmSync(arquivoPendente(raiz), { force: true }); 
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
+export function motivoSimples(erro) {
+  const texto = String(erro?.message || erro || "");
+  if (/identificar o processo|administrador|permiss|EPERM|EACCES/i.test(texto)) return "Não consegui encerrar o servidor antigo para trocar os arquivos. Feche o CodariaFood, abra de novo pelo atalho e toque em Atualizar agora; se repetir, abra o atalho como administrador uma vez.";
+  if (/porta 3100.*outro programa/i.test(texto)) return "Outro programa está usando a porta do CodariaFood neste computador. Feche esse programa e tente de novo.";
+  if (/hash/i.test(texto)) return "O pacote baixado veio diferente do publicado e foi descartado por segurança. Nada mudou; tento baixar de novo na próxima abertura.";
+  if (/download|canal|respondeu|fetch|network|internet/i.test(texto)) return "Não consegui baixar a versão nova agora. Confira a internet do caixa; tento de novo sozinho na próxima abertura.";
+  if (/descompactar|tar/i.test(texto)) return "O pacote baixado não abriu neste computador e nada foi alterado. Tento de novo na próxima abertura.";
+  if (/build esperado|não respondeu/i.test(texto)) return "A versão nova não abriu neste computador, então voltei para a anterior, sem perder dados.";
+  if (/EBUSY|em uso|locked/i.test(texto)) return "Algum arquivo do sistema estava em uso durante a troca. Feche o CodariaFood e abra de novo pelo atalho.";
+  return "Não consegui atualizar agora. O sistema segue na versão atual, sem perder dados, e tento de novo na próxima abertura.";
+}
+
 async function aguardarBuild(buildEsperado, limiteMs = 90000) {
   const limite = Date.now() + limiteMs;
   while (Date.now() < limite) {
@@ -190,7 +202,10 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     registrar("Atualização: pacote novo veio sem o APK do garçom; mantido o APK que já estava neste caixa para o QR não quebrar.");
   }
   const pendenteAnterior = lerPendente(raiz);
-  gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas: pendenteAnterior?.build_id === manifesto.build_id ? Number(pendenteAnterior.tentativas || 0) : 0 });
+  const tentativasAnteriores = process.env.CODARIAFOOD_ATUALIZACAO_MANUAL
+    ? 0
+    : pendenteAnterior?.build_id === manifesto.build_id ? Number(pendenteAnterior.tentativas || 0) : 0;
+  gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas: tentativasAnteriores });
   if (somentePreparar) {
     status("pronta", `Atualização ${manifesto.versao} baixada e conferida. Ela entra sozinha na próxima abertura do sistema.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
     registrar(`Atualização ${manifesto.versao} preparada em segundo plano; aplica na próxima abertura, sem interromper a operação.`);
@@ -202,10 +217,12 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     return { atualizado: false, preparada: true, aguardandoFechar: true, manifesto };
   }
   status("trocando", "Encerrando o servidor antigo e trocando os arquivos. Os dados do restaurante ficam intactos.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
-  await encerrarServidorAntigo({ raiz, motivo: "atualizacao pelo sistema", registrar });
-  rmSync(anterior, { recursive: true, force: true });
-  mkdirSync(anterior, { recursive: true });
+  let trocaComecou = false;
   try {
+    await encerrarServidorAntigo({ raiz, motivo: "atualizacao pelo sistema", registrar });
+    rmSync(anterior, { recursive: true, force: true });
+    mkdirSync(anterior, { recursive: true });
+    trocaComecou = true;
     moverEntradas(raiz, anterior, { preservar: true });
     moverEntradas(novaRaiz, raiz);
     if (forcarFalhaAposTroca) throw new Error("Falha simulada depois da troca (teste de rollback)");
@@ -215,19 +232,31 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
       if (!(await aguardarBuild(String(manifesto.build_id)))) throw new Error("A versão nova não respondeu com o build esperado");
     }
   } catch (erro) {
-    registrar(`Atualização falhou (${erro.message}). Voltando para a versão anterior.`);
-    status("voltando", "A versão nova não subiu. Voltando para a anterior, sem perder dados.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
-    try { await encerrarServidorAntigo({ raiz, motivo: "rollback da atualizacao", registrar }); } catch { }
-    for (const nome of readdirSync(raiz)) {
-      if (!PRESERVAR.has(nome)) rmSync(path.join(raiz, nome), { recursive: true, force: true });
-    }
-    moverEntradas(anterior, raiz);
+    const motivo = motivoSimples(erro);
+    registrar(`Atualização falhou (${erro.message}). Motivo mostrado ao dono: ${motivo}`);
     let voltou = false;
-    if (!naoSubir) { subirServidor(raiz, dados); voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false; }
+    if (trocaComecou) {
+      status("voltando", "A versão nova não subiu. Voltando para a anterior, sem perder dados.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+      try { await encerrarServidorAntigo({ raiz, motivo: "rollback da atualizacao", registrar }); } catch { }
+      for (const nome of readdirSync(raiz)) {
+        if (!PRESERVAR.has(nome)) rmSync(path.join(raiz, nome), { recursive: true, force: true });
+      }
+      moverEntradas(anterior, raiz);
+      if (!naoSubir) { subirServidor(raiz, dados); voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false; }
+    } else if (!naoSubir) {
+      // Falhou antes de trocar (ex.: nao encerrou o servidor antigo): a
+      // instalacao esta intacta. So sobe de novo se ninguem respondeu,
+      // para nao duplicar supervisor com o servidor antigo ainda no ar.
+      voltou = buildAtual ? await aguardarBuild(buildAtual, 5000) : false;
+      if (!voltou) {
+        subirServidor(raiz, dados);
+        voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false;
+      }
+    }
     const tentativas = Number(lerPendente(raiz)?.tentativas || 0) + 1;
-    if (tentativas >= 3) apagarPendente(raiz);
-    else gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas });
-    status("erro", `Não consegui atualizar agora. O sistema segue na versão ${versaoAtual || "atual"} e tento de novo na próxima abertura.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao, rollback: voltou, detalhe_tecnico: erro.message });
+    gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas });
+    if (tentativas >= 3) registrar(`Atualização ${manifesto.versao} falhou ${tentativas} vezes; paro de tentar sozinho nesta versão. O botão Atualizar agora tenta de novo quando o dono pedir.`);
+    status("erro", motivo, { versao_atual: versaoAtual, versao_nova: manifesto.versao, rollback: voltou, tentativas, detalhe_tecnico: erro.message });
     throw erro;
   }
   apagarPendente(raiz);
@@ -244,6 +273,10 @@ export async function prepararAtualizacao(opcoes) {
 export async function aplicarPendenteNaAbertura({ raiz, dados, url, registrar = (m) => registrarEm(dados, m) }) {
   const pendente = lerPendente(raiz);
   if (!pendente) return { atualizado: false };
+  if (Number(pendente.tentativas || 0) >= 3) {
+    registrar(`Atualização ${pendente.versao} já falhou ${pendente.tentativas} vezes; não tento sozinho de novo nesta versão. O dono pode tocar em Atualizar agora.`);
+    return { atualizado: false, tentativasEsgotadas: true };
+  }
   if (operacaoAberta(dados)) {
     registrar("Atualização pronta aguardando: há mesa ou pedido aberto da operação anterior; não troco no meio do serviço.");
     return { atualizado: false, aguardandoFechar: true };
@@ -267,7 +300,7 @@ if (executadoDireto) {
     const statusArquivo = path.join(dados, "atualizacao-status.json");
     let jaGravado = false;
     try { jaGravado = JSON.parse(readFileSync(statusArquivo, "utf8")).estado === "erro"; } catch { }
-    if (!jaGravado && !process.argv.includes("--preparar")) gravarStatus(dados, { estado: "erro", detalhe: "Não consegui atualizar agora. O sistema segue na versão atual e tento de novo na próxima abertura.", detalhe_tecnico: erro.message });
+    if (!jaGravado && !process.argv.includes("--preparar")) gravarStatus(dados, { estado: "erro", detalhe: motivoSimples(erro), detalhe_tecnico: erro.message });
     process.exit(1);
   });
 }

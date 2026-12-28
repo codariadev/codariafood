@@ -123,6 +123,18 @@ function subirFilho() {
     setTimeout(() => { if (!encerrando) subirFilho(); }, esperaMs);
   });
 }
+// Instancia unica: se outro CodariaFood ja responde na 3100 (tarefa
+// agendada + atalho + atualizador subindo de novo), este iniciador sai
+// sem disputar a porta. Sem isto, dois servidores brigavam pela 3100
+// com EADDRINUSE e o supervisor reiniciava em loop.
+try {
+  const resposta = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
+  const dados = await resposta.json().catch(() => ({}));
+  if (resposta.ok && (dados.sistema === "codariafood" || "nome_estabelecimento" in dados)) {
+    registrar(`Ja ha um CodariaFood respondendo na porta 3100 (build ${dados.build_id || "sem identificacao"}); este iniciador sai sem disputar a porta.`);
+    process.exit(0);
+  }
+} catch { }
 subirFilho();
 
 let anuncio = null;
