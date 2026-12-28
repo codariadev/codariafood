@@ -86,20 +86,24 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<number | null>(null);
   const [agora, setAgora] = useState(Date.now());
   const [filaOffline, setFilaOffline] = useState<any[]>([]);
+  const [semConexao, setSemConexao] = useState(false);
+  const [alarmeSilenciado, setAlarmeSilenciado] = useState(false);
   const [comandaQr, setComandaQr] = useState<any>(null);
   const [checkoutPdv, setCheckoutPdv] = useState<any>(null);
   const [modalCartaoAberto, setModalCartaoAberto] = useState(false);
   const [novoPedidoPdvAberto, setNovoPedidoPdvAberto] = useState(false);
   const [mostrarPinsPadrao, setMostrarPinsPadrao] = useState(false);
   const [modoDemo, setModoDemo] = useState(false);
+  const [acessoGarcom, setAcessoGarcom] = useState("texto_senha");
   const [pinModal, setPinModal] = useState<any>(null);
   const pinAcaoRef = useRef<any>(null);
   const [impressao, setImpressao] = useState<any>(null);
   const [recibo, setRecibo] = useState<any>(null);
   const [primeiroUsoAberto, setPrimeiroUsoAberto] = useState<boolean | null>(null);
   const [primeiroUsoPasso, setPrimeiroUsoPasso] = useState(0);
-  const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
+  const [primeiroUso, setPrimeiroUso] = useState<any>({ nome: "", internas: "20", externas: "15", itemNome: "", itemPreco: "", itemCategoria: "", itemCategoriaNova: "", donoNome: "", donoLogin: "", donoSenha: "", donoPin: "" });
   const sincronizandoRef = useRef(false);
+  const credencialFilaRef = useRef<any>(null);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
   estadoRef.current = estado;
@@ -228,9 +232,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     return { "x-codariafood-rota": rota, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   }
   async function carregar() {
-    const r = await fetch("/api/estado", { headers: cabecalhos() });
-    if (!r.ok) return;
-    aplicar(await r.json());
+    try {
+      const r = await fetch("/api/estado", { headers: cabecalhos(), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return;
+      setSemConexao(false);
+      aplicar(await r.json());
+    } catch {
+      setSemConexao(true);
+    }
   }
   function aplicar(dados: Estado) {
     setEstado(dados);
@@ -243,7 +252,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
       history.replaceState(null, "", location.pathname);
     }
-    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
+    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -251,6 +260,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   useEffect(() => {
     if (!estado) return;
     const fonte = new EventSource(rota === "geral" ? "/api/eventos" : `/api/eventos?rota=${rota}&token=${encodeURIComponent(sessionStorage.getItem(chaveSessao) || "")}`);
+    fonte.onopen = () => setSemConexao(false);
+    fonte.onerror = () => setSemConexao(true);
     fonte.onmessage = (evento) => {
       const dados = JSON.parse(evento.data);
       if (dados.tipo === "pulso" || dados.tipo === "conectado") return;
@@ -262,6 +273,15 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         if (somLigado) tocarSom("pronto", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
         notificarPronto();
       }
+      if (dados.tipo === "mesa_fechada_self_service" && atual && ["dono", "recepcionista"].includes(atual.usuario.papel)) {
+        setAlarmeSilenciado(false);
+        setAviso("Mesa fechada pelo cliente no tablet: aguardando pagamento no PDV");
+        tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`, "forte_repetindo");
+      }
+      if (dados.tipo === "chamado_garcom" && atual && atual.usuario.papel !== "cozinha") {
+        setAviso("Cliente chamou o garçom pelo tablet da mesa");
+        tocarSom("pronto", `${dados.tipo}:${dados.detalhe}:${dados.em}`);
+      }
       if (dados.tipo === "criar_pedido" && atual?.usuario.papel === "cozinha") {
         setAviso("Novo pedido na fila");
         if (atual.config.som_cozinha_novo !== "nao") tocarSom("novo", `${dados.tipo}:${dados.detalhe}:${dados.em}`, atual.config.som_cozinha_intensidade || "forte_repetindo");
@@ -270,6 +290,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     };
     return () => fonte.close();
   }, [Boolean(estado)]);
+
+  useEffect(() => {
+    if (!estado || alarmeSilenciado) return;
+    if (!["dono", "recepcionista"].includes(estado.usuario.papel)) return;
+    if (!estado.mesas.some((mesa: any) => mesa.aguardando_pagamento_pdv === 1)) return;
+    const repetir = setInterval(() => tocarSom("novo", `pdv-aguardando:${Date.now()}`, "forte"), 15000);
+    return () => clearInterval(repetir);
+  }, [estado, alarmeSilenciado]);
 
   async function entrar() {
     setErro("");
@@ -304,17 +332,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
     carregar();
   }
-  function pedirPin(titulo: string, descricao: string, executar: (pin: string) => Promise<any>) {
+  function pedirPin(titulo: string, descricao: string, executar: (identificacao: any) => Promise<any>) {
     return new Promise<any>((resolve) => {
       pinAcaoRef.current = { executar, resolve };
-      setPinModal({ titulo, descricao, pin: "", erro: "", enviando: false });
+      setPinModal({ titulo, descricao, pin: "", login: "", senha: "", erro: "", enviando: false });
     });
   }
   async function confirmarPinModal() {
     if (!pinModal || !pinAcaoRef.current || pinModal.enviando) return;
-    if (pinModal.pin.length < 4) { setPinModal({ ...pinModal, erro: "Digite seu PIN completo" }); return; }
+    if (modoDemo && pinModal.pin.length < 4) { setPinModal({ ...pinModal, erro: "Digite seu PIN completo" }); return; }
+    if (!modoDemo && (!pinModal.login.trim() || !pinModal.senha)) { setPinModal({ ...pinModal, erro: "Informe seu usuário e senha de garçom" }); return; }
     setPinModal({ ...pinModal, enviando: true, erro: "" });
-    const resultado = await pinAcaoRef.current.executar(pinModal.pin);
+    const resultado = await pinAcaoRef.current.executar(modoDemo ? { pin_garcom: pinModal.pin } : { login_garcom: pinModal.login.trim(), senha_garcom: pinModal.senha });
     if (resultado?.erro) { setPinModal((atual: any) => atual ? { ...atual, pin: "", enviando: false, erro: resultado.erro } : atual); return; }
     const resolve = pinAcaoRef.current.resolve;
     pinAcaoRef.current = null;
@@ -345,8 +374,17 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (!silencioso) setErro("");
     let r: Response;
     try {
-      r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo) });
+      r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(8000) });
+      setSemConexao(false);
     } catch {
+      setSemConexao(true);
+      if (corpo?.acao === "abrir_mesa" && corpo?.numero && estadoRef.current?.usuario?.papel === "garcom") {
+        const clienteUuid = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        guardarFila([...filaRef.current, { tipo: "abrir_mesa", cliente_uuid: clienteUuid, numero: corpo.numero, itens: [], feito_em: new Date().toISOString(), garcom_nome: estadoRef.current?.usuario?.nome || "", pin_garcom: corpo.pin_garcom || undefined, login_garcom: corpo.login_garcom || undefined }]);
+        setEstado((atual: any) => atual ? { ...atual, mesas: atual.mesas.map((mesa: any) => mesa.numero === corpo.numero ? { ...mesa, estado: "aberta", aberta_em: new Date().toISOString(), aberta_por_nome: estadoRef.current?.usuario?.nome || "" } : mesa) } : atual);
+        setAviso(`Sem conexão: ${nomeComanda(corpo.numero)} aberta neste aparelho e aguardando envio. O caixa e a cozinha ainda não sabem.`);
+        return { dados: { offline: true } };
+      }
       const erroRede = "Sem conexão com o servidor do caixa. Confira o Wi-Fi do estabelecimento.";
       if (!silencioso) setErro(erroRede);
       return { erro: erroRede };
@@ -367,7 +405,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function acaoGarcom(corpo: any, mensagem: string, tituloPin = "Quem está fazendo isso?") {
     if (estadoRef.current?.usuario?.metodo !== "ponto_fixo") return agir(corpo, mensagem);
-    return pedirPin(tituloPin, "Digite seu PIN para o sistema saber quem fez. O painel continua aberto para o próximo.", (pin) => agirResultado({ ...corpo, pin_garcom: pin }, mensagem, true));
+    return pedirPin(tituloPin, modoDemo ? "Digite seu PIN para o sistema saber quem fez. O painel continua aberto para o próximo." : "Informe seu usuário e senha de garçom para o sistema saber quem fez. O painel continua aberto para o próximo.", (identificacao) => agirResultado({ ...corpo, ...identificacao }, mensagem, true));
   }
   const chaveFila = () => `codariafood_fila_${estadoRef.current?.usuario?.id || "sem-login"}`;
   function guardarFila(fila: any[]) {
@@ -386,15 +424,26 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       for (const item of pendentes) {
         let r: Response;
         try {
-          r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ acao: "criar_pedido", numero: item.numero, itens: item.itens, cliente_uuid: item.cliente_uuid, feito_em: item.feito_em, pin_garcom: item.pin_garcom || undefined }) });
+          const identificacaoSync = item.pin_garcom ? { pin_garcom: item.pin_garcom } : item.login_garcom ? { login_garcom: item.login_garcom, senha_garcom: credencialFilaRef.current?.login_garcom === item.login_garcom ? credencialFilaRef.current.senha_garcom : undefined } : {};
+          if (item.login_garcom && !identificacaoSync.senha_garcom) continue;
+          const corpoSync = item.tipo === "abrir_mesa"
+            ? { acao: "abrir_mesa", numero: item.numero, ...identificacaoSync }
+            : { acao: "criar_pedido", numero: item.numero, itens: item.itens, cliente_uuid: item.cliente_uuid, feito_em: item.feito_em, da_fila_offline: true, ...identificacaoSync };
+          r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify(corpoSync), signal: AbortSignal.timeout(8000) });
+          setSemConexao(false);
         } catch {
+          setSemConexao(true);
           return;
         }
         const dados = await r.json().catch(() => ({}));
-        if (r.ok) {
+        if (r.ok || (item.tipo === "abrir_mesa" && String(dados.erro || "").includes("já está aberta"))) {
           guardarFila(filaRef.current.filter((atual) => atual.cliente_uuid !== item.cliente_uuid));
-          aplicar(dados);
-          setAviso(`Pedido ${referenciaComanda(item.numero)} sincronizado e enviado para a cozinha`);
+          if (r.ok) aplicar(dados);
+          setAviso(item.tipo === "abrir_mesa"
+            ? `${nomeComanda(item.numero)} sincronizada com o caixa`
+            : dados.conflito
+              ? `Pedido ${referenciaComanda(item.numero)} chegou ao caixa, mas caiu para decisão do caixa: ${dados.motivo_conflito || "a comanda mudou no meio-tempo"}. A cozinha ainda não recebeu.`
+              : `Pedido ${referenciaComanda(item.numero)} sincronizado e enviado para a cozinha`);
         } else {
           guardarFila(filaRef.current.map((atual) => atual.cliente_uuid === item.cliente_uuid ? { ...atual, erro: dados.erro || "O servidor recusou este pedido" } : atual));
         }
@@ -403,23 +452,25 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       sincronizandoRef.current = false;
     }
   }
-  async function enviarPedido(numero: number, itens: any[], pinGarcom?: string) {
+  async function enviarPedido(numero: number, itens: any[], identificacao?: any) {
     const clienteUuid = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const feitoEm = new Date().toISOString();
     setErro("");
     try {
-      const r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ acao: "criar_pedido", numero, itens, cliente_uuid: clienteUuid, feito_em: feitoEm, pin_garcom: pinGarcom || undefined }) });
+      const r = await fetch("/api/acoes", { method: "POST", headers: { "Content-Type": "application/json", ...cabecalhos() }, body: JSON.stringify({ acao: "criar_pedido", numero, itens, cliente_uuid: clienteUuid, feito_em: feitoEm, ...(identificacao || {}) }), signal: AbortSignal.timeout(8000) });
+      setSemConexao(false);
       const dados = await r.json().catch(() => ({}));
       if (!r.ok) {
         const mensagemErro = dados.erro || "Erro ao enviar o pedido";
-        if (!pinGarcom) setErro(mensagemErro);
+        if (!identificacao) setErro(mensagemErro);
         return { erro: mensagemErro };
       }
       aplicar(dados);
       setAviso(`Pedido ${referenciaComanda(numero)} enviado para a cozinha`);
       return { dados };
     } catch {
-      const item = { cliente_uuid: clienteUuid, numero, itens, feito_em: feitoEm, garcom_nome: pinGarcom ? "garçom identificado pelo PIN" : estadoRef.current?.usuario?.nome || "", pin_garcom: pinGarcom || undefined };
+      setSemConexao(true);
+      const item = { cliente_uuid: clienteUuid, numero, itens, feito_em: feitoEm, garcom_nome: identificacao ? "garçom do ponto fixo" : estadoRef.current?.usuario?.nome || "", pin_garcom: identificacao?.pin_garcom || undefined, login_garcom: identificacao?.login_garcom || undefined };
       guardarFila([...filaRef.current, item]);
       setAviso(`Sem conexão: pedido ${referenciaComanda(numero)} aguardando envio. A cozinha ainda não recebeu.`);
       return { dados: { offline: true } };
@@ -427,7 +478,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function confirmarPedido(numero: number, itens: any[]) {
     if (estadoRef.current?.usuario?.metodo === "ponto_fixo") {
-      return pedirPin("Quem está lançando este pedido?", `Digite seu PIN para confirmar o pedido ${referenciaComanda(numero)}. O pedido fica no seu nome e o painel continua aberto.`, (pin) => enviarPedido(numero, itens, pin));
+      return pedirPin("Quem está lançando este pedido?", modoDemo ? `Digite seu PIN para confirmar o pedido ${referenciaComanda(numero)}. O pedido fica no seu nome e o painel continua aberto.` : `Informe seu usuário e senha de garçom para confirmar o pedido ${referenciaComanda(numero)}. O pedido fica no seu nome e o painel continua aberto.`, (identificacao) => enviarPedido(numero, itens, identificacao));
     }
     const resultado = await enviarPedido(numero, itens);
     return resultado.dados || null;
@@ -722,7 +773,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const espera = minutos(pedido.feito_em, pedido.finalizado_em);
     return <article key={pedido.id} className="cartao" style={{ padding: compacto ? 10 : 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · ${nomeComanda(pedido.mesa_numero)}` : ""}</strong>
+        <strong style={{ fontSize: compacto ? 16 : 20 }}>Pedido {pedido.id}{mostrarMesa ? ` · ${nomeComanda(pedido.mesa_numero)}` : ""}{pedido.origem === "self_service" ? " · 📱 Self-service" : ""}</strong>
         <span className="selo" style={{ color: selo.cor, background: selo.fundo }}>{selo.nome}</span>
       </div>
       <p style={{ color: "#9ca3af", margin: compacto ? "4px 0 0" : "8px 0 0", fontSize: compacto ? 13 : undefined }}>Lançado por {pedido.garcom_nome} às {hora(pedido.feito_em)} · {espera} min{pedido.estado === "finalizado" ? ` · pronto há ${minutos(pedido.finalizado_em)} min` : ""} · <strong style={{ color: "#f3f4f6" }}>{reais(pedido.total_centavos)}</strong></p>
@@ -908,7 +959,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
   function abrirPrimeiroUso() {
     sessionStorage.removeItem("codariafood-primeiro-uso-pulado");
-    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
+    setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", itemCategoriaNova: "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
     setPrimeiroUsoPasso(0);
     setPrimeiroUsoAberto(true);
   }
@@ -939,7 +990,16 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   async function adicionarItemPrimeiroUso() {
     const preco = Math.round(Number(String(primeiroUso.itemPreco).replace(",", ".")) * 100);
     if (!primeiroUso.itemNome.trim() || !preco) return setErro("Informe nome e preço do item");
-    const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: Number(primeiroUso.itemCategoria || estado.categorias[0]?.id), nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
+    let categoriaId = Number(primeiroUso.itemCategoria || estado.categorias[0]?.id);
+    if (!categoriaId) {
+      const nomeCategoria = String(primeiroUso.itemCategoriaNova || "").trim();
+      if (!nomeCategoria) return setErro("Informe o nome da primeira categoria do cardápio");
+      const criada = await agir({ acao: "salvar_categoria", nome: nomeCategoria }, "Categoria criada");
+      if (!criada) return;
+      categoriaId = Number(criada.categorias?.[criada.categorias.length - 1]?.id);
+      if (!categoriaId) return setErro("Não foi possível criar a categoria; tente de novo");
+    }
+    const dados = await agir({ acao: "salvar_item", id: 0, categoria_id: categoriaId, nome: primeiroUso.itemNome.trim(), preco_centavos: preco, opcionais: "", retiradas: "" }, "Item adicionado ao cardápio");
     if (dados) setPrimeiroUso({ ...primeiroUso, itemNome: "", itemPreco: "" });
   }
   const modalPrimeiroUso = mostrarPrimeiroUso ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Primeiro uso do CodariaFood">
@@ -962,9 +1022,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <p style={{ color: "#9ca3af", gridColumn: "1 / -1" }}>A numeração continua de uma área para a outra. Dá para mudar depois em Configurações, Mesas e áreas.</p>
         </div>}
         {primeiroUsoPasso === 2 && <div>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Adicione os primeiros itens. O cardápio de exemplo pode ser editado ou excluído depois. Hoje há {estado.itens.length} item(ns) cadastrados.</p>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Adicione os primeiros itens do cardápio. Hoje há {estado.itens.length} item(ns) cadastrados.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 }}>
-            <label>Categoria<select value={primeiroUso.itemCategoria || estado.categorias[0]?.id || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoria: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+            {estado.categorias.length > 0 ? <label>Categoria<select value={primeiroUso.itemCategoria || estado.categorias[0]?.id || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoria: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label> : <label>Primeira categoria<input placeholder="Ex.: Pratos" value={primeiroUso.itemCategoriaNova || ""} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemCategoriaNova: e.target.value })} /></label>}
             <label>Nome do item<input placeholder="Ex.: Xis salada" value={primeiroUso.itemNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemNome: e.target.value })} /></label>
             <label>Preço em reais<input inputMode="decimal" placeholder="28,00" value={primeiroUso.itemPreco} onChange={(e) => setPrimeiroUso({ ...primeiroUso, itemPreco: e.target.value })} /></label>
           </div>
@@ -1041,16 +1101,61 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               </div>
             </section>;
           })}
+          {(dono || papel === "recepcionista") && estado.mesas.some((mesa: any) => mesa.aguardando_pagamento_pdv === 1) && <section className="cartao mesa-piscando-pdv" role="alert" style={{ marginBottom: 12, flex: "0 1 auto" }}>
+            <strong style={{ fontSize: 21 }}>💳 {estado.mesas.filter((mesa: any) => mesa.aguardando_pagamento_pdv === 1).map((mesa: any) => `Mesa ${mesa.numero}${mesa.cliente_nome ? ` (${mesa.cliente_nome}${mesa.cliente_telefone ? ` · ${mesa.cliente_telefone}` : ""})` : ""} · ${reais(mesa.checkout_total_centavos || mesa.total_centavos || 0)}`).join("  |  ")}</strong>
+            <p style={{ margin: "6px 0 0", fontWeight: 800 }}>Fechada pelo cliente no tablet, aguardando pagamento no PDV. O aviso só limpa ao concluir o pagamento ou reabrir a mesa.</p>
+            <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+              {estado.mesas.filter((mesa: any) => mesa.aguardando_pagamento_pdv === 1).map((mesa: any) => <span key={mesa.numero} style={{ display: "flex", gap: 8 }}>
+                <button className="sucesso" onClick={() => { setMesaSelecionada(mesa.numero); abrirCheckoutPdv(mesa.numero); }}>Receber Mesa {mesa.numero}</button>
+                <button className="secundario" onClick={() => agir({ acao: "reabrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} reaberta`)}>Reabrir Mesa {mesa.numero}</button>
+              </span>)}
+              {!alarmeSilenciado && <button className="secundario" onClick={() => setAlarmeSilenciado(true)}>Silenciar alarme</button>}
+            </div>
+          </section>}
+          {papel !== "cozinha" && estado.mesas.some((mesa: any) => mesa.chamado_garcom_em) && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", borderColor: "rgba(245,158,11,.8)", background: "rgba(245,158,11,.12)" }}>
+            <strong style={{ color: "#fde68a", fontSize: 20 }}>🔔 Cliente chamando o garçom: {estado.mesas.filter((mesa: any) => mesa.chamado_garcom_em).map((mesa: any) => `Mesa ${mesa.numero}${mesa.cliente_nome ? ` (${mesa.cliente_nome})` : ""}`).join(", ")}</strong>
+            <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
+              {estado.mesas.filter((mesa: any) => mesa.chamado_garcom_em).map((mesa: any) => <button key={mesa.numero} className="secundario" onClick={() => agir({ acao: "atender_chamado", numero: mesa.numero }, `Chamado da Mesa ${mesa.numero} atendido`)}>Atendi a Mesa {mesa.numero}</button>)}
+            </div>
+          </section>}
+          {semConexao && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.12)" }}>
+            <strong style={{ color: "#fca5a5", fontSize: 20 }}>Sem conexão com o caixa</strong>
+            <p style={{ color: "#fecaca", margin: "6px 0 0", fontWeight: 700, lineHeight: 1.5 }}>
+              {papel === "cozinha"
+                ? "A fila abaixo pode estar desatualizada: pedido novo não aparece e preparo/pronto não confirma até a conexão voltar. Não apague nada; quando voltar, atualiza sozinho."
+                : "Pedidos lançados agora ficam guardados neste aparelho e a cozinha ainda não recebeu. Continue atendendo: quando o Wi-Fi voltar, sincroniza sozinho, sem duplicar."}
+            </p>
+          </section>}
+          {(dono || papel === "recepcionista") && (estado.pedidos_conflito?.length ?? 0) > 0 && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "34dvh", overflowY: "auto", borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.10)" }}>
+            <h2 style={{ margin: "0 0 8px", color: "#fca5a5", fontSize: 22 }}>⚠️ {estado.pedidos_conflito.length} pedido(s) offline para decisão do caixa</h2>
+            <p style={{ color: "#fecaca", margin: "0 0 12px", fontWeight: 700 }}>Chegaram da fila offline do garçom, mas a comanda mudou no meio-tempo. A cozinha ainda não recebeu. Aprove para lançar (reabre a comanda se precisar) ou descarte com registro.</p>
+            <div style={{ display: "grid", gap: 10 }}>
+              {estado.pedidos_conflito.map((conflito: any) => <div key={conflito.id} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
+                <strong>{nomeComanda(conflito.mesa_numero)} · lançado às {hora(conflito.feito_em)}{conflito.garcom_nome ? ` por ${conflito.garcom_nome}` : ""}</strong>
+                <div style={{ color: "#d1d5db", marginTop: 6 }}>{(conflito.itens || []).map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
+                <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{conflito.motivo}</p>
+                <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                  <button className="sucesso" onClick={() => agir({ acao: "aprovar_conflito", conflito_id: conflito.id }, `Pedido ${nomeComanda(conflito.mesa_numero)} aprovado e enviado para a cozinha`)}>Aprovar e lançar</button>
+                  <button className="perigo" onClick={() => agir({ acao: "descartar_conflito", conflito_id: conflito.id }, `Pedido em conflito ${nomeComanda(conflito.mesa_numero)} descartado com registro`)}>Descartar</button>
+                </div>
+              </div>)}
+            </div>
+          </section>}
           {filaOffline.length > 0 && <section className="cartao" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "26dvh", overflowY: "auto", borderColor: "rgba(251,191,36,.7)", background: "rgba(251,191,36,.10)" }}>
             <h2 style={{ margin: "0 0 8px", color: "#fcd34d", fontSize: 22 }}>⏳ {filaOffline.length} pedido(s) aguardando envio</h2>
             <p style={{ color: "#fde68a", margin: "0 0 12px", fontWeight: 700 }}>A cozinha ainda não recebeu. Chegue perto do caixa ou volte ao Wi-Fi do estabelecimento: sincroniza sozinho, com o horário original do pedido.</p>
             <div style={{ display: "grid", gap: 10 }}>
               {filaOffline.map((item: any) => <div key={item.cliente_uuid} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
-                <strong>{nomeComanda(item.numero)} · lançado às {hora(item.feito_em)}</strong>
-                <div style={{ color: "#d1d5db", marginTop: 6 }}>{item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
+                <strong>{item.tipo === "abrir_mesa" ? `Abertura ${nomeComanda(item.numero)}` : nomeComanda(item.numero)} · lançado às {hora(item.feito_em)}</strong>
+                <div style={{ color: "#d1d5db", marginTop: 6 }}>{item.tipo === "abrir_mesa" ? "Abertura da comanda aguardando o caixa" : item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
                 {item.erro && <p style={{ color: "#fca5a5", fontWeight: 700, margin: "8px 0 0" }}>{item.erro}. Confira a comanda e, se já lançou no papel, descarte este item.</p>}
                 <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-                  <button className="secundario" onClick={() => sincronizarFila()}>Tentar enviar agora</button>
+                  <button className="secundario" onClick={async () => {
+              const pendenteLogin = filaOffline.find((item) => item.login_garcom && !item.erro);
+              if (pendenteLogin && !modoDemo) {
+                await pedirPin("Enviar pedidos guardados", "Informe seu usuário e senha de garçom para enviar os pedidos guardados neste aparelho. A senha não fica guardada.", async (identificacao) => { credencialFilaRef.current = identificacao; await sincronizarFila(); credencialFilaRef.current = null; return { dados: { ok: true } }; });
+              } else sincronizarFila();
+            }}>Tentar enviar agora</button>
                   <button className="perigo" onClick={() => guardarFila(filaOffline.filter((atual: any) => atual.cliente_uuid !== item.cliente_uuid))}>Descartar</button>
                 </div>
               </div>)}
@@ -1233,13 +1338,17 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     <section className="cartao" style={{ width: "min(94vw, 420px)", textAlign: "center", padding: 22 }} onClick={(e) => e.stopPropagation()}>
       <h2 style={{ margin: "0 0 6px", fontSize: 26 }}>{pinModal.titulo}</h2>
       <p style={{ color: "#9ca3af", lineHeight: 1.6, marginTop: 0 }}>{pinModal.descricao}</p>
-      <input autoFocus inputMode="numeric" type="password" aria-label="Seu PIN" value={pinModal.pin} onChange={(e) => setPinModal({ ...pinModal, pin: e.target.value.replace(/\D/g, "").slice(0, 8), erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 34, textAlign: "center", letterSpacing: 12, padding: "12px 10px" }} placeholder="••••" />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginTop: 14 }}>
+      {!modoDemo && <>
+        <input autoFocus autoComplete="username" aria-label="Seu usuário de garçom" placeholder="Seu usuário de garçom" value={pinModal.login} onChange={(e) => setPinModal({ ...pinModal, login: e.target.value, erro: "" })} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box" }} />
+        <input type="password" autoComplete="current-password" aria-label="Sua senha" placeholder="Sua senha" value={pinModal.senha} onChange={(e) => setPinModal({ ...pinModal, senha: e.target.value, erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box", marginTop: 10 }} />
+      </>}
+      {modoDemo && <input autoFocus inputMode="numeric" type="password" aria-label="Seu PIN" value={pinModal.pin} onChange={(e) => setPinModal({ ...pinModal, pin: e.target.value.replace(/\D/g, "").slice(0, 8), erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 34, textAlign: "center", letterSpacing: 12, padding: "12px 10px" }} placeholder="••••" />}
+      {modoDemo && <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginTop: 14 }}>
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "apagar", "0", "limpar"].map((tecla) => <button key={tecla} className="secundario" style={{ minHeight: 64, fontSize: tecla.length > 1 ? 16 : 28, fontWeight: 800 }} onClick={() => setPinModal({ ...pinModal, erro: "", pin: tecla === "apagar" ? pinModal.pin.slice(0, -1) : tecla === "limpar" ? "" : (pinModal.pin + tecla).slice(0, 8) })}>{tecla === "apagar" ? "⌫ Apagar" : tecla === "limpar" ? "Limpar" : tecla}</button>)}
-      </div>
+      </div>}
       {pinModal.erro && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "14px 0 0" }}>{pinModal.erro}</p>}
       <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-        <button className="sucesso" disabled={pinModal.enviando || pinModal.pin.length < 4} style={{ flex: 1, fontSize: 19, padding: 15 }} onClick={confirmarPinModal}>{pinModal.enviando ? "Confirmando..." : "Confirmar com meu PIN"}</button>
+        <button className="sucesso" disabled={pinModal.enviando || (modoDemo ? pinModal.pin.length < 4 : !pinModal.login.trim() || !pinModal.senha)} style={{ flex: 1, fontSize: 19, padding: 15 }} onClick={confirmarPinModal}>{pinModal.enviando ? "Confirmando..." : modoDemo ? "Confirmar com meu PIN" : "Confirmar com minha senha"}</button>
         <button className="secundario" style={{ fontSize: 17, padding: "15px 20px" }} onClick={cancelarPinModal}>Cancelar</button>
       </div>
       <p style={{ color: "#6b7280", fontSize: 13, margin: "12px 0 0" }}>Cancelar não perde o pedido montado.</p>

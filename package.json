@@ -23,7 +23,9 @@
     "test": "node scripts/testar-fluxo.mjs",
     "typecheck": "tsc --noEmit",
     "iniciar": "node scripts/iniciar.mjs",
-    "pacote": "node scripts/gerar-pacote.mjs"
+    "pacote": "node scripts/gerar-pacote.mjs",
+    "test:banco-novo": "node scripts/testar-banco-novo.mjs",
+    "test:conexao": "node scripts/testar-conexao-selfservice.mjs"
   },
   "version": "0.2.0"
 }

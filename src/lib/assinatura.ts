@@ -64,6 +64,7 @@ export function assinaturaAtual(agora = new Date(), ler: (chave: string, padrao?
     ultima_conferencia: ler("assinatura_ultima_conferencia", ""),
     link_pagamento: mensalidadePagavel ? ler("assinatura_link_pagamento", "") : "",
     contrato: ler("assinatura_contrato", ""),
+    modulos: ler("assinatura_modulos", "").split(",").map((m) => m.trim()).filter(Boolean),
   };
   if (!situacaoCrm && !vencimento) return { ...base, estado: "nao_configurada" as EstadoAssinatura, dias_para_vencer: null, dias_atraso: 0, suspensa: false };
   const dataVencimento = vencimento ? new Date(`${vencimento.slice(0, 10)}T12:00:00`) : null;
@@ -105,6 +106,7 @@ export function registrarAssinatura(dados: any) {
     gravar("assinatura_link_pagamento", !STATUS_MENSALIDADE_NAO_PAGAVEL.includes(statusGuardado) && (/^https:\/\/[^\s]+$/.test(link) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/[^\s]*)?$/.test(link)) ? link : "");
   }
   if (dados.contrato !== undefined) gravar("assinatura_contrato", texto(dados.contrato, 80));
+  if (dados.modulos !== undefined) gravar("assinatura_modulos", (Array.isArray(dados.modulos) ? dados.modulos : String(dados.modulos).split(",")).map((m: unknown) => texto(m, 40).toLowerCase()).filter((m: string) => /^[a-z0-9-]+$/.test(m)).join(","));
   gravar("assinatura_ultima_conferencia", new Date().toISOString());
   const atual = assinaturaAtual().estado;
   if (atual !== anterior) registrar("assinatura_estado", null, `Assinatura CodariaFood: ${anterior} para ${atual}`);

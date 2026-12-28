@@ -16,6 +16,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
   const [metodoCobranca, setMetodoCobranca] = useState("ambos");
+  const [tabletMesa, setTabletMesa] = useState("");
+  const [tabletLink, setTabletLink] = useState("");
   const statusCobranca = estado.pagamentos?.cobranca?.status || "";
   const statusAssinatura = estado.assinatura?.mensalidade_status || "";
   const mesmaCompetencia = !estado.pagamentos?.cobranca?.competencia || !estado.assinatura?.competencia || estado.pagamentos.cobranca.competencia === estado.assinatura.competencia;
@@ -128,10 +130,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       return <div key={area.id} style={{ marginTop: 18 }}>
         <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
         <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
+          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.aguardando_pagamento_pdv ? "mesa-piscando-pdv" : mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
             Mesa {mesa.numero}<br />
             <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadoNome(mesa.estado, mesa.tipo)} · ${reais(mesa.total_centavos || 0)}`}</small>
             {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
+            {mesa.cliente_nome && mesa.estado !== "livre" && <><br /><small style={{ fontWeight: 800 }}>{mesa.cliente_nome}{mesa.cliente_telefone ? ` · ${mesa.cliente_telefone}` : ""}</small></>}
+            {mesa.aguardando_pagamento_pdv === 1 && <><br /><small style={{ fontWeight: 900 }}>💳 Fechada pelo cliente · pagar no PDV</small></>}
+            {mesa.chamado_garcom_em && <><br /><small style={{ fontWeight: 900, color: "#fde68a" }}>🔔 Chamou o garçom</small></>}
           </button>)}
         </div>
       </div>;
@@ -411,14 +416,14 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         {aba === "equipe" && <section className="cartao pdv-rolagem" style={{ padding: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <h2 style={{ margin: 0 }}>Equipe</h2>
-            <button style={{ padding: "9px 14px" }} onClick={() => { setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", login: "", senha: "", ativo: true }); setModal("pessoa"); }}>Nova pessoa</button>
+            <button style={{ padding: "9px 14px" }} onClick={() => { setPessoa({ id: 0, nome: "", papel: "garcom", pin: "", login: "", senha: "", ativo: true, ponto_fixo: false }); setModal("pessoa"); }}>Nova pessoa</button>
           </div>
           <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
             {[...estado.usuarios].sort((a: any, b: any) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome)).map((u: any) => <article key={u.id} className="linha-registro" style={{ opacity: u.ativo ? 1 : .55 }}>
               <span className="linha-principal"><strong>{u.nome}</strong><small>{papeis[u.papel]}{u.login ? ` · usuário ${u.login}` : ""}{u.tem_senha ? " · com senha" : ""}</small></span>
               <span className="selo" style={{ color: u.ativo ? "#34d399" : "#94a3b8", background: u.ativo ? "rgba(52,211,153,.15)" : "rgba(148,163,184,.15)" }}>{u.ativo ? "Ativo" : "Desativado"}</span>
               <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <button className="secundario linha-botao" onClick={() => { setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", login: u.login || "", senha: "", ativo: Boolean(u.ativo) }); setModal("pessoa"); }}>Editar</button>
+                <button className="secundario linha-botao" onClick={() => { setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", login: u.login || "", senha: "", ativo: Boolean(u.ativo), ponto_fixo: Boolean(u.ponto_fixo) }); setModal("pessoa"); }}>Editar</button>
                 {u.ativo ? (confirmarRemover === u.id ? <>
                   <span style={{ fontSize: 13, fontWeight: 700 }}>Remover {u.nome}?</span>
                   <button className="perigo linha-botao" onClick={async () => { const dados = await agir({ acao: "salvar_usuario", id: u.id, nome: u.nome, papel: u.papel, pin: "", ativo: false }, `${u.nome} removido da equipe`); if (dados) setConfirmarRemover(null); }}>Sim, remover</button>
@@ -443,6 +448,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
             {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", config.url_apk_garcom ? "App pronto para baixar" : "Falta o endereço do app")}
             {cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
+            {cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
             {cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
             <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
@@ -486,6 +492,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>{pessoa.id ? "Novo PIN, se quiser trocar" : "PIN"}<input inputMode="numeric" type="password" value={pessoa.pin} onChange={(e) => setPessoa({ ...pessoa, pin: e.target.value.replace(/\D/g, "") })} /></label>
             <label>Identificador: e-mail, apelido ou celular<input placeholder="Ex.: maria.caixa ou maria@email.com" autoComplete="off" value={pessoa.login && /^\d+$/.test(pessoa.login) ? formatarTelefone(pessoa.login) : pessoa.login || ""} onChange={(e) => setPessoa({ ...pessoa, login: mascaraIdentificador(e.target.value) })} /></label>
             <label>{pessoa.id ? "Nova senha, se quiser trocar" : "Senha"}<input type="password" autoComplete="new-password" placeholder="Pelo menos 6 caracteres" value={pessoa.senha || ""} onChange={(e) => setPessoa({ ...pessoa, senha: e.target.value })} /></label>
+            {config.acesso_garcom === "pin_fixo" && pessoa.papel === "garcom" && <label>Tipo de login do garçom<select value={pessoa.ponto_fixo ? "ponto_fixo" : "mobile"} onChange={(e) => setPessoa({ ...pessoa, ponto_fixo: e.target.value === "ponto_fixo" })}><option value="mobile">Garçom mobile (celular dele)</option><option value="ponto_fixo">Ponto fixo (aparelho compartilhado: ao entrar, abre o painel para todos)</option></select></label>}
             <label>Situação<select value={pessoa.ativo ? "sim" : "nao"} onChange={(e) => setPessoa({ ...pessoa, ativo: e.target.value === "sim" })}><option value="sim">Ativo</option><option value="nao">Desativado</option></select></label>
           </div>
           <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
@@ -569,6 +576,24 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </div>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 700)}
+        {modal === "config-self-service" && janela("Self-service (tablet na mesa)", <div>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Um tablet por mesa: o cliente abre a mesa com nome e telefone obrigatórios, pede pelo cardápio, chama o garçom e fecha a conta pelo tablet. O pagamento é no balcão: ao fechar, a mesa pisca no PDV com alarme até o caixa concluir o pagamento ou reabrir. Só funciona com o módulo self-service ativo na assinatura (adicional mensal) e com esta chave ligada.</p>
+          <label className="rotulo" style={{ marginTop: 0 }}>Self-service neste restaurante?</label>
+          <select value={config.self_service_ativo || "nao"} onChange={(e) => setConfig({ ...config, self_service_ativo: e.target.value })}>
+            <option value="nao">Desligado, nada muda no fluxo atual</option>
+            <option value="sim">Ligado, tablets de mesa podem pedir</option>
+          </select>
+          <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
+          <hr style={{ borderColor: "rgba(255,255,255,.12)", margin: "22px 0" }} />
+          <h3 style={{ marginTop: 0 }}>Vincular tablet a uma mesa</h3>
+          <p style={{ color: "#9ca3af" }}>Gere o vínculo e abra o endereço gerado no tablet daquela mesa, uma única vez. Gerar de novo substitui o vínculo anterior da mesa.</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <input inputMode="numeric" placeholder="Número da mesa" value={tabletMesa} onChange={(e) => setTabletMesa(e.target.value.replace(/\D/g, ""))} style={{ maxWidth: 180 }} />
+            <button onClick={async () => { const dados = await agir({ acao: "vincular_tablet", numero: Number(tabletMesa) }, `Tablet vinculado à mesa ${tabletMesa}`); if (dados?.tablet_token) setTabletLink(`${window.location.origin}/tablet?token=${dados.tablet_token}`); }}>Gerar vínculo</button>
+            <button className="perigo" onClick={async () => { await agir({ acao: "desvincular_tablet", numero: Number(tabletMesa) }, `Tablet da mesa ${tabletMesa} desvinculado`); setTabletLink(""); }}>Desvincular</button>
+          </div>
+          {tabletLink && <p style={{ wordBreak: "break-all", background: "#1e293b", borderRadius: 12, padding: 14, fontWeight: 700 }}>Abra no tablet da mesa {tabletMesa}:<br />{tabletLink}</p>}
+        </div>, 700)}
         {modal === "config-entrega" && janela("Entrega", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Taxa de entrega em reais</label>
           <input inputMode="decimal" placeholder="Ex.: 8,00" value={config.taxa_entrega_centavos === undefined || config.taxa_entrega_centavos === "" ? "" : String(Number(config.taxa_entrega_centavos) / 100).replace(".", ",")} onChange={(e) => setConfig({ ...config, taxa_entrega_centavos: e.target.value === "" ? "0" : String(Math.round(Number(e.target.value.replace(",", ".")) * 100) || 0) })} />
@@ -582,7 +607,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <option value="texto_senha">Texto e senha no aparelho do garçom (e-mail, apelido ou celular)</option>
             <option value="pin_fixo">PIN em ponto fixo: painel sem login, PIN ao confirmar e entregar</option>
           </select>
-          <p style={{ color: "#9ca3af" }}>No ponto fixo, vários garçons usam o mesmo aparelho sem ninguém logado: o painel fica aberto, cada um monta o pedido e confirma com o próprio PIN, e o PIN também identifica quem entregou. Quem ainda não tem senha continua entrando pelo PIN, para ninguém ficar travado. Cadastre identificador e senha de cada pessoa em Equipe.</p>
+          <p style={{ color: "#9ca3af" }}>Com o ponto fixo ligado, em Equipe o dono marca quais logins de garçom são ponto fixo. Ao entrar na tela de login normal com um login marcado, abre direto o painel compartilhado: vários garçons usam o mesmo aparelho, cada um monta o pedido e se identifica com o próprio usuário e senha ao confirmar e entregar. Login de garçom sem a marca entra no garçom mobile. Desligando aqui, o campo some do cadastro e todo garçom entra no mobile.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 640)}
         {modal === "config-app" && janela("App do garçom e cozinha", <div>

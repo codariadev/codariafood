@@ -5,7 +5,7 @@ Sistema local para restaurante e padaria, feito para rodar no computador do caix
 ## Fatias 1 e 2 entregues
 
 - Servidor local na porta 3100, acessível pelo caixa e por outros aparelhos da rede local.
-- Banco SQLite local em `data/codariafood.db`, criado automaticamente com dados de exemplo.
+- Banco SQLite local em `data/codariafood.db`, criado automaticamente. Em produção ele nasce zerado: mesas livres como estrutura, sem mesa aberta, entrega, pedido, cardápio ou equipe de exemplo. Dados de exemplo só no modo demo.
 - Login individual por PIN, com registro de quem fez cada ação.
 - Papéis: dono, recepcionista, cozinha e garçom, com permissões conferidas no servidor.
 - Dono configura mesas internas e externas, numeração por área, cardápio, pessoas, pagamento, repasse, cooldown, avisos e impressora.
@@ -80,9 +80,9 @@ Para remover o início automático e o atalho, sem apagar dados: dois cliques em
 
 ### Primeiro uso
 
-Em **produção** (padrão, sem nenhuma flag) não existe PIN: a tela de login mostra só credenciais. O dono entra com o e-mail e a senha inicial do CRM (abaixo) e cria em **Equipe** o usuário e a senha de cada pessoa (recepção, cozinha, garçom); sem usuário e senha, a pessoa não é salva. Ao entrar, o sistema mostra o primeiro uso guiado: nome do estabelecimento, mesas e primeiros itens do cardápio. Dá para pular e voltar depois em Configurações, Primeiro uso guiado.
+Em **produção** (padrão, sem nenhuma flag) não existe PIN: a tela de login mostra só credenciais. O dono entra com o e-mail e a senha inicial do CRM (abaixo) e cria em **Equipe** o usuário e a senha de cada pessoa (recepção, cozinha, garçom); sem usuário e senha, a pessoa não é salva. Banco novo em produção nasce zerado (só o usuário dono estrutural, sem credencial, e as mesas livres; nenhum pedido, comanda, entrega, cardápio ou equipe de exemplo) e, ao entrar, o sistema mostra o primeiro uso guiado: nome do estabelecimento, mesas e primeiros itens do cardápio (criando a primeira categoria ali mesmo). Banco que já existe nunca é zerado nem recebe exemplo de novo: mesa ou entrega já aberta continua como está até ser encerrada na operação. Dá para pular e voltar depois em Configurações, Primeiro uso guiado.
 
-**Modo demo** é só para demonstração: subindo com `CODARIAFOOD_DEMO=1` no ambiente, o PIN rápido volta a existir (dono `1000`, recepção `2000`, cozinha `3000`, garçom 1 `4001`, garçom 2 `4002`) e a tela de login avisa que é demo. Sem a flag, PIN de fábrica não entra nem aparece — nem em banco antigo que já tinha os usuários semeados: eles continuam existindo, mas só entram com credencial criada pelo dono em Equipe (ou, no caso do dono, pelo vínculo com o CRM). Nunca ligue o demo em cliente real.
+**Modo demo** é só para demonstração: subindo com `CODARIAFOOD_DEMO=1` no ambiente em banco novo, nascem os dados de exemplo (equipe com PIN rápido, cardápio de exemplo) e o PIN rápido volta a existir (dono `1000`, recepção `2000`, cozinha `3000`, garçom 1 `4001`, garçom 2 `4002`) e a tela de login avisa que é demo. Sem a flag, PIN de fábrica não entra nem aparece — nem em banco antigo que já tinha os usuários semeados: eles continuam existindo, mas só entram com credencial criada pelo dono em Equipe (ou, no caso do dono, pelo vínculo com o CRM). Nunca ligue o demo em cliente real.
 
 O dono também entra com o **e-mail e a senha inicial criados pela Codaria no CRM** (Admin CodariaFood → **Login do dono**), no mesmo padrão do Codaria SaaS: no primeiro acesso o sistema pede a troca da senha inicial por uma senha do dono, e a cópia visível no CRM é apagada. Esse primeiro acesso precisa só de internet: o Food já conhece o endereço do CRM de produção, o CRM identifica o restaurante pela senha inicial, pede a troca e devolve a chave do caixa gerada na hora, que o Food grava sozinho sem mostrar na tela — nada de configurar chave na instalação. Depois do vínculo, o login do dono funciona **offline** neste caixa, porque aqui fica só o hash da senha, nunca a senha em claro. Com internet, o CRM manda: senha redefinida ou acesso revogado no CRM valem no próximo login online. E-mail e senha do dono vinculado não mudam em Equipe, só no CRM. Não confundir com a senha mestre da Codaria, que continua protegendo chave, endereço e restauração.
 
@@ -225,3 +225,11 @@ Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado 
 - Trocar de caixa ou reinstalar com a senha já trocada: a Codaria gera uma **senha inicial nova** no CRM (Login do dono → Gerar senha inicial nova) e o dono repete os 3 passos no caixa novo; o vínculo novo revoga a chave do caixa anterior, que perde o acesso online (offline ele segue entrando pelo hash local até ser desligado). Um login não vincula caixa de outro restaurante: a senha inicial é de um serviço só, e instalação já vinculada a outro contrato é recusada.
 - Depois do vínculo, sem internet o dono continua entrando pelo hash local, com bloqueio de 5 tentativas erradas = 15 minutos (o mesmo vale online, no CRM). A troca da senha inicial exige internet.
 - Login local antigo do dono (criado em Equipe/primeiro uso) continua funcionando; ao vincular o login do CRM, ele assume o usuário dono deste caixa, mantendo o histórico. PIN rápido e PINs de fábrica só existem no modo demo (`CODARIAFOOD_DEMO=1`); em produção, dono e equipe entram só com credenciais.
+
+## Modalidades, conexão e self-service
+
+Inclusos na mensalidade, sem cobrança a mais: PDV/caixa, garçom mobile, ponto fixo (aparelho compartilhado para todos os garçons) e cozinha. Cobrança a mais: só o self-service (tablet por mesa, cliente pede), como módulo adicional ativado no CRM; o dono também liga/desliga nas configurações do Food.
+
+O tipo do login define a tela que abre, sempre pela mesma tela de login: dono, caixa/PDV, garçom mobile, ponto fixo (login de garçom marcado como ponto fixo pelo dono em Equipe, com o ponto fixo ligado nas configurações) e cozinha. Login de terminal não acessa as outras áreas. PIN rápido é só do modo demo; em produção, usuário e senha próprios para todo mundo, inclusive ponto fixo e cozinha.
+
+Sem internet a operação continua igual (internet só serve à cópia na nuvem e à cobrança). Sem rede local no aparelho, pedido fica em fila no aparelho com aviso claro de que a cozinha ainda não recebeu, sincroniza sozinho quando voltar sem duplicar, e conflito de mesa fechada no meio-tempo cai para decisão do caixa. Matriz completa, cenário por cenário: [docs/cenarios-conexao.md](docs/cenarios-conexao.md).

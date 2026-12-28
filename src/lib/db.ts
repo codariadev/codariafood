@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS movimentacoes_caixa (id INTEGER PRIMARY KEY, turno_id
 CREATE TABLE IF NOT EXISTS pagamentos_formas (id INTEGER PRIMARY KEY, pagamento_id INTEGER NOT NULL REFERENCES pagamentos(id), forma TEXT NOT NULL, valor_centavos INTEGER NOT NULL, recebido_centavos INTEGER);
 CREATE TABLE IF NOT EXISTS repasses_pagos (id INTEGER PRIMARY KEY, garcom_id INTEGER NOT NULL REFERENCES usuarios(id), periodo TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT NOT NULL, valor_centavos INTEGER NOT NULL, pago_por INTEGER REFERENCES usuarios(id), pago_em TEXT NOT NULL, UNIQUE(garcom_id,periodo,inicio));
 CREATE TABLE IF NOT EXISTS despesas (id INTEGER PRIMARY KEY, descricao TEXT NOT NULL, valor_centavos INTEGER NOT NULL, vencimento TEXT NOT NULL, paga INTEGER NOT NULL DEFAULT 0, paga_em TEXT, criado_por INTEGER REFERENCES usuarios(id), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pedidos_conflito (id INTEGER PRIMARY KEY, cliente_uuid TEXT NOT NULL UNIQUE, mesa_numero INTEGER NOT NULL, garcom_id INTEGER REFERENCES usuarios(id), garcom_nome TEXT NOT NULL DEFAULT '', itens TEXT NOT NULL DEFAULT '[]', feito_em TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'pendente', decidido_por INTEGER REFERENCES usuarios(id), decidido_em TEXT, pedido_id INTEGER REFERENCES pedidos(id), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tablets_mesa (mesa_numero INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, vinculado_por INTEGER REFERENCES usuarios(id), vinculado_em TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sincronia_fila (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, conteudo TEXT NOT NULL, criado_em TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, ultimo_erro TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sincronia_registro (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, enviado_em TEXT NOT NULL, detalhe TEXT NOT NULL DEFAULT '');
 `);
@@ -48,6 +50,9 @@ for (const [coluna, tipo] of [["checkout_por", "INTEGER REFERENCES usuarios(id)"
 }
 const colunasPedidos = new Set((db.prepare("PRAGMA table_info(pedidos)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("pedidos", "cliente_uuid", "TEXT");
+adicionarColuna("pedidos", "origem", "TEXT NOT NULL DEFAULT ''");
+adicionarColuna("mesas", "aguardando_pagamento_pdv", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("mesas", "chamado_garcom_em", "TEXT");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS pedidos_cliente_uuid ON pedidos(cliente_uuid) WHERE cliente_uuid IS NOT NULL");
 const colunasPagamentos = new Set((db.prepare("PRAGMA table_info(pagamentos)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("pagamentos", "turno_id", "INTEGER REFERENCES turnos_caixa(id)");
@@ -63,6 +68,7 @@ adicionarColuna("usuarios", "login", "TEXT");
 adicionarColuna("usuarios", "senha_hash", "TEXT");
 adicionarColuna("usuarios", "origem_crm", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("usuarios", "login_falhas", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("usuarios", "ponto_fixo", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("usuarios", "login_bloqueado_ate", "TEXT");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS usuarios_login ON usuarios(lower(login)) WHERE login IS NOT NULL AND login<>''");
 adicionarColuna("mesas", "cliente_telefone", "TEXT NOT NULL DEFAULT ''");
@@ -103,13 +109,16 @@ function semear() {
   try {
   const total = db.prepare("SELECT COUNT(*) AS n FROM usuarios").get() as { n: number };
   if (total.n > 0) { db.exec("COMMIT"); return; }
-  const usuarios: [string, Papel, string][] = [
-    ["Dono", "dono", "1000"],
-    ["Recepção", "recepcionista", "2000"],
-    ["Cozinha", "cozinha", "3000"],
-    ["Garçom 1", "garcom", "4001"],
-    ["Garçom 2", "garcom", "4002"],
-  ].map(([nome, papel, pin]) => [nome, papel, modoDemo() ? pin : randomBytes(24).toString("hex")] as [string, Papel, string]);
+  const demo = modoDemo();
+  const usuarios: [string, Papel, string][] = (demo
+    ? [
+        ["Dono", "dono", "1000"],
+        ["Recepção", "recepcionista", "2000"],
+        ["Cozinha", "cozinha", "3000"],
+        ["Garçom 1", "garcom", "4001"],
+        ["Garçom 2", "garcom", "4002"],
+      ] as [string, Papel, string][]
+    : [["Dono", "dono", randomBytes(24).toString("hex")]] as [string, Papel, string][]);
   for (const [nome, papel, pin] of usuarios) {
     db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,criado_em) VALUES(?,?,?,?)").run(nome, papel, hashPin(pin), agora());
   }
@@ -123,7 +132,7 @@ function semear() {
     ["Bebidas", [["Refrigerante lata", 700, "", "gelo"], ["Suco natural", 1200, "", "açúcar, gelo"]]],
     ["Sobremesas", [["Pudim", 1400, "calda extra", ""]]],
   ];
-  categorias.forEach(([nome, itens], ordem) => {
+  if (demo) categorias.forEach(([nome, itens], ordem) => {
     const r = db.prepare("INSERT INTO categorias(nome,ordem) VALUES(?,?)").run(nome, ordem);
     for (const [item, preco, opcionais, retiradas] of itens) {
       db.prepare("INSERT INTO itens(categoria_id,nome,preco_centavos,opcionais,retiradas,vai_cozinha) VALUES(?,?,?,?,?,?)").run(r.lastInsertRowid, item, preco, opcionais, retiradas, nome === "Bebidas" ? 0 : 1);
@@ -162,7 +171,7 @@ function semear() {
     pagamentos_chave: "",
   };
   for (const [chave, valor] of Object.entries(config)) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?)").run(chave, valor);
-  registrar("sistema_iniciado", null, "Base criada com usuários, mesas e cardápio de exemplo");
+  registrar("sistema_iniciado", null, demo ? "Base de demonstração criada com usuários, mesas e cardápio de exemplo" : "Base criada zerada: mesas livres, sem cardápio, equipe ou pedidos de exemplo");
   db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
@@ -312,7 +321,6 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
       return cozinha ? { ...cozinha, metodo: "cozinha_derivada" } : null;
     }
     if (dados.metodo === "ponto_fixo" && dados.id === 0) {
-      if (!modoDemo()) return null;
       if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
       return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
     }
@@ -451,9 +459,12 @@ export function estado(usuario: Usuario) {
   }
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();
-  const usuarios = usuario.papel === "dono" ? (db.prepare("SELECT id,nome,papel,ativo,login,senha_hash,origem_crm FROM usuarios ORDER BY papel,nome").all() as any[]).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo, login: u.login || "", tem_senha: Boolean(u.senha_hash), origem_crm: Boolean(u.origem_crm) })) : [];
+  const usuarios = usuario.papel === "dono" ? (db.prepare("SELECT id,nome,papel,ativo,login,senha_hash,origem_crm,ponto_fixo FROM usuarios ORDER BY papel,nome").all() as any[]).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo, login: u.login || "", tem_senha: Boolean(u.senha_hash), origem_crm: Boolean(u.origem_crm), ponto_fixo: Boolean(u.ponto_fixo) })) : [];
   const pedidosVisiveis = usuario.papel === "garcom" ? pedidos.filter((p) => mesas.some((m) => m.numero === p.mesa_numero && m.estado !== "livre") || p.garcom_id === usuario.id) : pedidos;
-  const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis };
+  const pedidosConflito = ["dono", "recepcionista"].includes(usuario.papel)
+    ? (db.prepare("SELECT * FROM pedidos_conflito WHERE estado='pendente' ORDER BY feito_em,id").all() as any[]).map((c) => ({ ...c, itens: (() => { try { return JSON.parse(c.itens); } catch { return []; } })() }))
+    : [];
+  const base = { usuario, areas, mesas, categorias, itens, config, usuarios, pedidos: pedidosVisiveis, pedidos_conflito: pedidosConflito };
   if (usuario.papel === "recepcionista") return { ...base, caixa: caixaAtual() };
   if (usuario.papel !== "dono") return base;
   const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
@@ -729,4 +740,18 @@ function repassePeriodo(desde: string, config: Record<string, string>, periodo =
 function repasseGarcons() {
   const config = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
   return { hoje: repassePeriodo(inicioDoPeriodo(1), config, "hoje"), "7": repassePeriodo(inicioDoPeriodo(7), config, "7"), "30": repassePeriodo(inicioDoPeriodo(30), config, "30") };
+}
+
+export function usuarioSelfService() {
+  const existente = db.prepare("SELECT id,nome,papel FROM usuarios WHERE nome='Self-service' AND papel='garcom' ORDER BY id LIMIT 1").get() as Usuario | undefined;
+  if (existente) return existente;
+  const r = db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em) VALUES('Self-service','garcom',?,1,?)").run(hashPin(String(Math.floor(100000 + Math.random() * 900000))), new Date().toISOString());
+  return db.prepare("SELECT id,nome,papel FROM usuarios WHERE id=?").get(Number(r.lastInsertRowid)) as Usuario;
+}
+export function selfServiceLiberado() {
+  if (configValor("self_service_ativo", "nao") !== "sim") return { liberado: false, motivo: "Self-service desligado nas configurações do dono" };
+  if (modoDemo()) return { liberado: true, motivo: "" };
+  const modulos = configValor("assinatura_modulos", "").split(",").map((m) => m.trim());
+  if (!modulos.includes("self-service")) return { liberado: false, motivo: "Módulo self-service não está ativo neste serviço. Fale com a Codaria para ativar o adicional." };
+  return { liberado: true, motivo: "" };
 }
