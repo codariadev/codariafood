@@ -62,7 +62,8 @@ export function GET(requisicao: Request) {
   return new NextResponse(dados, {
     headers: {
       "Content-Type": "application/vnd.android.package-archive",
-      "Content-Disposition": 'attachment; filename="codariafood-garcom.apk"',
+      "Content-Disposition": "attachment; filename=\"codariafood-garcom.apk\"; filename*=UTF-8''codariafood-garcom.apk",
+      "X-Content-Type-Options": "nosniff",
       "Content-Length": String(dados.length),
       "Cache-Control": "no-store",
     },

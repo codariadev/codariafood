@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.2",
-  "build_id": "0.3.2-20261228232013-1d337a99",
-  "pacote_url": "https://muse.ai/files/1467864823082948/4860734907545969/ffmqs00jr1kh13kw0uuatwky/codariafood-0.3.2.tar.gz",
-  "sha256": "708e1ffe9306376a3edca659254685cbc6cda5e999418fbb88e00078709837cd",
-  "notas": "Correcoes do teste no notebook: configuracao inicial aparece uma vez so sem duplicar mesas e pratos, APK do garcom 1.0.4 sempre dentro do pacote e mantido na atualizacao, servidor reinicia sozinho se cair, criar pessoa da equipe sem falso aviso de sem Wi-Fi e chave de cobranca gravada no vinculo automatico."
+  "versao": "0.3.3",
+  "build_id": "0.3.3-20261228233036-aa1f1c5d",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1173947712015964/g6o3xors39t274ibsi8tucad/codariafood-0.3.3.tar.gz",
+  "sha256": "8367b145261be1ef32b6682df5f5a80db7e286a58299658d120b87d0d6c9d42d",
+  "notas": "Correcao da atualizacao adiada no Windows: o atualizador encerra o servidor antigo sem exigir administrador, o atalho reinicia o sistema para aplicar a atualizacao preparada ao reabrir, instancia unica na porta 3100, aviso com o motivo em linguagem simples e download do app do garcom sempre como .apk direto, sem virar zip no celular."
 }
