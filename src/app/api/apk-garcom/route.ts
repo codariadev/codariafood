@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { enderecoCaixaRedeLocal } from "@/lib/rede-local";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,41 @@ function candidatos() {
   ].filter(Boolean);
 }
 
-export function GET() {
-  const arquivo = candidatos().find((c) => existsSync(c) && statSync(c).isFile());
+function arquivoApk() {
+  return candidatos().find((c) => existsSync(c) && statSync(c).isFile()) || "";
+}
+
+function versaoApk(arquivo: string) {
+  const candidatosVersao = [
+    arquivo ? path.join(path.dirname(arquivo), "codariafood-garcom.json") : "",
+    path.join(process.cwd(), "public", "downloads", "codariafood-garcom.json"),
+  ].filter(Boolean);
+  for (const candidato of candidatosVersao) {
+    try {
+      const dados = JSON.parse(readFileSync(candidato, "utf8"));
+      if (dados?.versao) return String(dados.versao);
+    } catch { }
+  }
+  try {
+    const gradle = readFileSync(path.join(process.cwd(), "app-garcom", "android", "app", "build.gradle"), "utf8");
+    const achado = gradle.match(/versionName\s+"([^"]+)"/);
+    if (achado) return achado[1];
+  } catch { }
+  return "";
+}
+
+export function GET(requisicao: Request) {
+  const arquivo = arquivoApk();
+  const enderecoCaixa = enderecoCaixaRedeLocal(3100);
+  const url = new URL(requisicao.url);
+  if (url.searchParams.get("info") === "1") {
+    return NextResponse.json({
+      disponivel: Boolean(arquivo),
+      versao_apk: arquivo ? versaoApk(arquivo) : "",
+      endereco_caixa: enderecoCaixa,
+      url_download: enderecoCaixa ? `${enderecoCaixa}/api/apk-garcom` : "/api/apk-garcom",
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
   if (!arquivo) {
     return NextResponse.json(
       { erro: "O arquivo do app do garçom ainda não foi incluído neste caixa. Gere o APK e coloque em public/downloads/codariafood-garcom.apk, ou informe um endereço externo nas configurações do dono." },

@@ -64,7 +64,19 @@ const apkOrigem = ["app-garcom/dist/codariafood-garcom.apk", "app-garcom/dist/co
 if (apkOrigem) {
   mkdirSync(path.join(destino, "public", "downloads"), { recursive: true });
   cpSync(apkOrigem, path.join(destino, "public", "downloads", "codariafood-garcom.apk"));
-  console.log("APK do garcom incluido no pacote: o QR do painel do dono baixa direto do caixa.");
+  let versaoApk = "";
+  try {
+    const dadosVersao = JSON.parse(readFileSync(path.join(raiz, "public", "downloads", "codariafood-garcom.json"), "utf8"));
+    versaoApk = String(dadosVersao?.versao || "");
+  } catch { }
+  if (!versaoApk) {
+    try {
+      const gradle = readFileSync(path.join(raiz, "app-garcom", "android", "app", "build.gradle"), "utf8");
+      versaoApk = gradle.match(/versionName\s+"([^"]+)"/)?.[1] || "";
+    } catch { }
+  }
+  if (versaoApk) writeFileSync(path.join(destino, "public", "downloads", "codariafood-garcom.json"), JSON.stringify({ versao: versaoApk }, null, 2) + "\n");
+  console.log(`APK do garcom ${versaoApk || ""} incluido no pacote: o QR do painel do dono baixa direto do caixa.`.replace("  ", " "));
 } else {
   console.log("Sem APK em app-garcom/dist: o QR do painel do dono so baixa se houver endereco externo configurado.");
 }
