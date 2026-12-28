@@ -57,7 +57,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     import("qrcode").then(async (modulo) => {
       const gerar = (texto: string) => modulo.default.toDataURL(texto, { width: 420, margin: 2 });
       const pwa = await gerar(window.location.origin + "/");
-      const apk = config.url_apk_garcom ? await gerar(config.url_apk_garcom) : "";
+      const apk = await gerar(config.url_apk_garcom || window.location.origin + "/api/apk-garcom");
       if (ativo) setQrApp({ apk, pwa });
     }).catch(() => { });
     return () => { ativo = false; };
@@ -446,7 +446,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
             {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
             {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
-            {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", config.url_apk_garcom ? "App pronto para baixar" : "Falta o endereço do app")}
+            {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
             {cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
             {cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
             {cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
@@ -612,15 +612,15 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </div>, 640)}
         {modal === "config-app" && janela("App do garçom e cozinha", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Garçom usa o app no celular, com aviso sonoro mesmo com o app minimizado. A cozinha instala pelo navegador, sem baixar arquivo, e fica com a tela aberta o expediente todo.</p>
-          <label className="rotulo" style={{ marginTop: 0 }}>Endereço do arquivo do app do garçom</label>
+          <label className="rotulo" style={{ marginTop: 0 }}>Endereço externo do app do garçom (opcional)</label>
           <input placeholder="https://.../codariafood-garcom.apk" value={config.url_apk_garcom || ""} onChange={(e) => setConfig({ ...config, url_apk_garcom: e.target.value })} />
-          <p style={{ color: "#9ca3af" }}>Cole aqui o endereço onde o arquivo do app ficou guardado. Depois de salvar, o QR abaixo passa a baixar direto.</p>
+          <p style={{ color: "#9ca3af" }}>Sem preencher nada, o QR baixa o app direto deste caixa, pela rede do restaurante, mesmo sem internet. Só cole um endereço aqui se o arquivo ficar guardado fora, num link público.</p>
           <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Endereço do app salvo"); if (dados) setModal(null); }}>Salvar endereço</button>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 20 }}>
             <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
               <h3 style={{ marginTop: 0 }}>App do garçom</h3>
-              {qrApp.apk ? <img src={qrApp.apk} alt="QR para baixar o app do garçom" width={220} height={220} style={{ borderRadius: 12 }} /> : <p style={{ color: "#fde68a", fontWeight: 700 }}>Salve o endereço do app para o QR aparecer aqui.</p>}
-              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera do celular, baixe e instale. Como o app não vem da loja, o Android pode pedir para permitir a instalação: toque em permitir. Na primeira abertura, informe o endereço do caixa.</p>
+              {qrApp.apk ? <img src={qrApp.apk} alt="QR para baixar o app do garçom" width={220} height={220} style={{ borderRadius: 12 }} /> : <p style={{ color: "#fde68a", fontWeight: 700 }}>Gerando o QR de download...</p>}
+              <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera do celular, baixe e instale. Como o app não vem da loja, o Android pode pedir para permitir a instalação: toque em permitir. Na primeira abertura, informe o endereço do caixa: <strong style={{ color: "#fff" }}>{typeof window !== "undefined" ? window.location.host : ""}</strong>{typeof window !== "undefined" && window.location.hostname === "localhost" ? " — atenção: você abriu pelo localhost; para o celular baixar, abra esta tela pelo endereço de rede do caixa (o IP que o instalador mostrou, ex. 192.168.0.10:3100)." : ""}</p>
             </section>
             <section style={{ background: "#1e293b", borderRadius: 16, padding: 18, textAlign: "center" }}>
               <h3 style={{ marginTop: 0 }}>Cozinha no tablet ou monitor</h3>
