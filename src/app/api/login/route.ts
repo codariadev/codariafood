@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizarLogin } from "@/lib/telefone";
 import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
+import { trocarSenhaDonoNoCrm, validarLoginDonoNoCrm, vincularDonoDoCrm } from "@/lib/login-dono";
 
 export async function GET() {
   return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
@@ -24,11 +25,35 @@ export async function POST(req: NextRequest) {
   let usuario: Linha | undefined;
   const login = normalizarLogin(String(corpo.usuario || ""));
   const senha = String(corpo.senha || "");
-  if (login || senha) {
+  if (corpo.trocar_senha_dono) {
+    const troca = corpo.trocar_senha_dono;
+    const email = normalizarLogin(String(troca.email || ""));
+    const senhaAtual = String(troca.senha_atual || "");
+    const novaSenha = String(troca.nova_senha || "");
+    if (!email || !senhaAtual) return NextResponse.json({ erro: "Informe o e-mail e a senha inicial" }, { status: 400 });
+    if (novaSenha.length < 6) return NextResponse.json({ erro: "A nova senha precisa ter pelo menos 6 caracteres" }, { status: 400 });
+    const resultado = await trocarSenhaDonoNoCrm(email, senhaAtual, novaSenha);
+    if (resultado.tipo === "indisponivel") return NextResponse.json({ erro: "Não consegui falar com o CRM para trocar a senha. Confira a internet deste caixa e tente de novo." }, { status: 503 });
+    if (resultado.tipo === "recusado") return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
+    usuario = vincularDonoDoCrm(resultado.dono, novaSenha) as Linha;
+  } else if (login || senha) {
     if (!login || !senha) return NextResponse.json({ erro: "Informe usuário e senha" }, { status: 400 });
     const candidato = db.prepare("SELECT id,nome,papel,ativo,pin_hash,login,senha_hash,ponto_fixo FROM usuarios WHERE ativo=1 AND lower(login)=?").get(login) as Linha | undefined;
-    if (!candidato || !conferirSenha(senha, candidato.senha_hash)) return NextResponse.json({ erro: "Usuário ou senha não conferem" }, { status: 401 });
-    usuario = candidato;
+    if (candidato && conferirSenha(senha, candidato.senha_hash)) {
+      usuario = candidato;
+    } else if (login.includes("@") && !modoDemo()) {
+      const resultado = await validarLoginDonoNoCrm(login, senha);
+      if (resultado.tipo === "indisponivel") {
+        return NextResponse.json({ erro: candidato ? "Senha não confere neste caixa e não consegui confirmar no CRM (sem internet ou CRM fora do ar). Se gerou uma senha inicial nova, conecte o caixa à internet e tente de novo." : "Primeiro acesso do dono precisa de internet para confirmar no CRM. Conecte o caixa e tente de novo." }, { status: 503 });
+      }
+      if (resultado.tipo === "recusado") return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
+      if (resultado.dono.precisaTrocarSenha) {
+        return NextResponse.json({ precisa_trocar_senha: true, email: resultado.dono.email, nome: resultado.dono.nome });
+      }
+      usuario = vincularDonoDoCrm(resultado.dono, senha) as Linha;
+    } else {
+      return NextResponse.json({ erro: "Usuário ou senha não conferem" }, { status: 401 });
+    }
   } else {
     const pin = corpo.pin;
     if (!/^\d{4,8}$/.test(String(pin || ""))) return NextResponse.json({ erro: "PIN inválido" }, { status: 400 });
@@ -47,7 +72,7 @@ export async function POST(req: NextRequest) {
     return resPainel;
   }
   registrar("login", usuario.id, `${usuario.nome} entrou${rota !== "geral" ? ` pela rota de teste /${rota}` : ""}`);
-  const token = criarSessao(usuario, login || senha ? "senha" : "pin");
+  const token = criarSessao(usuario, login || senha || corpo.trocar_senha_dono ? "senha" : "pin");
   const res = NextResponse.json({ usuario: { id: usuario.id, nome: usuario.nome, papel: usuario.papel }, token: rota === "geral" ? undefined : token, rota });
   if (rota === "geral") res.cookies.set("codariafood_sessao", token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 12 * 60 * 60 });
   return res;

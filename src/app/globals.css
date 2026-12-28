@@ -213,3 +213,8 @@ summary { list-style: none; }
 .login-ponto-fixo p { color: #94a3b8; line-height: 1.6; margin: 6px 0 12px; }
 .login-erro { color: #fca5a5; font-weight: 600; text-align: left; }
 .login-pins { color: #94a3b8; font-size: 13px; line-height: 1.6; text-align: left; }
+@media (min-width: 861px) {
+  .shell { zoom: .75; width: calc(100% / .75); height: calc(100dvh / .75); }
+  .rotas-teste ~ main.shell { height: calc((100dvh - 54px) / .75); }
+  .login-pagina { zoom: .75; width: calc(100% / .75); min-height: calc(100dvh / .75); }
+}

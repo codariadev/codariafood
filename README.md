@@ -66,7 +66,7 @@ Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na past
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé, espera ele responder e só então abre em tela cheia. Erros de subida ficam em `data/codariafood.log`, na pasta do sistema.
+O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé, espera ele responder e só então abre em tela cheia. Erros de subida ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
 
 Para atualizar sem perder dados: dois cliques em `atualizar-windows.bat`
 Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
