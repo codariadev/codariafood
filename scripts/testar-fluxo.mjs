@@ -548,6 +548,8 @@ let statusCobrancaApi = null;
 let assinaturaAtivaApi = false;
 let ultimoCorpoCobranca = null;
 let assinaturasValidasApi = 0;
+let listaCobrancasApi = null;
+let listaDisponivelApi = true;
 const apiPagamentos = createServer((req, res) => {
   let corpo = "";
   req.on("data", (parte) => { corpo += parte; });
@@ -570,10 +572,14 @@ const apiPagamentos = createServer((req, res) => {
       ultimoCorpoCobranca = dados;
       if (cobrancasApi.has(dados.referencia)) return res.end(JSON.stringify({ cobranca: { ...cobrancasApi.get(dados.referencia), status: statusCobrancaApi || cobrancasApi.get(dados.referencia).status, assinatura_ativa: assinaturaAtivaApi, repetida: true } }));
       criadasApi += 1;
-      const cobranca = { referencia: dados.referencia, produto: "codariafood", tipo: dados.tipo, metodo: dados.metodo, competencia: dados.competencia, vencimento: dados.vencimento, modo_pagamento: dados.modo_pagamento, status: statusCobrancaApi || "aguardando_pagamento", assinatura_ativa: assinaturaAtivaApi, valor_centavos: 20000, link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/${dados.referencia}`, repetida: false };
+      const cobranca = { referencia: dados.referencia, produto: "codariafood", tipo: dados.tipo, metodo: dados.metodo, competencia: dados.competencia, vencimento: dados.vencimento, modo_pagamento: dados.modo_pagamento, status: statusCobrancaApi || "aguardando_pagamento", assinatura_ativa: assinaturaAtivaApi, valor_centavos: dados.valor ? Math.round(dados.valor * 100) : 20000, link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/${dados.referencia}`, repetida: false };
       cobrancasApi.set(dados.referencia, cobranca);
       res.statusCode = 201;
       return res.end(JSON.stringify({ cobranca }));
+    }
+    if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "GET" && url.searchParams.get("lista") === "1") {
+      if (!listaDisponivelApi || !listaCobrancasApi) { res.statusCode = 404; return res.end(JSON.stringify({ erro: "lista ainda não existe" })); }
+      return res.end(JSON.stringify({ cobrancas: listaCobrancasApi }));
     }
     if (url.pathname === "/pagamentos/v1/cobrancas" && req.method === "GET") {
       const cobranca = cobrancasApi.get(url.searchParams.get("referencia"));
@@ -665,6 +671,41 @@ pagoApi = true;
 await agir(dono.cookie, { acao: "pagamentos_conferir" });
 const adulterada = await fetch(`${enderecoApi}/pagamentos/v1/assinatura`, { headers: { Authorization: `Bearer ${chavePagamentosTeste}`, "x-codaria-timestamp": String(Math.floor(Date.now() / 1000)), "x-codaria-nonce": "nonce-adulterado-123", "x-codaria-assinatura": "0".repeat(64) } });
 afirmar(adulterada.status === 401 && assinaturasValidasApi >= 5 && noncesApi.size >= 6, "toda chamada do cliente vai assinada com timestamp e nonce único");
+listaCobrancasApi = [
+  { referencia: "mensalidade-2027-04", tipo: "mensalidade", descricao: "Mensalidade 04/2027", competencia: "2027-04", vencimento: "2027-04-10", valor_centavos: 20000, multa_centavos: 400, juros_centavos: 200, status: "aguardando_pagamento", modo_pagamento: "manual", link_pagamento: `http://127.0.0.1:${apiPagamentos.address().port}/pagar/mensalidade-2027-04` },
+  { referencia: "mensalidade-2027-05", tipo: "mensalidade", descricao: "Mensalidade 05/2027", competencia: "2027-05", vencimento: "2027-05-10", valor_centavos: 20000, status: "ativa", assinatura_ativa: true, modo_pagamento: "recorrente", link_pagamento: "https://exemplo.invalid/nao-pagar-de-novo" },
+  { referencia: "implementacao-1", tipo: "implementacao", descricao: "Implementação CodariaFood", vencimento: "2027-03-15", valor_centavos: 49700, multa_centavos: 994, juros_centavos: 497, status: "aguardando_pagamento" },
+  { referencia: "implementacao-0", tipo: "implementacao", descricao: "Implementação entrada", vencimento: "2027-02-15", valor_centavos: 25000, status: "paga", paga_em: "2027-02-14", link_pagamento: "https://exemplo.invalid/ja-paga" },
+  { referencia: "mensalidade-2027-02", tipo: "mensalidade", descricao: "Mensalidade 02/2027", competencia: "2027-02", vencimento: "2027-02-10", valor_centavos: 20000, status: "paga_externa", paga_em: "2027-02-09" },
+  { referencia: "mensalidade-2027-01-sub", tipo: "mensalidade", descricao: "Mensalidade substituída", competencia: "2027-01", vencimento: "2027-01-10", valor_centavos: 20000, status: "substituida", link_pagamento: "https://exemplo.invalid/substituida-lista" },
+];
+const comLista = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+const listaRecebida = comLista.pagamentos.cobrancas;
+afirmar(Array.isArray(listaRecebida) && listaRecebida.length === 6 && Boolean(comLista.pagamentos.lista_atualizada_em) && !comLista.pagamentos.lista_erro, "lista completa de cobranças chega da API central e fica guardada localmente");
+const implPendente = listaRecebida.find((c) => c.referencia === "implementacao-1");
+afirmar(implPendente.tipo === "implementacao" && implPendente.pagavel === true && implPendente.multa_centavos === 0 && implPendente.juros_centavos === 0 && implPendente.valor_centavos === 49700, "implementação pendente separada, pagável e sem multa nem juros mesmo se a API mandar");
+const ativaLista = listaRecebida.find((c) => c.referencia === "mensalidade-2027-05");
+afirmar(ativaLista.status === "assinatura_ativa" && ativaLista.pagavel === false && !ativaLista.link_pagamento, "assinatura ativa na lista não tem Pagar nem link");
+const historicoLista = listaRecebida.filter((c) => ["paga", "paga_externa"].includes(c.status));
+afirmar(historicoLista.length === 2 && historicoLista.some((c) => c.tipo === "implementacao") && historicoLista.every((c) => !c.link_pagamento), "histórico só de pagos, incluindo implementação paga, sem link");
+const substituidaLista = listaRecebida.find((c) => c.referencia === "mensalidade-2027-01-sub");
+afirmar(substituidaLista.pagavel === false && !substituidaLista.link_pagamento, "substituída na lista não é pagável");
+const principalAntesImpl = comLista.pagamentos.cobranca?.referencia || "";
+const competenciaAntesImpl = comLista.assinatura.competencia || "";
+const implGerada = await agir(dono.cookie, { acao: "pagamentos_criar_cobranca", metodo: "boleto", referencia: "implementacao-1" });
+afirmar(ultimoCorpoCobranca.referencia === "implementacao-1" && ultimoCorpoCobranca.tipo === "implementacao" && ultimoCorpoCobranca.valor === 497 && !("competencia" in ultimoCorpoCobranca) && implGerada.cobranca.tipo === "implementacao" && implGerada.cobranca.valor_centavos === 49700 && Boolean(implGerada.cobranca.link_pagamento), "Pagar da implementação gera a cobrança dela com o valor vindo do CRM, sem inventar preço");
+afirmar((implGerada.pagamentos.cobranca?.referencia || "") === principalAntesImpl && (implGerada.assinatura.competencia || "") === competenciaAntesImpl, "implementação não sobrescreve a mensalidade vigente nem a assinatura");
+listaDisponivelApi = false;
+const listaIndisponivel = await agir(dono.cookie, { acao: "pagamentos_conferir" });
+afirmar(listaIndisponivel.pagamentos.cobrancas.length === 6 && Boolean(listaIndisponivel.pagamentos.lista_erro), "endpoint de lista fora do ar degrada para a última lista conhecida sem travar");
+await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 });
+await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 9 });
+await agir(recepcao.cookie, { acao: "liberar_mesa", numero: 9 });
+afirmar(true, "operação segue normal com a lista de cobranças indisponível");
+const estadoGarcomCobranca = await estado(garcom.cookie);
+const estadoCozinhaCobranca = await estado(cozinha.cookie);
+afirmar(!("assinatura" in estadoGarcomCobranca) && !("pagamentos" in estadoGarcomCobranca) && !("assinatura" in estadoCozinhaCobranca) && !("pagamentos" in estadoCozinhaCobranca), "garçom e cozinha não recebem assinatura nem cobrança");
+listaDisponivelApi = true;
 const semPagamentos = await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: "" }, senha_mestre: "mestre-de-teste" });
 afirmar(semPagamentos.config.pagamentos_configurada === "nao", "sem endereço configurado a cobrança volta ao fluxo anterior");
 await agir(dono.cookie, { acao: "pagamentos_conferir" }, 409);
