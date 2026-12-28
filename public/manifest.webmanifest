@@ -11,19 +11,19 @@
   "theme_color": "#0f172a",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/api/icone?tamanho=192",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/api/icone?tamanho=512",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/api/icone?tamanho=512",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

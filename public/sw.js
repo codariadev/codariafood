@@ -1,5 +1,5 @@
 const CACHE = "codariafood-v1";
-const ESSENCIAL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const ESSENCIAL = ["/offline.html", "/manifest.webmanifest", "/api/icone?tamanho=192", "/api/icone?tamanho=512"];
 self.addEventListener("install", (evento) => {
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ESSENCIAL)).then(() => self.skipWaiting()));
 });

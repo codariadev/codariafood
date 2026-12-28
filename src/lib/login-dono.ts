@@ -29,11 +29,12 @@ async function chamarCrm(caminho: string, corpo: Record<string, unknown>, comCha
       body: JSON.stringify({ ...corpo, instalacao: instalacao() }),
     });
     const dados = await resposta.json().catch(() => ({}));
-    if (chave && resposta.status === 401 && dados.chaveInvalida) {
+    const erroChave = dados.chaveInvalida || /chave de acesso inv/i.test(String(dados.erro || ""));
+    if (chave && resposta.status === 401 && erroChave) {
       return chamarCrm(caminho, corpo, false);
     }
     if (resposta.ok && dados.vinculo?.chaveCaixa) {
-      gravarVinculoAutomatico(String(dados.vinculo.chaveCaixa));
+      gravarVinculoAutomatico(String(dados.vinculo.chaveCaixa), endereco);
     }
     if (resposta.ok && dados.ok && dados.dono) {
       return {
@@ -53,7 +54,9 @@ async function chamarCrm(caminho: string, corpo: Record<string, unknown>, comCha
     return {
       tipo: "recusado",
       status: resposta.status,
-      erro: String(dados.erro || dados.error || "E-mail ou senha inválidos"),
+      erro: /chave de acesso inv/i.test(String(dados.erro || ""))
+        ? "A chave deste caixa foi revogada ou o CRM chamado não é o mesmo onde o login foi criado. Gere uma senha inicial nova no CRM (Admin CodariaFood → Login do dono) e entre com ela para revincular este caixa."
+        : String(dados.erro || dados.error || "E-mail ou senha inválidos"),
     };
   } catch {
     return { tipo: "indisponivel", motivo: "sem internet ou serviço fora do ar" };

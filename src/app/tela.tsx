@@ -549,7 +549,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   if (!estado) return (
     <main className="login-pagina">
       <section className="login-cartao">
-        <img src="/icons/icon-512.png" alt="CodariaFood" width={72} height={72} className="login-icone" />
+        <img src="/api/icone?tamanho=512" alt="" width={72} height={72} className="login-icone" />
         <p className="login-marca-pequena">CODARIADEV</p>
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
@@ -949,7 +949,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <h2 style={{ margin: 0, fontSize: 24 }}>Bem-vindo ao CodariaFood</h2>
           <small style={{ color: "#9ca3af" }}>Passo {primeiroUsoPasso + 1} de 4 · dá para pular e voltar depois em Configurações</small>
         </div>
-        <img src="/icons/icon-512.png" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
+        <img src="/api/icone?tamanho=512" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
       </div>
       <div className="modal-painel-corpo">
         {primeiroUsoPasso === 0 && <div>
@@ -1002,7 +1002,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     <main className="shell">
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
-          <img src="/icons/icon-512.png" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
+          <img src="/api/icone?tamanho=512" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
           <strong>{nomeCasa}</strong>
           <small>{estado.usuario.metodo === "ponto_fixo" ? "CodariaFood · Ponto fixo · sem garçom logado" : `CodariaFood · ${papeis[papel]} · ${estado.usuario.nome}`}</small>
         </div>

@@ -26,7 +26,7 @@ const crm = createServer((req, res) => {
       res.end(JSON.stringify(objeto));
     };
     const autorizacao = req.headers.authorization || "";
-    if (autorizacao && autorizacao !== `Bearer ${chaveVinculada}`) return responder(401, { ok: false, erro: "Chave de acesso inválida ou revogada.", chaveInvalida: true });
+    if (autorizacao && autorizacao !== `Bearer ${chaveVinculada}`) return responder(401, { ok: false, erro: "Chave de acesso inválida ou revogada." });
     if (!autorizacao && !precisaTrocar) return responder(409, { ok: false, erro: "Este caixa ainda não está vinculado e a senha já foi trocada. Peça à CodariaDev uma senha inicial nova para vincular este caixa; o caixa anterior perde o acesso online." });
     const dono = { nome: "Maria Dono", email: "maria@restaurante.com", telefone: "", nomeNegocio: "Restaurante Teste", precisaTrocarSenha: precisaTrocar };
     if (req.url === "/codariafood/login-dono") {
@@ -46,7 +46,7 @@ const crm = createServer((req, res) => {
   });
 });
 await new Promise((resolve) => crm.listen(portaCrm, resolve));
-console.log(`CRM simulado em http://localhost:${portaCrm} — suba o CodariaFood só com CODARIAFOOD_SINCRONIA_URL=http://localhost:${portaCrm} (sem chave, caixa novo) e uma pasta data nova.`);
+console.log(`CRM simulado em http://localhost:${portaCrm} — suba o CodariaFood com CODARIAFOOD_SINCRONIA_URL=http://localhost:${portaCrm} CODARIAFOOD_SINCRONIA_CHAVE=chave-antiga-revogada (caixa com chave revogada no env) e uma pasta data nova.`);
 
 async function login(corpo) {
   const r = await fetch(`${base}/api/login`, {
