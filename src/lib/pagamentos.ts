@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { configValor, db, registrar } from "@/lib/db";
 import { STATUS_MENSALIDADE_NAO_PAGAVEL, STATUS_MENSALIDADE_QUITADA, assinaturaAtual, competenciaValida, modoPagamentoValido, normalizarStatusMensalidade, registrarAssinatura, vencimentoValido } from "@/lib/assinatura";
 import { enderecoValido } from "@/lib/sincronia";
+import { extrairListaCobrancas, linkPagamentoValido, normalizarCobrancaLista, type CobrancaLista } from "@/lib/cobrancas";
 
 export type MetodoCobranca = "cartao" | "boleto" | "ambos";
 
@@ -17,13 +18,7 @@ function chavePagamentos() {
 export function pagamentosConfigurado() {
   return Boolean(enderecoPagamentos() && chavePagamentos());
 }
-function linkValido(link: string) {
-  if (/^https:\/\/[^\s]+$/.test(link)) return true;
-  try {
-    const url = new URL(link);
-    return url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  } catch { return false; }
-}
+const linkValido = linkPagamentoValido;
 export function cobrancaAtual() {
   const referencia = configValor("pagamentos_cobranca_referencia", "");
   if (!referencia) return null;
@@ -32,6 +27,7 @@ export function cobrancaAtual() {
   return {
     referencia,
     tipo: configValor("pagamentos_cobranca_tipo", "mensalidade"),
+    descricao: configValor("pagamentos_cobranca_descricao", ""),
     metodo: configValor("pagamentos_cobranca_metodo", "ambos"),
     status,
     pagavel,
@@ -50,7 +46,26 @@ function competenciaDaReferencia(referencia: string) {
   return achado ? competenciaValida(achado[1]) : "";
 }
 function limparCobranca() {
-  for (const chave of ["referencia", "tipo", "metodo", "status", "competencia", "vencimento", "modo_pagamento", "valor_centavos", "link", "repetida", "atualizada_em"]) gravarConfig(`pagamentos_cobranca_${chave}`, "");
+  for (const chave of ["referencia", "tipo", "descricao", "metodo", "status", "competencia", "vencimento", "modo_pagamento", "valor_centavos", "link", "repetida", "atualizada_em"]) gravarConfig(`pagamentos_cobranca_${chave}`, "");
+}
+export function cobrancasListaAtual(): CobrancaLista[] {
+  try {
+    const lista = extrairListaCobrancas(JSON.parse(configValor("pagamentos_lista_json", "[]")));
+    return lista || [];
+  } catch { return []; }
+}
+function gravarListaCobrancas(lista: CobrancaLista[]) {
+  gravarConfig("pagamentos_lista_json", JSON.stringify(lista.slice(0, 80)));
+  gravarConfig("pagamentos_lista_atualizada_em", new Date().toISOString());
+  gravarConfig("pagamentos_lista_erro", "");
+}
+function atualizarItemLista(item: CobrancaLista) {
+  const lista = cobrancasListaAtual();
+  const indice = lista.findIndex((cobranca) => cobranca.referencia === item.referencia);
+  if (indice >= 0) lista[indice] = item;
+  else if (!lista.length) lista.unshift(item);
+  else return;
+  gravarListaCobrancas(lista);
 }
 export function estadoPagamentos() {
   return {
@@ -60,7 +75,24 @@ export function estadoPagamentos() {
     ultima_conferencia: configValor("pagamentos_ultima_conferencia", ""),
     erro: configValor("pagamentos_erro", ""),
     cobranca: cobrancaAtual(),
+    cobrancas: cobrancasListaAtual(),
+    lista_atualizada_em: configValor("pagamentos_lista_atualizada_em", ""),
+    lista_erro: configValor("pagamentos_lista_erro", ""),
   };
+}
+export async function listarCobrancasPagamentos() {
+  if (!pagamentosConfigurado()) return { cobrancas: cobrancasListaAtual(), lista_atualizada_em: configValor("pagamentos_lista_atualizada_em", ""), lista_erro: "" };
+  try {
+    const dados = await chamarPagamentos("/pagamentos/v1/cobrancas?lista=1", "GET");
+    const lista = extrairListaCobrancas(dados);
+    if (!lista) throw new Error("A lista de cobranças da Codaria respondeu sem as cobranças.");
+    gravarListaCobrancas(lista);
+    return { cobrancas: lista, lista_atualizada_em: configValor("pagamentos_lista_atualizada_em", ""), lista_erro: "" };
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : "Não foi possível listar as cobranças com a Codaria agora.";
+    gravarConfig("pagamentos_lista_erro", mensagem.slice(0, 300));
+    return { cobrancas: cobrancasListaAtual(), lista_atualizada_em: configValor("pagamentos_lista_atualizada_em", ""), lista_erro: mensagem };
+  }
 }
 function marcarErro(mensagem: string) {
   gravarConfig("pagamentos_erro", mensagem.slice(0, 300));
@@ -102,6 +134,11 @@ async function chamarPagamentos(caminho: string, metodo: string, corpo?: unknown
 }
 function registrarCobranca(cobranca: any) {
   if (!cobranca || typeof cobranca !== "object" || !cobranca.referencia) throw new Error("A cobrança da Codaria respondeu sem os dados da cobrança. Tente conferir de novo.");
+  const item = normalizarCobrancaLista(cobranca);
+  if (item) atualizarItemLista(item);
+  const competenciaVigenteItem = assinaturaAtual().competencia;
+  const principal = !item || (item.tipo === "mensalidade" && (!item.competencia || !competenciaVigenteItem || item.competencia === competenciaVigenteItem));
+  if (!principal) return item;
   const referencia = String(cobranca.referencia).slice(0, 80);
   const status = normalizarStatusMensalidade(cobranca.mensalidade_status ?? cobranca.status ?? "", { assinaturaAtiva: cobranca.assinatura_ativa, modoPagamento: cobranca.modo_pagamento });
   const pagavel = !STATUS_MENSALIDADE_NAO_PAGAVEL.includes(status);
@@ -110,6 +147,7 @@ function registrarCobranca(cobranca: any) {
   const vencimento = vencimentoValido(cobranca.vencimento);
   gravarConfig("pagamentos_cobranca_referencia", referencia);
   gravarConfig("pagamentos_cobranca_tipo", String(cobranca.tipo || "mensalidade").slice(0, 30));
+  gravarConfig("pagamentos_cobranca_descricao", item?.descricao || "");
   gravarConfig("pagamentos_cobranca_metodo", String(cobranca.metodo || "ambos").slice(0, 20));
   gravarConfig("pagamentos_cobranca_status", status);
   gravarConfig("pagamentos_cobranca_competencia", competencia);
@@ -180,6 +218,19 @@ export function criarCobrancaMensalidade(metodo: MetodoCobranca = "ambos", refer
 async function criarCobrancaMensalidadeInterna(metodo: MetodoCobranca = "ambos", referenciaInformada?: string) {
   try {
     await conferirAssinaturaPagamentos().catch(() => null);
+    const itemLista = referenciaInformada ? cobrancasListaAtual().find((cobranca) => cobranca.referencia === referenciaInformada) : undefined;
+    if (itemLista && itemLista.tipo !== "mensalidade") {
+      if (STATUS_MENSALIDADE_QUITADA.includes(itemLista.status)) return itemLista;
+      if (!itemLista.pagavel) throw new Error("Esta cobrança não deve ser paga. Toque em conferir para ver a cobrança atual.");
+      const corpoItem: Record<string, string | number> = { referencia: itemLista.referencia, tipo: itemLista.tipo, metodo };
+      if (itemLista.valor_centavos > 0) corpoItem.valor = itemLista.valor_centavos / 100;
+      if (itemLista.vencimento) corpoItem.vencimento = itemLista.vencimento;
+      const dadosItem = await chamarPagamentos("/pagamentos/v1/cobrancas", "POST", corpoItem);
+      const cobrancaItem = registrarCobranca(dadosItem?.cobranca);
+      registrar("pagamentos_cobranca", null, `Cobrança ${itemLista.tipo} ${itemLista.referencia} pronta na Codaria (${cobrancaItem?.status || "sem status"}), sem multa nem juros`);
+      await listarCobrancasPagamentos();
+      return cobrancaItem;
+    }
     const assinatura = assinaturaAtual();
     const referencia = referenciaInformada || referenciaMensalidade();
     const competencia = competenciaDaReferencia(referencia) || assinatura.competencia;
@@ -200,7 +251,8 @@ async function criarCobrancaMensalidadeInterna(metodo: MetodoCobranca = "ambos",
     const dados = await chamarPagamentos("/pagamentos/v1/cobrancas", "POST", corpo);
     const cobranca = registrarCobranca(dados?.cobranca);
     registrar("pagamentos_cobranca", null, `Cobrança da mensalidade ${referencia} ${cobranca?.repetida ? "já existia e foi reaproveitada" : "criada"} na Codaria (${cobranca?.status || "sem status"})`);
-    return cobranca;
+    await listarCobrancasPagamentos();
+    return cobrancaAtual() || cobranca;
   } catch (e) {
     marcarErro(e instanceof Error ? e.message : "Não foi possível criar a cobrança da mensalidade");
     throw e;
@@ -211,17 +263,27 @@ export async function consultarCobrancaPagamentos(referencia = cobrancaAtual()?.
   try {
     const dados = await chamarPagamentos(`/pagamentos/v1/cobrancas?referencia=${encodeURIComponent(referencia)}`, "GET");
     const cobranca = registrarCobranca(dados?.cobranca);
-    if (cobranca && STATUS_MENSALIDADE_NAO_PAGAVEL.includes(cobranca.status)) await conferirAssinaturaPagamentos().catch(() => null);
-    return cobrancaAtual();
+    const principal = cobrancaAtual()?.referencia === referencia;
+    if (principal && cobranca && STATUS_MENSALIDADE_NAO_PAGAVEL.includes(cobranca.status)) await conferirAssinaturaPagamentos().catch(() => null);
+    await listarCobrancasPagamentos();
+    return principal ? cobrancaAtual() : cobranca;
   } catch (e) {
     marcarErro(e instanceof Error ? e.message : "Não foi possível conferir a cobrança com a Codaria");
     throw e;
   }
 }
 export async function conferirPagamentos() {
-  await conferirAssinaturaPagamentos();
-  const cobranca = cobrancaAtual();
-  if (cobranca) await consultarCobrancaPagamentos(cobranca.referencia);
+  let falha: unknown = null;
+  try { await conferirAssinaturaPagamentos(); } catch (e) { falha = e; }
+  let listaConferida = false;
+  if (!falha) {
+    const cobranca = cobrancaAtual();
+    if (cobranca) {
+      try { await consultarCobrancaPagamentos(cobranca.referencia); listaConferida = true; } catch (e) { falha = e; }
+    }
+  }
+  if (!listaConferida) await listarCobrancasPagamentos();
+  if (falha) throw falha;
   return estadoPagamentos();
 }
 let agendado = false;
