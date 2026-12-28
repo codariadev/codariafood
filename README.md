@@ -234,3 +234,19 @@ Inclusos na mensalidade, sem cobrança a mais: PDV/caixa, garçom mobile, ponto 
 O tipo do login define a tela que abre, sempre pela mesma tela de login: dono, caixa/PDV, garçom mobile, ponto fixo (login de garçom marcado como ponto fixo pelo dono em Equipe, com o ponto fixo ligado nas configurações) e cozinha. Login de terminal não acessa as outras áreas. PIN rápido é só do modo demo; em produção, usuário e senha próprios para todo mundo, inclusive ponto fixo e cozinha.
 
 Sem internet a operação continua igual (internet só serve à cópia na nuvem e à cobrança). Sem rede local no aparelho, pedido fica em fila no aparelho com aviso claro de que a cozinha ainda não recebeu, sincroniza sozinho quando voltar sem duplicar, e conflito de mesa fechada no meio-tempo cai para decisão do caixa. Matriz completa, cenário por cenário: [docs/cenarios-conexao.md](docs/cenarios-conexao.md).
+
+## Atualização pelo sistema (sem baixar zip, sem executar bat)
+
+A partir da 0.3.0 o CodariaFood se atualiza por dentro: na tela do dono aparece o aviso **Atualização disponível** com a versão atual e a nova, e o botão **Atualizar agora**. Nada de baixar arquivo nem rodar instalador.
+
+Como funciona:
+
+1. O caixa lê o manifesto público em `atualizacao.json` na raiz do repositório (`https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json`, sem login do cliente), com `versao`, `build_id`, `pacote_url` (pacote `.tar.gz` hospedado em link público, destino final: asset da release no GitHub), `sha256` e `notas`.
+2. Ao tocar em Atualizar agora, o atualizador (`scripts/atualizar-sistema.mjs`, copiado para `data/atualizacoes/` para sobreviver à troca) baixa o pacote, confere o SHA-256 e só então mexe na instalação. Hash errado ou download falho: nada muda.
+3. Regra permanente: toda atualização encerra forçadamente qualquer servidor antigo antes de trocar os arquivos, sem exceção.
+4. A pasta `data` (banco, configurações, chave de sessão, perfil do navegador) e o `.env.local` nunca são tocados. A versão anterior fica guardada em `.atualizacao/anterior`.
+5. A versão nova sobe e precisa responder em `/api/login` com o `build_id` do manifesto. Se não responder, o atualizador volta sozinho para a versão anterior, sobe ela de novo e mostra o erro na tela do dono, com log em `data/codariafood.log` e status em `data/atualizacao-status.json`.
+6. Sem internet, a verificação só avisa que não conseguiu verificar; a operação continua offline normalmente.
+7. Windows e Linux: o pacote é o mesmo `.tar.gz` (o `tar` vem no Windows 10+ e no Linux), e o encerramento forçado usa o mesmo `scripts/encerrar-servidor-antigo.mjs` do instalador.
+
+Publicar uma versão nova: gerar o pacote (`npm run pacote`), hospedar o `.tar.gz` em link público, atualizar `atualizacao.json` na `main` com versão, build, URL e SHA-256 do arquivo. Quem já tem a 0.3.0 ou mais nova recebe o aviso na tela do dono. Instalação anterior à 0.3.0 não tem o atualizador: precisa da instalação completa da 0.3.0 uma única vez, e nunca mais baixa zip.

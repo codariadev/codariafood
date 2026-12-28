@@ -1,0 +1,100 @@
+import { spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { NextRequest, NextResponse } from "next/server";
+import { usuarioDaRequisicao } from "@/lib/db";
+import { buildAtual, versaoAtual } from "@/lib/sincronia";
+
+const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
+
+function pastas() {
+  const raiz = process.cwd();
+  const dados = process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data");
+  return { raiz, dados };
+}
+
+function manifestoUrl() {
+  const { raiz, dados } = pastas();
+  if (process.env.CODARIAFOOD_ATUALIZACAO_URL) return process.env.CODARIAFOOD_ATUALIZACAO_URL;
+  try {
+    const cfg = JSON.parse(readFileSync(path.join(dados, "config-atualizacao.json"), "utf8"));
+    if (cfg?.url) return String(cfg.url);
+  } catch { }
+  try {
+    const local = JSON.parse(readFileSync(path.join(raiz, "atualizacao.json"), "utf8"));
+    if (local?.manifesto_url) return String(local.manifesto_url);
+  } catch { }
+  return MANIFESTO_PADRAO;
+}
+
+function compararVersoes(a: string, b: string) {
+  const pa = a.split(".").map((n) => Number(n) || 0);
+  const pb = b.split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+function statusGravado() {
+  try {
+    return JSON.parse(readFileSync(path.join(pastas().dados, "atualizacao-status.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function somenteDono(req: NextRequest) {
+  const usuario = usuarioDaRequisicao(req);
+  return usuario?.papel === "dono" ? usuario : null;
+}
+
+export async function GET(req: NextRequest) {
+  if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode ver atualização do sistema" }, { status: 403 });
+  const base = { versao_atual: versaoAtual, build_atual: buildAtual, status: statusGravado() };
+  if (req.nextUrl.searchParams.get("status") === "1") return NextResponse.json(base);
+  try {
+    let resposta = await fetch(manifestoUrl(), { signal: AbortSignal.timeout(12000), headers: { "cache-control": "no-cache" } });
+    if (!resposta.ok && manifestoUrl().includes("/main/atualizacao.json")) {
+      resposta = await fetch(manifestoUrl().replace("/main/", "/fix/windows-descoberta-caixa/"), { signal: AbortSignal.timeout(12000), headers: { "cache-control": "no-cache" } });
+    }
+    if (!resposta.ok) throw new Error(`canal respondeu ${resposta.status}`);
+    const m = await resposta.json();
+    const disponivel = compararVersoes(String(m.versao || "0"), versaoAtual) > 0 ||
+      (String(m.versao || "") === versaoAtual && String(m.build_id || "") !== buildAtual && buildAtual !== "desenvolvimento");
+    return NextResponse.json({
+      ...base,
+      verificou: true,
+      disponivel,
+      versao_nova: disponivel ? String(m.versao) : "",
+      build_novo: disponivel ? String(m.build_id || "") : "",
+      notas: disponivel ? String(m.notas || "") : "",
+    });
+  } catch {
+    return NextResponse.json({
+      ...base,
+      verificou: false,
+      disponivel: false,
+      aviso: "Não consegui verificar atualização agora (sem internet ou canal fora do ar). O sistema continua operando normalmente.",
+    });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode atualizar o sistema" }, { status: 403 });
+  const { raiz, dados } = pastas();
+  const origemAtualizador = path.join(raiz, "scripts", "atualizar-sistema.mjs");
+  const origemEncerrar = path.join(raiz, "scripts", "encerrar-servidor-antigo.mjs");
+  if (!existsSync(origemAtualizador) || !existsSync(origemEncerrar)) {
+    return NextResponse.json({ erro: "Esta instalação ainda não tem o atualizador interno. Instale a versão com atualização pelo sistema uma única vez." }, { status: 400 });
+  }
+  const pasta = path.join(dados, "atualizacoes");
+  mkdirSync(pasta, { recursive: true });
+  cpSync(origemAtualizador, path.join(pasta, "atualizar-sistema.mjs"));
+  cpSync(origemEncerrar, path.join(pasta, "encerrar-servidor-antigo.mjs"));
+  const filho = spawn(process.execPath, [path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()], {
+    cwd: pasta, stdio: "ignore", detached: true, windowsHide: true, env: process.env,
+  });
+  filho.unref();
+  return NextResponse.json({ iniciada: true, detalhe: "Atualização iniciada. O sistema vai baixar, trocar os arquivos sem tocar nos dados e reabrir na versão nova." });
+}

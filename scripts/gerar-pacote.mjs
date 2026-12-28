@@ -47,7 +47,7 @@ mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
-for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs"]) {
+for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
 }
 for (const arquivo of [
@@ -55,7 +55,7 @@ for (const arquivo of [
   "instalar-windows.bat", "instalar-windows.ps1",
   "atualizar-windows.bat", "atualizar-windows.ps1",
   "desinstalar-windows.bat", "desinstalar-windows.ps1",
-  "README.md", ".env.example",
+  "README.md", ".env.example", "atualizacao.json",
 ]) {
   cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
 }

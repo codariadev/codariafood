@@ -50,6 +50,35 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       {c.status === "assinatura_ativa" ? <small style={{ color: "#6ee7b7", fontWeight: 700 }}>Sem pagar de novo</small> : c.pagavel && (c.link_pagamento ? <a href={c.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: c.tipo === "mensalidade" && (c.modo_pagamento === "recorrente" || modoPagamento === "recorrente") ? "cartao" : metodoCobranca, referencia: c.referencia }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
     </span>
   </div>;
+  const [atualizacao, setAtualizacao] = useState<any>(null);
+  const [atualizando, setAtualizando] = useState(false);
+  useEffect(() => {
+    if (!dono) return;
+    let ativo = true;
+    const conferir = async () => {
+      try {
+        const r = await fetch("/api/atualizacao", { cache: "no-store" });
+        const d = await r.json();
+        if (ativo && r.ok) setAtualizacao(d);
+      } catch { }
+    };
+    conferir();
+    const t = setInterval(conferir, 30 * 60 * 1000);
+    return () => { ativo = false; clearInterval(t); };
+  }, [dono]);
+  useEffect(() => {
+    if (!atualizando) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch("/api/atualizacao?status=1", { cache: "no-store" });
+        const d = await r.json();
+        if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual }));
+        if (d?.status?.estado === "concluida") { clearInterval(t); window.location.reload(); }
+        if (d?.status?.estado === "erro") { clearInterval(t); setAtualizando(false); }
+      } catch { }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [atualizando]);
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string; versaoApk: string; enderecoCaixa: string; apkDisponivel: boolean }>({ apk: "", pwa: "", versaoApk: "", enderecoCaixa: "", apkDisponivel: true });
   useEffect(() => {
     if (modal !== "config-app") return;
@@ -421,6 +450,20 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   );
   return (
     <div className="dono-conteudo">
+        {atualizacao?.disponivel && !atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
+          <strong style={{ fontSize: 18 }}>Atualização disponível: versão {atualizacao.versao_nova}</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você está na versão {atualizacao.versao_atual}.{atualizacao.notas ? ` ${atualizacao.notas}` : ""} Atualizar não apaga mesas, cardápio, equipe nem financeiro; o sistema baixa, troca os arquivos e reabre sozinho. Faça fora do horário de pico.</p>
+          <button onClick={async () => { setAtualizando(true); try { await fetch("/api/atualizacao", { method: "POST" }); } catch { } }}>Atualizar agora</button>
+        </section>}
+        {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fde68a" }}>
+          <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar.</p>
+        </section>}
+        {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fca5a5" }}>
+          <strong style={{ fontSize: 18 }}>A atualização não deu certo</strong>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
+        </section>}
+        {!atualizacao?.disponivel && atualizacao?.aviso && <p style={{ color: "#9ca3af", margin: "0 0 10px" }}>{atualizacao.aviso}</p>}
         {aba === "operacao" && conteudoOperacao}
         {aba === "financeiro" && secaoFinanceiro}
         {aba === "relatorios" && secaoRelatorios}

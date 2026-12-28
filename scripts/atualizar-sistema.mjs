@@ -1,0 +1,191 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
+
+export const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
+const PRESERVAR = new Set(["data", ".env.local", ".atualizacao"]);
+
+function arg(nome) {
+  const i = process.argv.indexOf(nome);
+  return i >= 0 ? process.argv[i + 1] : "";
+}
+
+export function compararVersoes(a, b) {
+  const pa = String(a).split(".").map((n) => Number(n) || 0);
+  const pb = String(b).split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+export function manifestoUrl(raiz, dados) {
+  if (process.env.CODARIAFOOD_ATUALIZACAO_URL) return process.env.CODARIAFOOD_ATUALIZACAO_URL;
+  try {
+    const cfg = JSON.parse(readFileSync(path.join(dados, "config-atualizacao.json"), "utf8"));
+    if (cfg?.url) return String(cfg.url);
+  } catch { }
+  try {
+    const local = JSON.parse(readFileSync(path.join(raiz, "atualizacao.json"), "utf8"));
+    if (local?.manifesto_url) return String(local.manifesto_url);
+  } catch { }
+  return MANIFESTO_PADRAO;
+}
+
+export async function buscarManifesto(url) {
+  let resposta = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+  if (!resposta.ok && url.includes("/main/atualizacao.json")) {
+    // Antes do merge da branch de atualizacao, o manifesto vive nela.
+    resposta = await fetch(url.replace("/main/", "/fix/windows-descoberta-caixa/"), { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+  }
+  if (!resposta.ok) throw new Error(`O canal de atualização respondeu ${resposta.status}`);
+  const m = await resposta.json();
+  if (!m?.versao || !m?.build_id || !m?.pacote_url || !/^[a-f0-9]{64}$/i.test(String(m?.sha256 || ""))) {
+    throw new Error("O manifesto de atualização veio incompleto; nada foi alterado");
+  }
+  return m;
+}
+
+function registrarEm(dados, mensagem) {
+  const linha = `[${new Date().toISOString()}] ${mensagem}\n`;
+  try { mkdirSync(dados, { recursive: true }); appendFileSync(path.join(dados, "codariafood.log"), linha); } catch { }
+  process.stdout.write(linha);
+}
+
+function gravarStatus(dados, status) {
+  try {
+    mkdirSync(dados, { recursive: true });
+    writeFileSync(path.join(dados, "atualizacao-status.json"), JSON.stringify({ ...status, em: new Date().toISOString() }, null, 2) + "\n");
+  } catch { }
+}
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function aguardarBuild(buildEsperado, limiteMs = 90000) {
+  const limite = Date.now() + limiteMs;
+  while (Date.now() < limite) {
+    try {
+      const r = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(2000) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.sistema === "codariafood" && String(d.build_id || "") === buildEsperado) return true;
+    } catch { }
+    await esperar(800);
+  }
+  return false;
+}
+
+function subirServidor(raiz, dados) {
+  const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
+    cwd: raiz, stdio: "ignore", detached: true, windowsHide: true,
+    env: { ...process.env, CODARIAFOOD_DATA_DIR: dados },
+  });
+  filho.unref();
+}
+
+function moverEntradas(origem, destino, { preservar = false } = {}) {
+  mkdirSync(destino, { recursive: true });
+  for (const nome of readdirSync(origem)) {
+    if (preservar && PRESERVAR.has(nome)) continue;
+    const de = path.join(origem, nome);
+    const para = path.join(destino, nome);
+    rmSync(para, { recursive: true, force: true });
+    try { renameSync(de, para); }
+    catch { cpSync(de, para, { recursive: true }); rmSync(de, { recursive: true, force: true }); }
+  }
+}
+
+function extrair(arquivo, destino) {
+  mkdirSync(destino, { recursive: true });
+  const tar = spawnSync("tar", ["-xzf", arquivo, "-C", destino], { encoding: "utf8", timeout: 180000 });
+  if (tar.status !== 0) throw new Error(`Não consegui descompactar o pacote baixado: ${String(tar.stderr || tar.error?.message || "").slice(0, 300)}`);
+  const entradas = readdirSync(destino);
+  if (entradas.length === 1 && statSync(path.join(destino, entradas[0])).isDirectory()) return path.join(destino, entradas[0]);
+  return destino;
+}
+
+export async function atualizar({ raiz, dados, url, registrar = (m) => registrarEm(dados, m), forcarFalhaAposTroca = false }) {
+  const status = (estado, detalhe, extra = {}) => gravarStatus(dados, { estado, detalhe, ...extra });
+  status("verificando", "Verificando se há versão nova");
+  const manifesto = await buscarManifesto(url);
+  let atual = {};
+  try { atual = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8")); } catch { }
+  const versaoAtual = String(atual.versao || "");
+  const buildAtual = String(atual.build_id || "");
+  if (compararVersoes(manifesto.versao, versaoAtual) <= 0 && String(manifesto.build_id) === buildAtual) {
+    status("atualizado", `Você já está na versão ${versaoAtual}`, { versao_atual: versaoAtual });
+    return { atualizado: false, manifesto };
+  }
+  if (compararVersoes(manifesto.versao, versaoAtual) < 0) throw new Error("O canal ofereceu uma versão mais antiga; nada foi alterado");
+
+  const pasta = path.join(raiz, ".atualizacao");
+  const arquivo = path.join(pasta, `codariafood-${manifesto.versao}.tar.gz`);
+  const staging = path.join(pasta, "nova");
+  const anterior = path.join(pasta, "anterior");
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(pasta, { recursive: true });
+
+  status("baixando", `Baixando a versão ${manifesto.versao}`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+  registrar(`Atualização: baixando CodariaFood ${manifesto.versao} (build ${manifesto.build_id}).`);
+  const resposta = await fetch(manifesto.pacote_url, { signal: AbortSignal.timeout(300000) });
+  if (!resposta.ok) throw new Error(`O download da atualização respondeu ${resposta.status}; nada foi alterado`);
+  const bytes = Buffer.from(await resposta.arrayBuffer());
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  if (hash.toLowerCase() !== String(manifesto.sha256).toLowerCase()) {
+    throw new Error("O pacote baixado não confere com o hash publicado; nada foi alterado");
+  }
+  writeFileSync(arquivo, bytes);
+  registrar(`Atualização: pacote conferido pelo SHA-256 (${bytes.length} bytes).`);
+
+  status("preparando", "Preparando a versão nova sem tocar nos dados", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+  const novaRaiz = extrair(arquivo, staging);
+  const pacoteNovo = JSON.parse(readFileSync(path.join(novaRaiz, "pacote-pronto.json"), "utf8"));
+  if (String(pacoteNovo.build_id) !== String(manifesto.build_id) || !existsSync(path.join(novaRaiz, "server.js"))) {
+    throw new Error("O pacote baixado não é a versão anunciada; nada foi alterado");
+  }
+
+  status("trocando", "Encerrando o servidor antigo e trocando os arquivos. Os dados do restaurante ficam intactos.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+  await encerrarServidorAntigo({ raiz, motivo: "atualizacao pelo sistema", registrar });
+  rmSync(anterior, { recursive: true, force: true });
+  mkdirSync(anterior, { recursive: true });
+  try {
+    moverEntradas(raiz, anterior, { preservar: true });
+    moverEntradas(novaRaiz, raiz);
+    if (forcarFalhaAposTroca) throw new Error("Falha simulada depois da troca (teste de rollback)");
+    registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Subindo a versão nova.");
+    subirServidor(raiz, dados);
+    if (!(await aguardarBuild(String(manifesto.build_id)))) throw new Error("A versão nova não respondeu com o build esperado");
+  } catch (erro) {
+    registrar(`Atualização falhou (${erro.message}). Voltando para a versão anterior.`);
+    status("voltando", "A versão nova não subiu. Voltando para a anterior, sem perder dados.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+    try { await encerrarServidorAntigo({ raiz, motivo: "rollback da atualizacao", registrar }); } catch { }
+    for (const nome of readdirSync(raiz)) {
+      if (!PRESERVAR.has(nome)) rmSync(path.join(raiz, nome), { recursive: true, force: true });
+    }
+    moverEntradas(anterior, raiz);
+    subirServidor(raiz, dados);
+    const voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false;
+    status("erro", `A atualização para ${manifesto.versao} falhou e o sistema voltou para ${versaoAtual || "a versão anterior"}. Detalhe: ${erro.message}. Log em data/codariafood.log`, { versao_atual: versaoAtual, versao_nova: manifesto.versao, rollback: voltou });
+    throw erro;
+  }
+  status("concluida", `Atualizado para a versão ${manifesto.versao}`, { versao_atual: manifesto.versao, build_id: manifesto.build_id });
+  registrar(`Atualização concluída: CodariaFood ${manifesto.versao} respondendo. Versão anterior guardada em .atualizacao/anterior para emergência.`);
+  return { atualizado: true, manifesto };
+}
+
+const executadoDireto = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (executadoDireto) {
+  const raiz = path.resolve(arg("--raiz") || path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
+  const dados = path.resolve(arg("--dados") || process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data"));
+  const url = arg("--url") || manifestoUrl(raiz, dados);
+  atualizar({ raiz, dados, url }).catch((erro) => {
+    registrarEm(dados, `ERRO na atualização: ${erro.message}`);
+    const statusArquivo = path.join(dados, "atualizacao-status.json");
+    let jaGravado = false;
+    try { jaGravado = JSON.parse(readFileSync(statusArquivo, "utf8")).estado === "erro"; } catch { }
+    if (!jaGravado) gravarStatus(dados, { estado: "erro", detalhe: `Não consegui atualizar: ${erro.message}. O sistema continua na versão anterior. Log em data/codariafood.log` });
+    process.exit(1);
+  });
+}
