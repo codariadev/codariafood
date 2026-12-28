@@ -225,3 +225,11 @@ Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado 
 - Trocar de caixa ou reinstalar com a senha já trocada: a Codaria gera uma **senha inicial nova** no CRM (Login do dono → Gerar senha inicial nova) e o dono repete os 3 passos no caixa novo; o vínculo novo revoga a chave do caixa anterior, que perde o acesso online (offline ele segue entrando pelo hash local até ser desligado). Um login não vincula caixa de outro restaurante: a senha inicial é de um serviço só, e instalação já vinculada a outro contrato é recusada.
 - Depois do vínculo, sem internet o dono continua entrando pelo hash local, com bloqueio de 5 tentativas erradas = 15 minutos (o mesmo vale online, no CRM). A troca da senha inicial exige internet.
 - Login local antigo do dono (criado em Equipe/primeiro uso) continua funcionando; ao vincular o login do CRM, ele assume o usuário dono deste caixa, mantendo o histórico. PIN rápido e PINs de fábrica só existem no modo demo (`CODARIAFOOD_DEMO=1`); em produção, dono e equipe entram só com credenciais.
+
+## Modalidades, conexão e self-service
+
+Inclusos na mensalidade, sem cobrança a mais: PDV/caixa, garçom mobile, ponto fixo (aparelho compartilhado para todos os garçons) e cozinha. Cobrança a mais: só o self-service (tablet por mesa, cliente pede), como módulo adicional ativado no CRM; o dono também liga/desliga nas configurações do Food.
+
+O tipo do login define a tela que abre, sempre pela mesma tela de login: dono, caixa/PDV, garçom mobile, ponto fixo (login de garçom marcado como ponto fixo pelo dono em Equipe, com o ponto fixo ligado nas configurações) e cozinha. Login de terminal não acessa as outras áreas. PIN rápido é só do modo demo; em produção, usuário e senha próprios para todo mundo, inclusive ponto fixo e cozinha.
+
+Sem internet a operação continua igual (internet só serve à cópia na nuvem e à cobrança). Sem rede local no aparelho, pedido fica em fila no aparelho com aviso claro de que a cozinha ainda não recebeu, sincroniza sozinho quando voltar sem duplicar, e conflito de mesa fechada no meio-tempo cai para decisão do caixa. Matriz completa, cenário por cenário: [docs/cenarios-conexao.md](docs/cenarios-conexao.md).

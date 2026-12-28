@@ -32,10 +32,19 @@ export async function POST(req: NextRequest) {
     if (comPin.includes(acao)) {
       const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
       if (!dentroDoLimitePublico(`pin-painel:${origem}`, 60, 60000)) return NextResponse.json({ erro: "Muitas tentativas de PIN. Espere um minuto e tente de novo.", precisa_pin: true }, { status: 429 });
-      if (!modoDemo()) return NextResponse.json({ erro: "PIN do garçom é só do modo demo. Entre com usuário e senha." }, { status: 403 });
-      const garcom = garcomPorPin(texto(corpo.pin_garcom, 8));
-      if (!garcom) return NextResponse.json({ erro: "PIN do garçom não reconhecido. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
-      usuario = garcom;
+      if (modoDemo()) {
+        const garcom = garcomPorPin(texto(corpo.pin_garcom, 8));
+        if (!garcom) return NextResponse.json({ erro: "PIN do garçom não reconhecido. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
+        usuario = garcom;
+      } else {
+        const loginGarcom = normalizarLogin(texto(corpo.login_garcom, 80));
+        const senhaGarcom = String(corpo.senha_garcom || "");
+        const candidato = loginGarcom ? db.prepare("SELECT id,nome,papel,ativo,senha_hash FROM usuarios WHERE ativo=1 AND lower(login)=?").get(loginGarcom) as any : null;
+        if (!candidato || candidato.papel !== "garcom" || !conferirSenha(senhaGarcom, candidato.senha_hash)) {
+          return NextResponse.json({ erro: "Identifique-se com seu usuário e senha de garçom para confirmar. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
+        }
+        usuario = { id: candidato.id, nome: candidato.nome, papel: candidato.papel, ativo: candidato.ativo };
+      }
     }
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
@@ -46,6 +55,25 @@ export async function POST(req: NextRequest) {
     const bloqueio = bloqueioAssinatura();
     if (bloqueio) return erro(bloqueio, 402);
   }
+
+  const guardarConflito = (numero: number, clienteUuid: string | null, feitoEm: string, motivo: string) => {
+    const itensBrutos = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 50).map((linha: any) => ({
+      item_id: inteiro(linha?.item_id, 1, 999999),
+      nome: texto(linha?.nome, 80),
+      preco_centavos: inteiro(linha?.preco_centavos, 0, 99999999) ?? 0,
+      quantidade: inteiro(linha?.quantidade, 1, 99) ?? 1,
+      opcionais: Array.isArray(linha?.opcionais) ? linha.opcionais.map((v: unknown) => texto(v, 60)).filter(Boolean) : [],
+      retiradas: Array.isArray(linha?.retiradas) ? linha.retiradas.map((v: unknown) => texto(v, 60)).filter(Boolean) : [],
+      observacao: texto(linha?.observacao, 160),
+    })) : [];
+    const uuid = clienteUuid || `conflito-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    db.prepare("INSERT OR IGNORE INTO pedidos_conflito(cliente_uuid,mesa_numero,garcom_id,garcom_nome,itens,feito_em,motivo,criado_em) VALUES(?,?,?,?,?,?,?,?)")
+      .run(uuid, numero, usuario.id, usuario.nome, JSON.stringify(itensBrutos), feitoEm, motivo, new Date().toISOString());
+    const conflito = db.prepare("SELECT id FROM pedidos_conflito WHERE cliente_uuid=?").get(uuid) as { id: number };
+    registrar("pedido_conflito", usuario.id, `Pedido da fila offline ${referenciaComanda(numero)} foi para decisão do caixa: ${motivo}`);
+    avisar("pedido_conflito", usuario.nome);
+    return NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), conflito: true, conflito_id: conflito.id, motivo_conflito: motivo });
+  };
 
   try {
     if (acao === "salvar_area") {
@@ -102,6 +130,7 @@ export async function POST(req: NextRequest) {
       const login = normalizarLogin(texto(corpo.login, 60));
       const senha = String(corpo.senha || "");
       const ativo = corpo.ativo === false ? 0 : 1;
+      const pontoFixo = papel === "garcom" && corpo.ponto_fixo === true ? 1 : 0;
       if (login && !/^[a-z0-9@._+-]{3,60}$/.test(login)) return erro("Identificador deve ser e-mail, apelido ou celular, sem espaço");
       if (senha && senha.length < 6) return erro("Senha deve ter pelo menos 6 caracteres");
       if (senha && !login && id === 0) return erro("Informe o usuário para cadastrar a senha");
@@ -128,7 +157,7 @@ export async function POST(req: NextRequest) {
           return erro("O login do dono é gerenciado no CRM da Codaria: e-mail e senha mudam no Admin CodariaFood, não em Equipe. Nada foi alterado.");
         }
         if (senha && !login && !atualLogin?.login) return erro("Informe o usuário para cadastrar a senha");
-        db.prepare("UPDATE usuarios SET nome=?,papel=?,ativo=?,login=? WHERE id=?").run(nome, papel, ativo, login || atualLogin?.login || null, id);
+        db.prepare("UPDATE usuarios SET nome=?,papel=?,ativo=?,login=?,ponto_fixo=? WHERE id=?").run(nome, papel, ativo, login || atualLogin?.login || null, pontoFixo, id);
         if (pin) db.prepare("UPDATE usuarios SET pin_hash=? WHERE id=?").run(hashPin(pin), id);
         if (senha) db.prepare("UPDATE usuarios SET senha_hash=? WHERE id=?").run(hashSenha(senha), id);
       } else {
@@ -136,7 +165,7 @@ export async function POST(req: NextRequest) {
         if (pin && !/^\d{4,8}$/.test(pin)) return erro("PIN deve ter de 4 a 8 números");
         if (modoDemo() && !pin) return erro("PIN deve ter de 4 a 8 números");
         const pinEfetivo = pin || Array.from({ length: 24 }, () => Math.floor(Math.random() * 10)).join("");
-        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash) VALUES(?,?,?,?,?,?,?)").run(nome, papel, hashPin(pinEfetivo), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null);
+        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash,ponto_fixo) VALUES(?,?,?,?,?,?,?,?)").run(nome, papel, hashPin(pinEfetivo), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null, pontoFixo);
       }
       registrar("usuario_salvo", usuario.id, `${nome} (${papel})`);
     } else if (acao === "salvar_config") {
@@ -177,6 +206,7 @@ export async function POST(req: NextRequest) {
         backup_automatico: ["sim", "nao"],
         sincronia_ativa: ["sim", "nao"],
         primeiro_uso_concluido: ["sim", "nao"],
+        self_service_ativo: ["sim", "nao"],
       };
       const numericas: Record<string, [number, number]> = {
         repasse_percentual: [0, 100],
@@ -294,19 +324,19 @@ export async function POST(req: NextRequest) {
           db.prepare("UPDATE mesas SET estado='checkout',checkout_por=?,checkout_em=?,checkout_total_centavos=? WHERE numero=?").run(usuario.id, agoraIso, total.total, numero);
           registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}, aguardando confirmação do caixa`);
         } else {
-          db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, total.total, usuario.id, agoraIso, numero);
+          db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, total.total, usuario.id, agoraIso, numero);
           registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
         }
       } else if (acao === "confirmar_checkout") {
         if (usuario.papel === "garcom") return erro("Só o caixa confirma o checkout feito pelo garçom", 403);
         if (mesa.estado !== "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} não está aguardando confirmação de checkout`);
-        db.prepare("UPDATE mesas SET estado='limpeza',checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, numero);
+        db.prepare("UPDATE mesas SET estado='limpeza',checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, numero);
         registrar("mesa_checkout_confirmado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} confirmado por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
       } else {
         if (mesa.estado === "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} ainda está aberta; faça o checkout antes de liberar`);
         if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; o caixa precisa confirmar antes de liberar`);
         if (mesa.estado !== "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} já está livre`);
-        db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=?,cliente_nome='',cliente_telefone='',cliente_endereco='',entrega_estado='',taxa_entrega_centavos=0,couvert_pessoas=0,couvert_valor_centavos=0 WHERE numero=?").run(usuario.id, agoraIso, numero);
+        db.prepare("UPDATE mesas SET estado='livre',liberada_por=?,liberada_em=?,cliente_nome='',cliente_telefone='',cliente_endereco='',entrega_estado='',taxa_entrega_centavos=0,couvert_pessoas=0,couvert_valor_centavos=0,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, numero);
         registrar("mesa_liberada", usuario.id, `${nomeComanda(numero, mesa.tipo)} ${mesa.tipo === "mesa" ? "limpa e liberada" : "liberada"} por ${usuario.nome}`);
       }
     } else if (acao === "ajustar_couvert") {
@@ -411,8 +441,8 @@ export async function POST(req: NextRequest) {
         pagamentoId = Number(rp.lastInsertRowid);
         for (const parte of formas) db.prepare("INSERT INTO pagamentos_formas(pagamento_id,forma,valor_centavos,recebido_centavos) VALUES(?,?,?,?)").run(pagamentoId, parte.forma, parte.valor_centavos, parte.recebido_centavos);
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
-        if (mesa.estado === "checkout") db.prepare("UPDATE mesas SET estado='limpeza',checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(total, usuario.id, agoraIso, numero);
-        else db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=? WHERE numero=?").run(usuario.id, agoraIso, total, usuario.id, agoraIso, numero);
+        if (mesa.estado === "checkout") db.prepare("UPDATE mesas SET estado='limpeza',checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(total, usuario.id, agoraIso, numero);
+        else db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, total, usuario.id, agoraIso, numero);
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pagamento: { id: pagamentoId, mesa_numero: numero, subtotal_centavos: subtotal, desconto_centavos: desconto, acrescimo_centavos: acrescimo, taxa_entrega_centavos: taxaEntrega, couvert_centavos: couvert, total_centavos: total, forma, formas, recebido_centavos: recebido, troco_centavos: troco, itens: adicionados } };
@@ -513,10 +543,26 @@ export async function POST(req: NextRequest) {
       if (!numero) return erro("Número da comanda inválido");
       const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as { estado: string; aberta_por: number | null; tipo: string } | undefined;
       if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
-      if (mesa.estado === "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} ${aguardandoNome(mesa.tipo).toLowerCase()}; não recebe pedido`);
-      if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; não recebe pedido`);
-      if (mesa.estado !== "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} está livre; abra ${estaComanda(mesa.tipo)} antes de lançar pedido`);
       const clienteUuid = texto(corpo.cliente_uuid, 64) || null;
+      const daFilaOffline = corpo.da_fila_offline === true;
+      const feitoEmBruto = corpo.feito_em && Number.isFinite(new Date(String(corpo.feito_em)).getTime()) ? new Date(String(corpo.feito_em)).toISOString() : new Date().toISOString();
+      if (mesa.estado !== "aberta") {
+        const motivo = mesa.estado === "limpeza"
+          ? `${nomeComanda(numero, mesa.tipo)} fechou e está ${aguardandoNome(mesa.tipo).toLowerCase()} quando o pedido offline chegou`
+          : mesa.estado === "checkout"
+            ? `${nomeComanda(numero, mesa.tipo)} já estava em checkout quando o pedido offline chegou`
+            : `${nomeComanda(numero, mesa.tipo)} já estava fechada/livre quando o pedido offline chegou`;
+        if (daFilaOffline) {
+          if (clienteUuid) {
+            const jaPedido = db.prepare("SELECT id FROM pedidos WHERE cliente_uuid=?").get(clienteUuid) as { id: number } | undefined;
+            if (jaPedido) return NextResponse.json({ ...estado(usuarioPainel), pedido_id: jaPedido.id, duplicado: true });
+          }
+          return guardarConflito(numero, clienteUuid, feitoEmBruto, motivo);
+        }
+        if (mesa.estado === "limpeza") return erro(`${nomeComanda(numero, mesa.tipo)} ${aguardandoNome(mesa.tipo).toLowerCase()}; não recebe pedido`);
+        if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; não recebe pedido`);
+        return erro(`${nomeComanda(numero, mesa.tipo)} está livre; abra ${estaComanda(mesa.tipo)} antes de lançar pedido`);
+      }
       if (clienteUuid) {
         const jaExiste = db.prepare("SELECT id FROM pedidos WHERE cliente_uuid=?").get(clienteUuid) as { id: number } | undefined;
         if (jaExiste) {
@@ -540,9 +586,15 @@ export async function POST(req: NextRequest) {
       for (const linha of linhas) {
         const itemId = inteiro(linha.item_id, 1, 999999);
         const quantidade = inteiro(linha.quantidade, 1, 99);
-        if (!itemId || !quantidade) return erro("Item ou quantidade inválida no pedido");
+        if (!itemId || !quantidade) {
+          if (daFilaOffline) return guardarConflito(numero, clienteUuid, feitoEmBruto, "Item ou quantidade inválida no pedido lançado offline");
+          return erro("Item ou quantidade inválida no pedido");
+        }
         const item = db.prepare("SELECT * FROM itens WHERE id=? AND ativo=1").get(itemId) as any;
-        if (!item) return erro("Item não existe mais no cardápio");
+        if (!item) {
+          if (daFilaOffline) return guardarConflito(numero, clienteUuid, feitoEmBruto, `"${texto(linha.nome, 80) || "Item"}" não existe mais no cardápio quando o pedido offline chegou`);
+          return erro("Item não existe mais no cardápio");
+        }
         const permitidos = (lista: string) => lista.split(",").map((x) => x.trim()).filter(Boolean);
         const escolhidos = (valores: unknown, lista: string) => {
           const opcoes = permitidos(lista);
@@ -559,7 +611,7 @@ export async function POST(req: NextRequest) {
       if (bloqueio) {
         const porItem = new Map<number, number>();
         for (const linha of preparados) porItem.set(linha.item.id, (porItem.get(linha.item.id) || 0) + linha.quantidade);
-        for (const [itemId, quantidade] of porItem) { const itemAtual = db.prepare("SELECT nome,estoque_quantidade FROM itens WHERE id=?").get(itemId) as any; if (itemAtual?.estoque_quantidade !== null && itemAtual?.estoque_quantidade !== undefined && itemAtual.estoque_quantidade < quantidade) return erro(`${itemAtual.nome} está sem estoque suficiente`); }
+        for (const [itemId, quantidade] of porItem) { const itemAtual = db.prepare("SELECT nome,estoque_quantidade FROM itens WHERE id=?").get(itemId) as any; if (itemAtual?.estoque_quantidade !== null && itemAtual?.estoque_quantidade !== undefined && itemAtual.estoque_quantidade < quantidade) { if (daFilaOffline) return guardarConflito(numero, clienteUuid, feitoEmBruto, `${itemAtual.nome} está sem estoque suficiente quando o pedido offline chegou`); return erro(`${itemAtual.nome} está sem estoque suficiente`); } }
       }
       db.exec("BEGIN IMMEDIATE");
       let pedidoId = 0;
@@ -572,6 +624,88 @@ export async function POST(req: NextRequest) {
       } catch (e) { db.exec("ROLLBACK"); throw e; }
       respostaExtra = { pedido_id: pedidoId, duplicado: false, sem_cozinha: !preparados.some((linha) => linha.item.vai_cozinha !== 0) };
       registrar("pedido_feito", usuario.id, `Pedido ${pedidoId} ${referenciaComanda(numero, mesa.tipo)} lançado por ${usuario.nome}${corpo.feito_em ? " (sincronizado da fila offline, horário original preservado)" : ""}`);
+    } else if (acao === "aprovar_conflito" || acao === "descartar_conflito") {
+      if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o caixa decide pedido em conflito", 403);
+      const conflitoId = inteiro(corpo.conflito_id, 1, 999999999);
+      if (!conflitoId) return erro("Conflito inválido");
+      const conflito = db.prepare("SELECT * FROM pedidos_conflito WHERE id=?").get(conflitoId) as any;
+      if (!conflito || conflito.estado !== "pendente") return erro("Este pedido em conflito já foi decidido");
+      const agoraIso = new Date().toISOString();
+      if (acao === "descartar_conflito") {
+        db.prepare("UPDATE pedidos_conflito SET estado='descartado',decidido_por=?,decidido_em=? WHERE id=?").run(usuario.id, agoraIso, conflitoId);
+        registrar("pedido_conflito_descartado", usuario.id, `Pedido em conflito ${referenciaComanda(conflito.mesa_numero)} descartado por ${usuario.nome} (motivo original: ${conflito.motivo})`);
+        respostaExtra = { conflito_descartado: conflitoId };
+      } else {
+        const jaPedido = db.prepare("SELECT id FROM pedidos WHERE cliente_uuid=?").get(conflito.cliente_uuid) as { id: number } | undefined;
+        if (jaPedido) {
+          db.prepare("UPDATE pedidos_conflito SET estado='aprovado',decidido_por=?,decidido_em=?,pedido_id=? WHERE id=?").run(usuario.id, agoraIso, jaPedido.id, conflitoId);
+          respostaExtra = { conflito_aprovado: conflitoId, pedido_id: jaPedido.id, duplicado: true };
+        } else {
+          const linhasConflito = (() => { try { return JSON.parse(conflito.itens); } catch { return []; } })() as any[];
+          const preparadosConflito: any[] = [];
+          let totalConflito = 0;
+          for (const linha of linhasConflito) {
+            const item = linha.item_id ? db.prepare("SELECT * FROM itens WHERE id=? AND ativo=1").get(linha.item_id) as any : null;
+            if (!item) return erro(`"${linha.nome || "Item"}" não existe mais no cardápio: recadastre o item ou descarte o conflito. Nada foi lançado.`);
+            const permitidos = (lista: string) => lista.split(",").map((x) => x.trim()).filter(Boolean);
+            preparadosConflito.push({
+              item,
+              quantidade: Math.max(1, Math.min(99, Number(linha.quantidade) || 1)),
+              opcionais: (Array.isArray(linha.opcionais) ? linha.opcionais : []).filter((v: string) => permitidos(item.opcionais).includes(v)).join(", "),
+              retiradas: (Array.isArray(linha.retiradas) ? linha.retiradas : []).filter((v: string) => permitidos(item.retiradas).includes(v)).join(", "),
+              observacao: texto(linha.observacao, 160),
+            });
+            totalConflito += item.preco_centavos * preparadosConflito[preparadosConflito.length - 1].quantidade;
+          }
+          if (!preparadosConflito.length) return erro("Pedido em conflito sem itens: descarte pelo caixa. Nada foi lançado.");
+          const mesaConflito = db.prepare("SELECT * FROM mesas WHERE numero=?").get(conflito.mesa_numero) as any;
+          if (!mesaConflito) return erro(`${nomeComanda(conflito.mesa_numero)} não existe mais`);
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            if (mesaConflito.estado !== "aberta") {
+              db.prepare("UPDATE mesas SET estado='aberta',aberta_por=?,aberta_em=?,checkout_por=NULL,checkout_em=NULL,checkout_total_centavos=NULL,checkout_confirmado_por=NULL,checkout_confirmado_em=NULL,liberada_por=NULL,liberada_em=NULL WHERE numero=?")
+                .run(conflito.garcom_id || usuario.id, conflito.feito_em, conflito.mesa_numero);
+              criarComanda(conflito.mesa_numero, conflito.garcom_id || usuario.id, conflito.feito_em);
+            }
+            const temCozinhaConflito = preparadosConflito.some((linha) => linha.item.vai_cozinha !== 0);
+            const r = temCozinhaConflito
+              ? db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,cliente_uuid) VALUES(?,?,'feito',?,?,?)").run(conflito.mesa_numero, conflito.garcom_id || usuario.id, totalConflito, conflito.feito_em, conflito.cliente_uuid)
+              : db.prepare("INSERT INTO pedidos(mesa_numero,garcom_id,estado,total_centavos,feito_em,finalizado_em,finalizado_por,cliente_uuid) VALUES(?,?,'finalizado',?,?,?,?,?)").run(conflito.mesa_numero, conflito.garcom_id || usuario.id, totalConflito, conflito.feito_em, conflito.feito_em, conflito.garcom_id || usuario.id, conflito.cliente_uuid);
+            const pedidoIdConflito = Number(r.lastInsertRowid);
+            for (const linha of preparadosConflito) db.prepare("INSERT INTO pedido_itens(pedido_id,item_id,nome,preco_centavos,quantidade,opcionais,retiradas,observacao,vai_cozinha) VALUES(?,?,?,?,?,?,?,?,?)").run(pedidoIdConflito, linha.item.id, linha.item.nome, linha.item.preco_centavos, linha.quantidade, linha.opcionais, linha.retiradas, linha.observacao, linha.item.vai_cozinha === 0 ? 0 : 1);
+            db.prepare("UPDATE pedidos_conflito SET estado='aprovado',decidido_por=?,decidido_em=?,pedido_id=? WHERE id=?").run(usuario.id, agoraIso, pedidoIdConflito, conflitoId);
+            db.exec("COMMIT");
+            registrar("pedido_conflito_aprovado", usuario.id, `Pedido em conflito ${referenciaComanda(conflito.mesa_numero)} aprovado por ${usuario.nome} e lançado como pedido ${pedidoIdConflito} com horário original`);
+            respostaExtra = { conflito_aprovado: conflitoId, pedido_id: pedidoIdConflito };
+          } catch (e) { db.exec("ROLLBACK"); throw e; }
+        }
+      }
+    } else if (acao === "vincular_tablet" || acao === "desvincular_tablet" || acao === "reabrir_mesa" || acao === "atender_chamado") {
+      if (!["dono", "recepcionista"].includes(usuario.papel)) return erro("Só o dono ou o caixa mexem no tablet da mesa e na reabertura", 403);
+      const numero = inteiro(corpo.numero, 1, 9999);
+      if (!numero) return erro("Número da mesa inválido");
+      const mesa = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
+      if (!mesa) return erro(`${nomeComanda(numero)} não existe`);
+      if (acao === "vincular_tablet") {
+        if (mesa.tipo !== "mesa") return erro("Tablet self-service é só para mesa do salão");
+        const { randomBytes, createHash } = await import("node:crypto");
+        const token = randomBytes(24).toString("hex");
+        db.prepare("INSERT INTO tablets_mesa(mesa_numero,token_hash,vinculado_por,vinculado_em) VALUES(?,?,?,?) ON CONFLICT(mesa_numero) DO UPDATE SET token_hash=excluded.token_hash,vinculado_por=excluded.vinculado_por,vinculado_em=excluded.vinculado_em")
+          .run(numero, createHash("sha256").update(token).digest("hex"), usuario.id, new Date().toISOString());
+        registrar("tablet_vinculado", usuario.id, `Tablet self-service vinculado à mesa ${numero} por ${usuario.nome} (vínculo anterior, se havia, foi substituído)`);
+        respostaExtra = { tablet_token: token, tablet_mesa: numero };
+      } else if (acao === "desvincular_tablet") {
+        db.prepare("DELETE FROM tablets_mesa WHERE mesa_numero=?").run(numero);
+        registrar("tablet_desvinculado", usuario.id, `Tablet self-service desvinculado da mesa ${numero} por ${usuario.nome}`);
+        respostaExtra = { tablet_desvinculado: numero };
+      } else if (acao === "atender_chamado") {
+        db.prepare("UPDATE mesas SET chamado_garcom_em=NULL WHERE numero=?").run(numero);
+        registrar("chamado_atendido", usuario.id, `Chamado do cliente ${referenciaComanda(numero, mesa.tipo)} atendido por ${usuario.nome}`);
+      } else {
+        if (mesa.estado !== "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} não está fechada aguardando pagamento`);
+        db.prepare("UPDATE mesas SET estado='aberta',checkout_por=NULL,checkout_em=NULL,checkout_total_centavos=NULL,aguardando_pagamento_pdv=0 WHERE numero=?").run(numero);
+        registrar("mesa_reaberta", usuario.id, `${nomeComanda(numero, mesa.tipo)} reaberta por ${usuario.nome}; pagamento no PDV cancelado`);
+      }
     } else if (acao === "iniciar_preparo" || acao === "finalizar_pedido") {
       if (!["dono", "cozinha"].includes(usuario.papel)) return erro("Só a cozinha mexe no preparo", 403);
       const pedidoId = inteiro(corpo.pedido_id, 1, 999999999);

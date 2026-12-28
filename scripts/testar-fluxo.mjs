@@ -363,11 +363,11 @@ await entrarPinEsperado("4001", 403);
 const garcomSenha = await entrarSenha("garcom.teste", "garcom123");
 afirmar(garcomSenha.usuario.papel === "garcom", "no modo texto e senha, garçom com senha entra por identificador e senha");
 await agir(dono.cookie, { acao: "salvar_config", config: { acesso_garcom: "pin_fixo" } });
-await entrarPinEsperado("4001", 403);
+await agir(dono.cookie, { acao: "salvar_usuario", id: garcomId, nome: "Garçom 1", papel: "garcom", pin: "", login: "garcom.teste", senha: "", ativo: true, ponto_fixo: true });
 async function abrirPainel() {
-  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ponto_fixo: true }) });
+  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usuario: "garcom.teste", senha: "garcom123" }) });
   const dadosPainel = await r.json();
-  afirmar(r.ok && dadosPainel.usuario.metodo === "ponto_fixo" && dadosPainel.usuario.id === 0, "painel do garçom abre sem garçom logado no modo ponto fixo");
+  afirmar(r.ok && dadosPainel.usuario.metodo === "ponto_fixo" && dadosPainel.usuario.id === 0, "login marcado ponto fixo abre o painel pela tela normal");
   return { cookie: r.headers.get("set-cookie")?.split(";")[0] || "", usuario: dadosPainel.usuario };
 }
 const painel = await abrirPainel();
