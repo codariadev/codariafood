@@ -12,10 +12,29 @@ function gravarConfig(chave: string, valor: string) {
   db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor);
 }
 export const ENDERECO_PADRAO_CRM = "https://codariacrm.vercel.app";
+export const buildAtual = process.env.CODARIAFOOD_BUILD_ID || "desenvolvimento";
+
+function enderecoGravadoUtilizavel(endereco: string) {
+  try {
+    const url = new URL(endereco);
+    if (url.port === "3100") return false;
+    if (url.protocol === "https:") return true;
+    return url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function enderecoSincronia() {
-  const gravado = configValor("sincronia_endereco", "");
-  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravado) return gravado.trim().replace(/\/+$/, "");
-  return (process.env.CODARIAFOOD_SINCRONIA_URL || gravado || ENDERECO_PADRAO_CRM).trim().replace(/\/+$/, "");
+  const gravado = configValor("sincronia_endereco", "").trim().replace(/\/+$/, "");
+  // Vinculo automatico valido vence env/banco antigos. Endereco local gravado
+  // por teste/versao antiga fazia o Food chamar ele mesmo na porta 3100 em
+  // vez do CRM; nesse caso producao sempre volta ao CRM padrao.
+  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravado && enderecoGravadoUtilizavel(gravado)) return gravado;
+  const ambiente = String(process.env.CODARIAFOOD_SINCRONIA_URL || "").trim().replace(/\/+$/, "");
+  if (ambiente) return ambiente;
+  if (gravado && enderecoGravadoUtilizavel(gravado)) return gravado;
+  return ENDERECO_PADRAO_CRM;
 }
 export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
   gravarConfig("sincronia_endereco", (enderecoUsado || enderecoSincronia()).trim().replace(/\/+$/, ""));
@@ -24,9 +43,16 @@ export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
   registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela");
 }
 export function chaveSincronia() {
-  const gravada = configValor("sincronia_chave", "");
-  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravada) return gravada.trim();
-  return (process.env.CODARIAFOOD_SINCRONIA_CHAVE || gravada).trim();
+  const gravada = configValor("sincronia_chave", "").trim();
+  const enderecoGravado = configValor("sincronia_endereco", "").trim().replace(/\/+$/, "");
+  // Vinculo automatico valido vence chave antiga do ambiente/banco. Se o
+  // endereco gravado era local/invalido, a chave gravada junto dele nao
+  // pertence ao CRM de producao e nao deve ser enviada para la.
+  if (configValor("sincronia_vinculo_automatico", "") === "sim" && gravada && enderecoGravadoUtilizavel(enderecoGravado)) return gravada;
+  const ambiente = String(process.env.CODARIAFOOD_SINCRONIA_CHAVE || "").trim();
+  if (ambiente) return ambiente;
+  if (enderecoGravado && !enderecoGravadoUtilizavel(enderecoGravado)) return "";
+  return gravada;
 }
 export function enderecoValido(endereco: string) {
   try {

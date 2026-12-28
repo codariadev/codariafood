@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -46,7 +47,7 @@ mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
-for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs"]) {
+for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
 }
 for (const arquivo of [
@@ -81,7 +82,9 @@ for (const nativo of [
 ]) {
   rmSync(path.join(destino, nativo), { recursive: true, force: true });
 }
-writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+const buildId = `${pacote.version}-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
+writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString() }, null, 2) + "\n");
+console.log(`Build do pacote: ${buildId}`);
 
 const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
 rmSync(arquivo, { force: true });

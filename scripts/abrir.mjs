@@ -1,12 +1,32 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const url = process.env.CODARIAFOOD_URL || "http://localhost:3100";
 const telaCheia = process.argv.includes("--tela-cheia");
-const arquivoLog = path.join(process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data"), "codariafood.log");
+const pastaDados = process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data");
+const arquivoLog = path.join(pastaDados, "codariafood.log");
+
+function registrar(mensagem) {
+  const linha = `[${new Date().toISOString()}] ${mensagem}\n`;
+  try {
+    mkdirSync(pastaDados, { recursive: true });
+    appendFileSync(arquivoLog, linha);
+  } catch { }
+  process.stdout.write(linha);
+}
+
+function buildEsperado() {
+  try {
+    const pacote = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8"));
+    return String(pacote.build_id || "");
+  } catch {
+    return "";
+  }
+}
 
 function tentar(comando, args) {
   return new Promise((resolve) => {
@@ -16,17 +36,34 @@ function tentar(comando, args) {
   });
 }
 
-async function servidorRespondendo() {
+async function consultarServidor() {
   try {
-    const resposta = await fetch(`${url}/api/login`, { signal: AbortSignal.timeout(1200) });
-    return resposta.ok;
+    const resposta = await fetch(`${url}/api/login`, { signal: AbortSignal.timeout(1500) });
+    const dados = await resposta.json().catch(() => ({}));
+    return { respondendo: resposta.ok, dados };
   } catch {
-    return false;
+    return { respondendo: false, dados: {} };
   }
 }
 
+async function servidorCorreto() {
+  const servidor = await consultarServidor();
+  if (!servidor.respondendo) return false;
+  const esperado = buildEsperado();
+  if (!esperado) return true;
+  return String(servidor.dados.build_id || "") === esperado;
+}
+
 async function garantirServidor() {
-  if (await servidorRespondendo()) return true;
+  if (await servidorCorreto()) return true;
+
+  const atual = await consultarServidor();
+  if (atual.respondendo) {
+    const esperado = buildEsperado();
+    registrar(`Servidor antigo ou de outro build respondendo em ${url} (build no ar: ${atual.dados.build_id || "sem identificacao"}; build esperado: ${esperado || "desenvolvimento"}). Encerrando forcadamente antes de abrir.`);
+    await encerrarServidorAntigo({ raiz, motivo: "atalho com build antigo no ar", registrar });
+  }
+
   const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
     cwd: raiz,
     stdio: "ignore",
@@ -34,36 +71,57 @@ async function garantirServidor() {
     windowsHide: true,
     env: process.env,
   });
-  filho.on("error", () => { });
+  filho.on("error", (erro) => registrar(`ERRO ao subir o servidor pelo atalho: ${erro.message}`));
   filho.unref();
+
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {
     await new Promise((resolve) => setTimeout(resolve, 700));
-    if (await servidorRespondendo()) return true;
+    if (await servidorCorreto()) return true;
   }
   return false;
 }
 
+function argumentosNavegador() {
+  const perfil = path.join(pastaDados, "perfil-navegador");
+  try { mkdirSync(perfil, { recursive: true }); } catch { }
+  const args = [
+    `--app=${url}`,
+    `--user-data-dir=${perfil}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-session-crashed-bubble",
+  ];
+  if (telaCheia) args.push("--start-fullscreen");
+  else args.push("--start-maximized");
+  return args;
+}
+
 async function abrirNavegador() {
-  if (telaCheia) {
-    const candidatos = process.platform === "win32"
-      ? [
-          [path.join(process.env["ProgramFiles"] || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"), [`--kiosk=${url}`]],
-          [path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"), [`--kiosk=${url}`]],
-          [path.join(process.env["ProgramFiles"] || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"), [`--kiosk=${url}`]],
-          [path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"), [`--kiosk=${url}`]],
-          ["chrome", [`--kiosk=${url}`]],
-          ["msedge", [`--kiosk=${url}`]],
-        ]
-      : [["chromium", [`--kiosk=${url}`]], ["chromium-browser", [`--kiosk=${url}`]], ["google-chrome", [`--kiosk=${url}`]], ["microsoft-edge", [`--kiosk=${url}`]]];
-    for (const [comando, args] of candidatos) {
-      if (comando.includes(path.sep) && !existsSync(comando)) continue;
-      if (await tentar(comando, args)) return;
+  const args = argumentosNavegador();
+  const candidatos = process.platform === "win32"
+    ? [
+        path.join(process.env["ProgramFiles"] || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(process.env["ProgramFiles"] || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"),
+        path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"),
+        "chrome",
+        "msedge",
+      ]
+    : ["chromium", "chromium-browser", "google-chrome", "microsoft-edge"];
+
+  for (const comando of candidatos) {
+    if (comando.includes(path.sep) && !existsSync(comando)) continue;
+    if (await tentar(comando, args)) {
+      registrar(`Navegador aberto direto em ${url}${telaCheia ? " em tela cheia. Para sair da tela cheia, aperte Esc." : "."}`);
+      return true;
     }
   }
-  if (process.platform === "win32") await tentar("cmd.exe", ["/c", "start", "", url]);
-  else if (process.platform === "darwin") await tentar("open", [url]);
-  else await tentar("xdg-open", [url]);
+
+  registrar(`Chrome/Edge nao encontrados; abrindo ${url} no navegador padrao.`);
+  if (process.platform === "win32") return tentar("cmd.exe", ["/c", "start", "", url]);
+  if (process.platform === "darwin") return tentar("open", [url]);
+  return tentar("xdg-open", [url]);
 }
 
 async function abrirLog() {
@@ -73,10 +131,19 @@ async function abrirLog() {
   else await tentar("xdg-open", [arquivoLog]);
 }
 
-if (await garantirServidor()) {
-  await abrirNavegador();
-} else {
-  console.error(`O CodariaFood nao respondeu em ${url}. O erro ficou registrado em ${arquivoLog}.`);
+try {
+  if (await garantirServidor()) {
+    if (!(await abrirNavegador())) {
+      registrar(`ERRO: servidor de pe em ${url}, mas nao consegui abrir o navegador. Abra manualmente ${url}.`);
+      process.exitCode = 1;
+    }
+  } else {
+    registrar(`ERRO: o CodariaFood nao respondeu com o build esperado em ${url}. O erro ficou registrado em ${arquivoLog}.`);
+    await abrirLog();
+    process.exitCode = 1;
+  }
+} catch (erro) {
+  registrar(`ERRO ao abrir o CodariaFood: ${erro instanceof Error ? erro.message : String(erro)}`);
   await abrirLog();
   process.exitCode = 1;
 }

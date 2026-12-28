@@ -37,16 +37,23 @@ if (!idCaixa) {
 }
 
 let versao = "";
+let buildId = process.env.CODARIAFOOD_BUILD_ID || "";
 try { versao = JSON.parse(readFileSync(path.join(raiz, "package.json"), "utf8")).version || ""; } catch { }
+try {
+  const pacoteProntoDados = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8"));
+  versao = String(pacoteProntoDados.versao || versao);
+  buildId = String(pacoteProntoDados.build_id || buildId);
+} catch { }
+if (!buildId) buildId = "desenvolvimento";
 
-registrar(`Iniciando CodariaFood${versao ? ` ${versao}` : ""} em ${raiz}. Log: ${arquivoLog}`);
+registrar(`Iniciando CodariaFood${versao ? ` ${versao}` : ""} build ${buildId} em ${raiz}. Log: ${arquivoLog}`);
 const comando = pacotePronto
   ? [servidorPronto]
   : [createRequire(import.meta.url).resolve("next/dist/bin/next"), "start", "-H", "0.0.0.0", "-p", "3100"];
 const filho = spawn(process.execPath, comando, {
   cwd: raiz,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados },
+  env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao },
 });
 
 for (const fluxo of [filho.stdout, filho.stderr]) {
@@ -69,7 +76,7 @@ async function conferirServidor() {
     if (!resposta.ok) return false;
     const dados = await resposta.json().catch(() => ({}));
     if (!anuncio) {
-      registrar("Servidor respondendo em http://localhost:3100.");
+      registrar(`Servidor respondendo em http://localhost:3100 (build no ar: ${dados.build_id || "sem identificacao"}).`);
       anuncio = iniciarAnuncioCaixa({ id: idCaixa, nome: dados.nome_estabelecimento || "CodariaFood", porta: 3100, versao, registrar });
     } else {
       anuncio.atualizarNome(dados.nome_estabelecimento || "CodariaFood");

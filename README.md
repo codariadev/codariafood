@@ -32,12 +32,12 @@ Isso compila o sistema e monta `dist-pacote/codariafood-VERSAO` com o sistema ja
 
 Para entregar: envie o arquivo compactado, o cliente descompacta numa pasta e roda o instalador do sistema dele (`instalar-linux.sh` ou dois cliques em `instalar-windows.bat`). Como o pacote ja vem compilado, o instalador nao baixa dependencias nem compila: so confere o Node.js 22 ou mais novo, ativa o inicio automatico e cria o atalho. Funciona igual em Linux e Windows, inclusive em computador fraco.
 
-Para atualizar um cliente: envie o pacote novo, descompacte em outra pasta e rode o atualizador da pasta instalada apontando para a pasta nova:
+Para atualizar um cliente: envie o pacote novo, descompacte em outra pasta e rode o atualizador **de dentro da pasta nova**:
 
-- Linux: `./atualizar-linux.sh /caminho/da/pasta-nova`
-- Windows: `powershell -ExecutionPolicy Bypass -File .\atualizar-windows.ps1 -Novo C:\caminho\da\pasta-nova`
+- Linux: `./atualizar-linux.sh`
+- Windows: dois cliques em `atualizar-windows.bat` (como administrador, se o Windows pedir)
 
-O atualizador copia os arquivos novos por cima e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca e tocada.
+O atualizador localiza a pasta já instalada, **encerra forçadamente qualquer servidor antigo do CodariaFood antes de copiar ou subir o novo, sem exceção e sem depender de fechar nada**, copia os arquivos novos preservando a pasta `data`, registra o início automático, sobe o servidor, confere se o build novo é o que está respondendo em `http://localhost:3100` e abre o navegador direto nesse endereço em tela cheia. Para sair da tela cheia, aperte **Esc**. Se não conseguir encerrar o servidor antigo, a atualização para e registra o erro em `data/codariafood.log`, em vez de deixar código velho no ar. A pasta `data`, com o banco e os backups, nunca é tocada.
 
 Quem baixa o codigo-fonte continua instalando do jeito antigo: o instalador percebe que nao e o pacote pronto e baixa as dependencias e compila na hora.
 
@@ -53,9 +53,9 @@ Na pasta do CodariaFood, rode:
 ./instalar-linux.sh
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador e cria o atalho CodariaFood na área de trabalho e no menu, abrindo em tela cheia.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador, confere o build novo respondendo e cria o atalho CodariaFood na área de trabalho e no menu, abrindo direto em `http://localhost:3100` em tela cheia. Para sair da tela cheia, aperte **Esc**.
 
-Para atualizar sem perder dados: `./atualizar-linux.sh`
+Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e rode `./atualizar-linux.sh` de dentro dela. Ele localiza a instalação atual e preserva a pasta `data`.
 Para remover o início automático e os atalhos, sem apagar dados: `./desinstalar-linux.sh`
 
 ### Windows
@@ -66,9 +66,9 @@ Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na past
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
-O instalador confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows e o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé, espera ele responder e só então abre em tela cheia. Erros de subida ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows, confere o build novo respondendo e cria o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé; se houver um servidor de build antigo respondendo, ele encerra esse servidor forçadamente e sobe o novo antes de abrir. O navegador abre direto em `http://localhost:3100`, sem digitar endereço e sem modo kiosk que prende a tela: para sair da tela cheia, aperte **Esc**. Erros de subida e encerramentos ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
 
-Para atualizar sem perder dados: dois cliques em `atualizar-windows.bat`
+Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e dê dois cliques em `atualizar-windows.bat` de dentro dela, como administrador se o Windows pedir. Ele localiza a instalação atual, encerra forçadamente o servidor antigo, copia os arquivos novos preservando a pasta `data`, sobe o build novo, confere a resposta e abre `http://localhost:3100`.
 Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
 
 ### Acessar
@@ -90,7 +90,7 @@ O dono também entra com o **e-mail e a senha inicial criados pela Codaria no CR
 
 ### Atualizar sem perder dados
 
-Use o atualizador do seu sistema (`atualizar-linux.sh` ou `atualizar-windows.bat`). Ele baixa a versão nova, prepara e reinicia o sistema. A pasta `data`, com o banco e os backups, nunca é apagada na atualização. Se atualizar na mão, copie os arquivos novos por cima mantendo a pasta `data`, rode `npm install` e `npm run build`, e reinicie.
+Use o atualizador do pacote novo (`atualizar-linux.sh` ou `atualizar-windows.bat`, rodado de dentro da pasta nova descompactada). Toda atualização encerra forçadamente qualquer servidor antigo do CodariaFood antes de copiar, compilar ou subir o novo, sem exceção e sem depender de o usuário fechar nada; depois ela preserva a pasta `data`, sobe o servidor e confere se o build novo está respondendo. A pasta `data`, com o banco e os backups, nunca é apagada na atualização.
 
 ### Backup automático
 

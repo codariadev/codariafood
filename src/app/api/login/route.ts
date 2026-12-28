@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { normalizarLogin } from "@/lib/telefone";
 import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
 import { trocarSenhaDonoNoCrm, validarLoginDonoNoCrm, vincularDonoDoCrm } from "@/lib/login-dono";
+import { buildAtual, versaoAtual } from "@/lib/sincronia";
 
 export async function GET() {
-  return NextResponse.json({ mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
+  return NextResponse.json({ sistema: "codariafood", versao_sistema: versaoAtual, build_id: buildAtual, mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
 }
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
     registrar("cozinha_monitor_aberta", origem.id, `${origem.nome} abriu a cozinha no monitor do caixa`);
     return NextResponse.json({ token: tokenCozinha, caminho: "/cozinha" });
   }
-  type Linha = Usuario & { pin_hash: string; login: string | null; senha_hash: string | null; ponto_fixo?: number };
+  type Linha = Usuario & { pin_hash: string; login: string | null; senha_hash: string | null; ponto_fixo?: number; origem_crm?: number };
   let usuario: Linha | undefined;
   const login = normalizarLogin(String(corpo.usuario || ""));
   const senha = String(corpo.senha || "");
@@ -33,24 +34,31 @@ export async function POST(req: NextRequest) {
     if (!email || !senhaAtual) return NextResponse.json({ erro: "Informe o e-mail e a senha inicial" }, { status: 400 });
     if (novaSenha.length < 6) return NextResponse.json({ erro: "A nova senha precisa ter pelo menos 6 caracteres" }, { status: 400 });
     const resultado = await trocarSenhaDonoNoCrm(email, senhaAtual, novaSenha);
-    if (resultado.tipo === "indisponivel") return NextResponse.json({ erro: "Não consegui falar com o CRM para trocar a senha. Confira a internet deste caixa e tente de novo." }, { status: 503 });
+    if (resultado.tipo === "indisponivel") return NextResponse.json({ erro: `Não consegui falar com o CRM para trocar a senha: ${resultado.motivo}. Confira a internet deste caixa e tente de novo.` }, { status: 503 });
     if (resultado.tipo === "recusado") return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
     usuario = vincularDonoDoCrm(resultado.dono, novaSenha) as Linha;
   } else if (login || senha) {
     if (!login || !senha) return NextResponse.json({ erro: "Informe usuário e senha" }, { status: 400 });
-    const candidato = db.prepare("SELECT id,nome,papel,ativo,pin_hash,login,senha_hash,ponto_fixo FROM usuarios WHERE ativo=1 AND lower(login)=?").get(login) as Linha | undefined;
-    if (candidato && conferirSenha(senha, candidato.senha_hash)) {
-      usuario = candidato;
-    } else if (login.includes("@") && !modoDemo()) {
+    const candidato = db.prepare("SELECT id,nome,papel,ativo,pin_hash,login,senha_hash,ponto_fixo,origem_crm FROM usuarios WHERE ativo=1 AND lower(login)=?").get(login) as Linha | undefined;
+    const senhaLocalConfere = Boolean(candidato && conferirSenha(senha, candidato.senha_hash));
+    const donoDoCrm = Boolean(candidato && candidato.papel === "dono" && candidato.origem_crm === 1);
+    if (login.includes("@") && !modoDemo() && (!candidato || donoDoCrm || !senhaLocalConfere)) {
       const resultado = await validarLoginDonoNoCrm(login, senha);
       if (resultado.tipo === "indisponivel") {
-        return NextResponse.json({ erro: candidato ? "Senha não confere neste caixa e não consegui confirmar no CRM (sem internet ou CRM fora do ar). Se gerou uma senha inicial nova, conecte o caixa à internet e tente de novo." : "Primeiro acesso do dono precisa de internet para confirmar no CRM. Conecte o caixa e tente de novo." }, { status: 503 });
-      }
-      if (resultado.tipo === "recusado") return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
-      if (resultado.dono.precisaTrocarSenha) {
+        if (donoDoCrm && senhaLocalConfere && candidato) {
+          usuario = candidato;
+        } else {
+          return NextResponse.json({ erro: candidato ? `Senha não confere neste caixa e não consegui confirmar no CRM: ${resultado.motivo}. Se gerou uma senha inicial nova, conecte o caixa à internet e tente de novo.` : `Primeiro acesso do dono precisa confirmar no CRM, mas ${resultado.motivo}. Conecte o caixa à internet e tente de novo.` }, { status: 503 });
+        }
+      } else if (resultado.tipo === "recusado") {
+        return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
+      } else if (resultado.dono.precisaTrocarSenha) {
         return NextResponse.json({ precisa_trocar_senha: true, email: resultado.dono.email, nome: resultado.dono.nome });
+      } else {
+        usuario = vincularDonoDoCrm(resultado.dono, senha) as Linha;
       }
-      usuario = vincularDonoDoCrm(resultado.dono, senha) as Linha;
+    } else if (candidato && senhaLocalConfere) {
+      usuario = candidato;
     } else {
       return NextResponse.json({ erro: "Usuário ou senha não conferem" }, { status: 401 });
     }

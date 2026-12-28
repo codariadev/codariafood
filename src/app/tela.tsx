@@ -605,6 +605,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         <h1 className="login-nome">Codaria<span>Food</span></h1>
         <h2>Login{rota !== "geral" ? ` · /${rota}` : ""}</h2>
         <p className="login-ajuda">{modoDemo ? "Modo demo: PIN rápido liberado para demonstração. Dono também entra com o e-mail e a senha criados pela Codaria." : "Dono entra com o e-mail e a senha criados pela Codaria. Equipe entra com o usuário e a senha criados pelo dono."}</p>
+        <p className="login-pins">Tela cheia: aperte <strong>Esc</strong> para sair.</p>
         {trocaSenhaDono ? <>
           <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
           <label className="rotulo">E-mail</label>
