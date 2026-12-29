@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.12",
-  "build_id": "0.3.12-20261229142006-dff70d1d",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1501576905410305/nbhubbudbfpi8jk5qxcodysm/codariafood-0.3.12.tar.gz",
-  "sha256": "cb9266077384ef4c42408e64d2df57f9ea76c658e658a9b9c2ea0e31b1e87a25",
-  "notas": "Configuracao interna de logs nao bloqueia mais salvar configuracoes: fechamento de mesa, taxa de entrega, repasse e todas as outras voltam a salvar, sem apagar dado antigo. Pacote segue com APK 1.0.4 dentro."
+  "versao": "0.3.13",
+  "build_id": "0.3.13-20261229152848-9d0bb7bb",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1867431807808932/k8td7izanlkrlfwqv11sfjs3/codariafood-0.3.13.tar.gz",
+  "sha256": "50ffafcd798a02a3bfc6c50e9414d24cf53581daa8b7ce32e038a39e0573192c",
+  "notas": "Botoes da sidebar todos do mesmo tamanho. Atualizacao sem loop: no Linux o atualizador roda fora do servico do Food, a tela nao recarrega em ciclo e o aviso diz o motivo quando a atualizacao adia (mesa ou pedido aberto). Pacote segue com APK 1.0.4 dentro."
 }
