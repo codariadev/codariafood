@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.4",
-  "build_id": "0.3.4-20261229002935-f9523e20",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1732345588437417/afpdhoxbcoslutt9ouowyc0b/codariafood-0.3.4.tar.gz",
-  "sha256": "33816aa6a4223e722e5baa35d40d46def0a0eb53fd0da67c9f38bdf46d51e6ed",
-  "notas": "Log em tempo real do caixa e do garcom para o Admin Food, diagnostico de conexao do app do garcom, firewall da descoberta automatica liberado e botao Encerrar que fecha servidor, supervisor e janela de vez. Sair continua so deslogando."
+  "versao": "0.3.5",
+  "build_id": "0.3.5-20261229005038-b95765c6",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1536436768336169/ib49fkoafy4kxaptbo8j0phs/codariafood-0.3.5.tar.gz",
+  "sha256": "995c63dcd7eacc95f8d901017ae65e1f4044b52d505f930939c7b57e2b859c40",
+  "notas": "App do garcom conecta pelo endereco manual (CORS liberado so para a origem do app) e descoberta com porta de reserva; firewall TCP 3100/UDP 3101 reaplicado na abertura e apos atualizar; log de subida caixa_iniciado no Admin Food com falha de envio visivel; manifesto sem cache e tela recarrega sozinha apos atualizar, sem cmd visivel."
 }
