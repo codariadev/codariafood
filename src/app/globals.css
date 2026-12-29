@@ -92,6 +92,14 @@ summary { list-style: none; }
 .modal-montando-acoes { display: flex; gap: 10px; margin-top: auto; }
 .modal-montando-acoes button { min-height: 60px; font-size: 18px; }
 .modal-montando-acoes button:first-child { flex: 1; }
+.modal-pagamento-garcom { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; background: #0f172a; color: #f1f5f9; border-radius: 16px; padding: 16px; box-shadow: 0 10px 28px rgba(15,23,42,.18); }
+.modal-pagamento-formas { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+.modal-pagamento-formas button { min-width: 0; min-height: 56px; font-size: 17px; padding: 10px 4px; }
+.modal-pagamento-valores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-pagamento-valores label { min-width: 0; }
+.modal-pagamento-valores input { width: 100%; min-height: 54px; font-size: 19px; }
+.modal-pagamento-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.modal-pagamento-acoes button { min-height: 54px; font-size: 17px; }
 .modal-rascunho { flex: 0 1 auto; display: grid; gap: 6px; max-height: 24dvh; overflow-y: auto; }
 .modal-rascunho-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; color: #f1f5f9; border-radius: 12px; padding: 8px 12px; }
 .modal-rascunho-valor { display: flex; align-items: center; gap: 10px; }
@@ -138,6 +146,10 @@ summary { list-style: none; }
   .modal-opcoes button { min-height: 50px; font-size: 16px; }
   .modal-montando-acoes button { min-height: 54px; }
   .modal-rascunho { max-height: 20dvh; }
+  .modal-pagamento-garcom { padding: 12px; gap: 10px; }
+  .modal-pagamento-formas { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .modal-pagamento-formas button { min-height: 54px; font-size: 18px; }
+  .modal-pagamento-acoes button { flex: 1 1 140px; }
   .modal-rodape button { min-height: 54px; font-size: 16px; }
   .modal-confirmar { font-size: 18px; }
 }

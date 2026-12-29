@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,15 +72,31 @@ async function garantirServidor() {
     await encerrarServidorAntigo({ raiz, motivo: "atalho com build antigo no ar", registrar });
   }
 
-  const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
-    cwd: raiz,
-    stdio: "ignore",
-    detached: true,
-    windowsHide: true,
-    env: process.env,
-  });
-  filho.on("error", (erro) => registrar(`ERRO ao subir o servidor pelo atalho: ${erro.message}`));
-  filho.unref();
+  // No Linux o servidor sobe pelo servico systemd quando ele aponta para
+  // esta instalacao (Restart=on-failure e fora do grupo de quem chamou);
+  // processo solto filho do atalho/atualizador morre junto com o grupo.
+  let subiuPeloServico = false;
+  if (process.platform === "linux") {
+    try {
+      const cat = spawnSync("systemctl", ["--user", "cat", "codariafood.service"], { encoding: "utf8", timeout: 10000 });
+      if (cat.status === 0 && String(cat.stdout || "").includes(path.join(raiz, "scripts", "iniciar.mjs"))) {
+        const r = spawnSync("systemctl", ["--user", "restart", "codariafood.service"], { encoding: "utf8", timeout: 30000 });
+        subiuPeloServico = r.status === 0;
+        registrar(subiuPeloServico ? "Servidor subindo pelo servico codariafood.service." : "systemctl restart codariafood.service falhou; subindo direto pelo atalho.");
+      }
+    } catch { }
+  }
+  if (!subiuPeloServico) {
+    const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
+      cwd: raiz,
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+      env: process.env,
+    });
+    filho.on("error", (erro) => registrar(`ERRO ao subir o servidor pelo atalho: ${erro.message}`));
+    filho.unref();
+  }
 
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {

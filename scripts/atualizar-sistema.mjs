@@ -145,7 +145,44 @@ async function aguardarBuild(buildEsperado, limiteMs = 90000) {
   return false;
 }
 
-function subirServidor(raiz, dados) {
+// Como o servidor novo sobe depois da troca. No Linux ele NAO pode nascer
+// filho solto do atualizador: o atualizador roda numa unidade transitoria
+// do systemd (systemd-run) e, quando ele termina, o systemd encerra o grupo
+// inteiro -- o servidor novo respondia, a tela mostrava "atualizado" e
+// segundos depois caia (banner "servidor local nao respondeu", F5 na tela
+// sem conexao, so voltava forcando fechar e abrir). Servidor tem que subir
+// pelo servico codariafood.service (Restart=on-failure) ou, sem servico,
+// numa unidade transitoria propria, fora do grupo do atualizador.
+export function planoSubidaServidor({ plataforma = process.platform, raiz, unidadeServico = "" } = {}) {
+  if (plataforma !== "linux") return { modo: "direto" };
+  const iniciar = path.join(raiz, "scripts", "iniciar.mjs");
+  if (unidadeServico && unidadeServico.replace(/\\/g, "/").includes(iniciar.replace(/\\/g, "/"))) return { modo: "servico" };
+  return { modo: "unidade-propria" };
+}
+
+function subirServidor(raiz, dados, registrar = (m) => registrarEm(dados, m)) {
+  if (process.platform === "linux") {
+    let unidadeServico = "";
+    try {
+      const cat = spawnSync("systemctl", ["--user", "cat", "codariafood.service"], { encoding: "utf8", timeout: 10000 });
+      if (cat.status === 0) unidadeServico = String(cat.stdout || "");
+    } catch { }
+    const plano = planoSubidaServidor({ raiz, unidadeServico });
+    if (plano.modo === "servico") {
+      const r = spawnSync("systemctl", ["--user", "restart", "codariafood.service"], { encoding: "utf8", timeout: 30000 });
+      registrar(r.status === 0
+        ? "Atualização: servidor novo subindo pelo serviço codariafood.service (fora do grupo do atualizador, com reinício automático se cair)."
+        : `Atualização: systemctl restart codariafood.service falhou (${String(r.stderr || r.error?.message || r.status).trim().slice(0, 200)}); subindo em unidade própria.`);
+      if (r.status === 0) return;
+    }
+    const unidade = `codariafood-servidor-${Date.now()}`;
+    const r = spawnSync("systemd-run", ["--user", "--collect", "--quiet", `--unit=${unidade}`, `--working-directory=${raiz}`, `--setenv=CODARIAFOOD_DATA_DIR=${dados}`, process.execPath, path.join(raiz, "scripts", "iniciar.mjs")], { encoding: "utf8", timeout: 15000 });
+    if (r.status === 0) {
+      registrar(`Atualização: servidor novo subindo em unidade própria ${unidade} (fora do grupo do atualizador).`);
+      return;
+    }
+    registrar(`Atualização: systemd-run falhou (${String(r.stderr || r.error?.message || r.status).trim().slice(0, 200)}); subindo direto como último recurso.`);
+  }
   const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
     cwd: raiz, stdio: "ignore", detached: true, windowsHide: true,
     env: { ...process.env, CODARIAFOOD_DATA_DIR: dados },
@@ -291,7 +328,7 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Reaplicando as regras de firewall TCP 3100/UDP 3101 e subindo a versão nova.");
     garantirRegrasFirewall({ dados, registrar });
     if (!naoSubir) {
-      subirServidor(raiz, dados);
+      subirServidor(raiz, dados, registrar);
       if (!(await aguardarBuild(String(manifesto.build_id)))) throw new Error("A versão nova não respondeu com o build esperado");
     }
   } catch (erro) {
@@ -305,14 +342,14 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
         if (!PRESERVAR.has(nome)) rmSync(path.join(raiz, nome), { recursive: true, force: true });
       }
       moverEntradas(anterior, raiz);
-      if (!naoSubir) { subirServidor(raiz, dados); voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false; }
+      if (!naoSubir) { subirServidor(raiz, dados, registrar); voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false; }
     } else if (!naoSubir) {
       // Falhou antes de trocar (ex.: nao encerrou o servidor antigo): a
       // instalacao esta intacta. So sobe de novo se ninguem respondeu,
       // para nao duplicar supervisor com o servidor antigo ainda no ar.
       voltou = buildAtual ? await aguardarBuild(buildAtual, 5000) : false;
       if (!voltou) {
-        subirServidor(raiz, dados);
+        subirServidor(raiz, dados, registrar);
         voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false;
       }
     }

@@ -29,5 +29,5 @@
     "test:restauracao": "node scripts/testar-restauracao-troca-pc.mjs",
     "test:espelho": "node scripts/testar-espelho-tabelas.mjs"
   },
-  "version": "0.3.17"
+  "version": "0.3.18"
 }

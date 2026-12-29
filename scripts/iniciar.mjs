@@ -133,7 +133,7 @@ function subirFilho() {
     reinicios.push(agoraMs);
     if (reinicios.length > 10) {
       registrar("Servidor caiu muitas vezes seguidas; parando de reiniciar para nao entrar em loop. Veja este log e abra o CodariaFood de novo pelo atalho.");
-      process.exit(codigo ?? 1);
+      process.exit(codigo && codigo !== 0 ? codigo : 1);
     }
     const esperaMs = Math.min(15000, 1000 * reinicios.length);
     registrar(`Reiniciando o servidor sozinho em ${Math.round(esperaMs / 1000)}s (tentativa ${reinicios.length}); dados e operacao ficam guardados.`);
