@@ -1,8 +1,8 @@
 {
-  "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.17",
-  "build_id": "0.3.17-20261229184335-2cb6561b",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1757657489107830/83xe47a9ycaqx16n5z817rr7/codariafood-0.3.17.tar.gz",
-  "sha256": "7f900aa70ea3c5e61fd32d5838a1b3a133ba0f09e111e2f933c6c335630c46ce",
-  "notas": "Mesa sem itens fecha e volta livre no caixa e no garcom, sem pagamento. Sessao nao cai por um 401 isolado: a tela reconfere antes de pedir senha e registra o ocorrido nos logs. Area com quantidade 0 nao gera mesa (sem mesa fantasma 21), area desligada nao aparece no garcom e caixa/garcom contam as mesmas mesas. Numero de mesa inexistente digitado no caixa fica vermelho e Enter nao abre. Pagamento pelo garcom igual ao PDV (dinheiro, credito, debito, Pix, partes e troco); o caixa so confere: sem dinheiro confere e confirma, com dinheiro informa o valor entregue pelo garcom e confirma com troco ou diferenca registrada. App do garcom 1.0.7 dentro do pacote."
+    "build_id": "0.3.18-20261229190038-d07e0217",
+    "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
+    "notas": "Recuperacao pos-atualizacao: o servidor novo sobe fora do grupo do atualizador, o banner de servidor sem resposta some sozinho quando o caixa volta e o F5 nao fica preso na tela sem conexao, sem forcar fechamento. Painel de pagamento do garcom sem corte no celular, formas em grade 2x2. Restaurar a copia completa (reserva) ou das tabelas nao pede primeiro uso: nome e configuracoes voltam da copia, antes e depois de reiniciar. Copia na nuvem numa tela so, sem rolagem, copias paginadas de 4 em 4; chave de acesso e senha mestre fora da operacao normal, so no Suporte Codaria atras da senha mestre. App do garcom 1.0.7 dentro do pacote.",
+    "pacote_url": "https://muse.ai/files/1467864823082948/29787032947631190/xcffacum49lewi0nsbkxx766/codariafood-0.3.18.tar.gz",
+    "sha256": "560d4a272e8af67c8df3868b7f78498be1eb338d3ad67c654c6131349baa287a",
+    "versao": "0.3.18"
 }
