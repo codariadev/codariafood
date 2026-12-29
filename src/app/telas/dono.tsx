@@ -512,7 +512,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <h2 style={{ margin: "0 0 4px" }}>{configSecao === "dinheiro" ? "Dinheiro" : configSecao === "equipe" ? "Equipe e avisos" : configSecao === "codaria" ? "Só a Codaria" : "Meu restaurante"}</h2>
             <p style={{ color: "#9ca3af", margin: 0 }}>{configSecao === "codaria" ? "Assinatura, cópia na nuvem e backup. O sensível fica separado aqui, com senha mestre da Codaria onde precisa." : "Toque num cartão para ajustar. O selo mostra como está hoje."}</p>
           </div>
-          <div className="acao-grade">
+          <div className="acao-grade config-grade">
             {configSecao === "restaurante" && cartaoAcao("config-estabelecimento", "Estabelecimento", "Nome que aparece nas telas e na comanda", config.nome_estabelecimento || "CodariaFood")}
             {configSecao === "restaurante" && cartaoAcao("config-mesas", "Mesas e áreas", "Numeração das áreas interna e externa")}
             {configSecao === "dinheiro" && cartaoAcao("config-pagamento", "Pagamento e checkout", "Onde o cliente paga e quem fecha a mesa")}

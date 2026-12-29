@@ -291,6 +291,6 @@ Se a instalação antiga estiver travando a atualização, com arquivo em uso ou
 
 ## Configurações com submenu e áreas de mesas
 
-No desktop do dono, **Configurações** abre um submenu na barra lateral: **Meu restaurante**, **Dinheiro**, **Equipe e avisos** e **Só a Codaria** (assinatura, cópia na nuvem e backup, com o sensível separado). Cada assunto mostra só os cartões dele, com o estado atual no selo.
+No desktop do dono, **Configurações** abre um submenu na barra lateral: **Meu restaurante**, **Dinheiro**, **Equipe e avisos** e **Só a Codaria** (assinatura, cópia na nuvem e backup, com o sensível separado). Cada assunto mostra só os cartões dele, um em cima do outro, com o estado atual no selo.
 
 Em **Configurações → Meu restaurante → Mesas e áreas**, cada área tem **Usar esta área?**: restaurante só com mesas internas ou só externas desliga a outra. Área desligada some da operação e do garçom, mas mesas e histórico ficam guardados e dá para religar. Com mesa aberta na área, o sistema avisa quais são e não desliga; pelo menos uma área precisa ficar ligada. No primeiro uso guiado, quantidade zero numa área também desliga aquela área.
