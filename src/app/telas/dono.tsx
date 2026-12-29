@@ -63,20 +63,34 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       } catch { }
     };
     conferir();
-    const t = setInterval(conferir, 30 * 60 * 1000);
-    return () => { ativo = false; clearInterval(t); };
+    const t = setInterval(conferir, 5 * 60 * 1000);
+    const aoVoltar = () => { if (!document.hidden) conferir(); };
+    window.addEventListener("focus", aoVoltar);
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => { ativo = false; clearInterval(t); window.removeEventListener("focus", aoVoltar); document.removeEventListener("visibilitychange", aoVoltar); };
   }, [dono]);
   useEffect(() => {
     if (!atualizando) return;
-    const t = setInterval(async () => {
+    const buildAntes = String(atualizacao?.build_atual || "");
+    let caiu = false;
+    let encerrado = false;
+    const conferir = async () => {
       try {
-        const r = await fetch("/api/atualizacao?status=1", { cache: "no-store" });
-        const d = await r.json();
+        const r = await fetch("/api/login", { cache: "no-store", signal: AbortSignal.timeout(2000) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d?.build_id && buildAntes && String(d.build_id) !== buildAntes) { encerrado = true; window.location.reload(); return; }
+        if (caiu && r.ok && d?.sistema === "codariafood") { encerrado = true; window.location.reload(); return; }
+      } catch { caiu = true; }
+      try {
+        const r = await fetch("/api/atualizacao?status=1", { cache: "no-store", signal: AbortSignal.timeout(2000) });
+        const d = await r.json().catch(() => ({}));
         if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual }));
-        if (d?.status?.estado === "concluida") { clearInterval(t); window.location.reload(); }
-        if (d?.status?.estado === "erro") { clearInterval(t); setAtualizando(false); }
-      } catch { }
-    }, 3000);
+        if (d?.status?.estado === "concluida") { encerrado = true; window.location.reload(); }
+        if (d?.status?.estado === "erro") { encerrado = true; setAtualizando(false); }
+      } catch { caiu = true; }
+    };
+    conferir();
+    const t = setInterval(() => { if (!encerrado) conferir(); }, 1500);
     return () => clearInterval(t);
   }, [atualizando]);
   const [qrApp, setQrApp] = useState<{ apk: string; pwa: string; versaoApk: string; enderecoCaixa: string; apkDisponivel: boolean }>({ apk: "", pwa: "", versaoApk: "", enderecoCaixa: "", apkDisponivel: true });

@@ -4,6 +4,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
+import { garantirRegrasFirewall } from "./firewall.mjs";
 
 export const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
 const PRESERVAR = new Set(["data", ".env.local", ".atualizacao"]);
@@ -36,10 +37,10 @@ export function manifestoUrl(raiz, dados) {
 }
 
 export async function buscarManifesto(url) {
-  let resposta = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+  const semCache = (endereco) => `${endereco}${endereco.includes("?") ? "&" : "?"}t=${Date.now()}`;
+  let resposta = await fetch(semCache(url), { signal: AbortSignal.timeout(15000), cache: "no-store" });
   if (!resposta.ok && url.includes("/main/atualizacao.json")) {
-    // Antes do merge da branch de atualizacao, o manifesto vive nela.
-    resposta = await fetch(url.replace("/main/", "/fix/windows-descoberta-caixa/"), { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+    resposta = await fetch(semCache(url.replace("/main/", "/fix/windows-descoberta-caixa/")), { signal: AbortSignal.timeout(15000), cache: "no-store" });
   }
   if (!resposta.ok) throw new Error(`O canal de atualização respondeu ${resposta.status}`);
   const m = await resposta.json();
@@ -137,7 +138,7 @@ function moverEntradas(origem, destino, { preservar = false } = {}) {
 
 function extrair(arquivo, destino) {
   mkdirSync(destino, { recursive: true });
-  const tar = spawnSync("tar", ["-xzf", arquivo, "-C", destino], { encoding: "utf8", timeout: 180000 });
+  const tar = spawnSync("tar", ["-xzf", arquivo, "-C", destino], { encoding: "utf8", windowsHide: true, timeout: 180000 });
   if (tar.status !== 0) throw new Error(`Não consegui descompactar o pacote baixado: ${String(tar.stderr || tar.error?.message || "").slice(0, 300)}`);
   const entradas = readdirSync(destino);
   if (entradas.length === 1 && statSync(path.join(destino, entradas[0])).isDirectory()) return path.join(destino, entradas[0]);
@@ -226,7 +227,8 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     moverEntradas(raiz, anterior, { preservar: true });
     moverEntradas(novaRaiz, raiz);
     if (forcarFalhaAposTroca) throw new Error("Falha simulada depois da troca (teste de rollback)");
-    registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Subindo a versão nova.");
+    registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Reaplicando as regras de firewall TCP 3100/UDP 3101 e subindo a versão nova.");
+    garantirRegrasFirewall({ dados, registrar });
     if (!naoSubir) {
       subirServidor(raiz, dados);
       if (!(await aguardarBuild(String(manifesto.build_id)))) throw new Error("A versão nova não respondeu com o build esperado");
