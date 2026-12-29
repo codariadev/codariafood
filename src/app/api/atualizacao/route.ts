@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
@@ -65,6 +65,13 @@ export async function GET(req: NextRequest) {
     const m = await resposta.json();
     const disponivel = compararVersoes(String(m.versao || "0"), versaoAtual) > 0 ||
       (String(m.versao || "") === versaoAtual && String(m.build_id || "") !== buildAtual && buildAtual !== "desenvolvimento");
+    if (base.status?.estado === "pronta") {
+      try {
+        const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
+        const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
+        if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) base.status = { ...base.status, detalhe: `Atualização ${base.status.versao_nova || ""} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` };
+      } catch { }
+    }
     return NextResponse.json({
       ...base,
       verificou: true,
@@ -77,6 +84,13 @@ export async function GET(req: NextRequest) {
     });
   } catch (erro) {
     registrarLogRemoto("aviso", "caixa", "atualizacao_verificacao_falhou", erro instanceof Error ? erro.message : "Não consegui verificar atualização", { versao_atual: versaoAtual }, { janelaDedupeMs: 30 * 60000 });
+    if (base.status?.estado === "pronta") {
+      try {
+        const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
+        const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
+        if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) base.status = { ...base.status, detalhe: `Atualização ${base.status.versao_nova || ""} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` };
+      } catch { }
+    }
     return NextResponse.json({
       ...base,
       verificou: false,
@@ -117,6 +131,15 @@ export async function POST(req: NextRequest) {
     "const filho = spawn(process.execPath, args, { cwd: process.env.CODARIAFOOD_ATUALIZADOR_CWD, stdio: 'ignore', detached: true, windowsHide: true, env: process.env });",
     "filho.unref();",
   ].join("\n");
+  const argsAtualizador = [path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()];
+  // No Linux o servidor roda dentro do servico systemd do CodariaFood.
+  // Filho comum fica no mesmo grupo do servico: ao parar o servico para
+  // trocar os arquivos, o systemd encerra o atualizador junto e a tela
+  // volta para o botao em loop. Unidade transitoria propria escapa disso.
+  if (process.platform === "linux") {
+    const unidade = spawnSync("systemd-run", ["--user", "--collect", "--quiet", `--unit=codariafood-atualizacao-${Date.now()}`, `--working-directory=${pasta}`, process.execPath, ...argsAtualizador], { encoding: "utf8", timeout: 15000, env: { ...process.env, CODARIAFOOD_ATUALIZACAO_MANUAL: "1" } });
+    if (unidade.status === 0) return NextResponse.json({ iniciada: true, detalhe: "Atualização iniciada. O sistema vai baixar, trocar os arquivos sem tocar nos dados e reabrir na versão nova." });
+  }
   const filho = spawn(process.execPath, ["-e", lancador], {
     cwd: pasta,
     stdio: "ignore",
@@ -126,7 +149,7 @@ export async function POST(req: NextRequest) {
       ...process.env,
       CODARIAFOOD_ATUALIZACAO_MANUAL: "1",
       CODARIAFOOD_ATUALIZADOR_CWD: pasta,
-      CODARIAFOOD_ATUALIZADOR_ARGS: JSON.stringify([path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()]),
+      CODARIAFOOD_ATUALIZADOR_ARGS: JSON.stringify(argsAtualizador),
     },
   });
   filho.unref();
