@@ -51,8 +51,51 @@
 <script>
   const chave = "codariafood_endereco_caixa";
   const chaveDiagnostico = "codariafood_diagnostico_conexao";
-  const versaoApp = "1.0.8";
-  const versionCodeApp = 9;
+  const versaoApp = "1.0.9";
+  const versionCodeApp = 10;
+  const chamadasNativas = new Map();
+  let proximaChamadaNativa = Math.floor(Math.random() * 100000000) + 100000000;
+  function pluginDisponivel(nome) {
+    return !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[nome]);
+  }
+  async function chamarPlugin(nome, metodo, opcoes) {
+    for (let tentativa = 0; tentativa < 30; tentativa++) {
+      if (window.Capacitor && typeof window.Capacitor.nativePromise === "function") {
+        return window.Capacitor.nativePromise(nome, metodo, opcoes || {});
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!window.androidBridge || typeof window.androidBridge.postMessage !== "function") {
+      throw new Error("A ponte do app não respondeu. Feche e abra o app de novo; se continuar, baixe a versão nova pelo QR do painel do dono.");
+    }
+    if (!window.Capacitor) window.Capacitor = { Plugins: {} };
+    if (typeof window.Capacitor.fromNative !== "function") {
+      window.Capacitor.fromNative = (resultado) => {
+        const chamada = chamadasNativas.get(String(resultado && resultado.callbackId));
+        if (!chamada) return;
+        chamadasNativas.delete(String(resultado.callbackId));
+        if (resultado.success) chamada.resolve(resultado.data || {});
+        else chamada.reject(new Error(String((resultado.error && resultado.error.message) || "O app não conseguiu concluir a ação.")));
+      };
+    }
+    const callbackId = String(++proximaChamadaNativa);
+    return new Promise((resolve, reject) => {
+      const relogio = setTimeout(() => {
+        chamadasNativas.delete(callbackId);
+        reject(new Error("O app demorou para responder. Tente de novo."));
+      }, 180000);
+      chamadasNativas.set(callbackId, {
+        resolve: (valor) => { clearTimeout(relogio); resolve(valor); },
+        reject: (falha) => { clearTimeout(relogio); reject(falha); }
+      });
+      window.androidBridge.postMessage(JSON.stringify({
+        callbackId: callbackId,
+        pluginId: nome,
+        methodName: metodo,
+        options: opcoes || {}
+      }));
+    });
+  }
   const campo = document.getElementById("endereco");
   const erro = document.getElementById("erro");
   const status = document.getElementById("status");
@@ -196,8 +239,7 @@
     } catch { }
   }
   async function conferirAtualizacao(endereco) {
-    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AtualizadorApk;
-    if (!plugin) return null;
+    if (!pluginDisponivel("AtualizadorApk") && !window.androidBridge) return null;
     try {
       const controle = new AbortController();
       const relogio = setTimeout(() => controle.abort(), 4000);
@@ -233,8 +275,7 @@
   }
   async function atualizarAgora() {
     if (!atualizacaoPendente) return;
-    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AtualizadorApk;
-    if (!plugin) {
+    if (!pluginDisponivel("AtualizadorApk") && !window.androidBridge) {
       erro.textContent = "Atualização automática só funciona dentro do app instalado. Baixe pelo QR do painel do dono.";
       return;
     }
@@ -243,7 +284,7 @@
     erro.textContent = "";
     status.textContent = "Baixando a versão nova do caixa...";
     try {
-      const resultado = await plugin.baixarEInstalar({
+      const resultado = await chamarPlugin("AtualizadorApk", "baixarEInstalar", {
         url: atualizacaoPendente.endereco + "/api/apk-garcom",
         sha256: String(atualizacaoPendente.info.sha256 || "")
       });
@@ -302,15 +343,14 @@
     erro.textContent = "";
     lista.innerHTML = "";
     status.textContent = "Procurando o caixa na rede...";
-    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DescobertaCaixa;
-    if (!plugin) {
+    if (!pluginDisponivel("DescobertaCaixa") && !window.androidBridge) {
       registrarDiagnostico("aviso", "descoberta", "Procura automática indisponível fora do app instalado", { caixas_encontrados: 0, motivo: "plugin_indisponivel" });
       status.textContent = "";
       erro.textContent = "A procura automática só funciona dentro do app instalado. Use o endereço manual.";
       return [];
     }
     try {
-      const resultado = await plugin.procurar({ tempoMs: 9000 });
+      const resultado = await chamarPlugin("DescobertaCaixa", "procurar", { tempoMs: 9000 });
       const caixas = resultado.caixas || [];
       const diagnostico = resultado.diagnostico || {};
       registrarDiagnostico(caixas.length ? "info" : "aviso", "descoberta", caixas.length ? "Procura automática encontrou caixa(s)" : "Procura automática não encontrou nenhum caixa", {
