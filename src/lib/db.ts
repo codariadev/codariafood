@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS pedidos_conflito (id INTEGER PRIMARY KEY, cliente_uui
 CREATE TABLE IF NOT EXISTS tablets_mesa (mesa_numero INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, vinculado_por INTEGER REFERENCES usuarios(id), vinculado_em TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sincronia_fila (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, conteudo TEXT NOT NULL, criado_em TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, ultimo_erro TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sincronia_registro (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, enviado_em TEXT NOT NULL, detalhe TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS sincronia_espelho_estado (tabela TEXT NOT NULL, id_local INTEGER NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(tabela,id_local));
 `);
 function adicionarColuna(tabela: string, coluna: string, tipo: string) {
   const colunas = new Set((db.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name));
@@ -492,6 +493,7 @@ export function estado(usuario: Usuario) {
     restauracao_disponivel: configBruta.sincronia_restauracao_decisao === "aguardando" && Boolean(configBruta.sincronia_restauracao_de),
     restauracao_aguardando: configBruta.sincronia_restauracao_decisao === "aguardando",
     restauracao_de: configBruta.sincronia_restauracao_de || "",
+    espelho_erro: configBruta.sincronia_espelho_erro || "",
     registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
   };
   const pagamentos = {

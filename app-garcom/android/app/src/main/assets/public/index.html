@@ -51,8 +51,8 @@
 <script>
   const chave = "codariafood_endereco_caixa";
   const chaveDiagnostico = "codariafood_diagnostico_conexao";
-  const versaoApp = "1.0.6";
-  const versionCodeApp = 7;
+  const versaoApp = "1.0.7";
+  const versionCodeApp = 8;
   const campo = document.getElementById("endereco");
   const erro = document.getElementById("erro");
   const status = document.getElementById("status");
@@ -309,13 +309,14 @@
       return [];
     }
     try {
-      const resultado = await plugin.procurar({ tempoMs: 4500 });
+      const resultado = await plugin.procurar({ tempoMs: 9000 });
       const caixas = resultado.caixas || [];
       const diagnostico = resultado.diagnostico || {};
       registrarDiagnostico(caixas.length ? "info" : "aviso", "descoberta", caixas.length ? "Procura automática encontrou caixa(s)" : "Procura automática não encontrou nenhum caixa", {
         caixas_encontrados: caixas.length,
         broadcasts_enviados: Number(diagnostico.broadcastsEnviados || 0),
         pacotes_recebidos: Number(diagnostico.pacotesRecebidos || 0),
+        hosts_testados: Number(diagnostico.hostsTestados || 0),
         erro_plugin: String(diagnostico.erro || "").slice(0, 200)
       });
       if (caixas.length === 1) {

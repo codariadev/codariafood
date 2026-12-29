@@ -4,6 +4,7 @@ import { conferirSenha, configValor, criarComanda, db, dentroDoLimitePublico, re
 import { avisar } from "@/lib/eventos";
 import { somenteDigitos } from "@/lib/telefone";
 import { bloqueioAssinatura } from "@/lib/assinatura";
+import { agendarSincroniaAposAcao } from "@/lib/sincronia";
 
 const erro = (mensagem: string, status = 400) => NextResponse.json({ erro: mensagem }, { status });
 const texto = (v: unknown, max = 80) => String(v || "").trim().slice(0, max);
@@ -105,6 +106,7 @@ export async function POST(req: NextRequest) {
       criarComanda(numero, self.id, agoraIso);
       registrar("mesa_aberta_self_service", self.id, `Mesa ${numero} aberta pelo cliente no tablet self-service: ${nome} · ${telefone}`);
       avisar("abrir_mesa", "Self-service");
+      agendarSincroniaAposAcao();
       return NextResponse.json(estadoTablet(numero));
     }
 
@@ -197,6 +199,7 @@ export async function POST(req: NextRequest) {
         db.exec("COMMIT");
         registrar("pedido_self_service", self.id, `Pedido ${pedidoId} self-service da mesa ${numero} (${mesa.cliente_nome || "cliente"})`);
         avisar("criar_pedido", "Self-service");
+        agendarSincroniaAposAcao();
         return NextResponse.json({ ...estadoTablet(numero), pedido_id: pedidoId });
       } catch (e) {
         db.exec("ROLLBACK");
@@ -209,6 +212,7 @@ export async function POST(req: NextRequest) {
       db.prepare("UPDATE mesas SET chamado_garcom_em=? WHERE numero=?").run(agoraIso, numero);
       registrar("chamado_garcom", self.id, `Cliente da mesa ${numero} (${mesa.cliente_nome || "self-service"}) chamou o garçom pelo tablet`);
       avisar("chamado_garcom", "Self-service");
+      agendarSincroniaAposAcao();
       return NextResponse.json(estadoTablet(numero));
     }
 
@@ -221,6 +225,7 @@ export async function POST(req: NextRequest) {
         .run(self.id, agoraIso, total, numero);
       registrar("mesa_fechada_self_service", self.id, `Mesa ${numero} fechada pelo cliente no tablet (${mesa.cliente_nome || "self-service"} · ${mesa.cliente_telefone || ""}), aguardando pagamento no PDV`);
       avisar("mesa_fechada_self_service", "Self-service");
+      agendarSincroniaAposAcao();
       return NextResponse.json(estadoTablet(numero));
     }
 

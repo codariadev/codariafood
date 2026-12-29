@@ -13,6 +13,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
+  const [confirmarRestauracaoTabelas, setConfirmarRestauracaoTabelas] = useState(false);
   const [copiasNuvem, setCopiasNuvem] = useState<any[] | null>(null);
   const [copiaEscolhida, setCopiaEscolhida] = useState("");
   const [carregandoCopias, setCarregandoCopias] = useState(false);
@@ -624,7 +625,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <label className="rotulo">Garçom pode fechar a mesa depois de receber?</label>
           <select value={config.fechamento_garcom} onChange={(e) => setConfig({ ...config, fechamento_garcom: e.target.value })}>
-            <option value="nao">Não, só o caixa fecha</option>
+            <option value="nao">Não, garçom recebe na mesa e só o caixa fecha depois</option>
             <option value="sim">Sim, e o caixa confirma quando receber a comanda ou o dinheiro</option>
           </select>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
@@ -804,6 +805,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {estado.sincronia?.ultima ? ` · último envio às ${hora(estado.sincronia.ultima)}` : ""}
           </p>
           {estado.sincronia?.erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fca5a5" }}>{estado.sincronia.erro}</p>}
+          {estado.sincronia?.espelho_erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fde68a" }}>Tabelas do restaurante aguardando envio: {estado.sincronia.espelho_erro}. Eventos e cópia completa seguem normais.</p>}
           {estado.sincronia?.restauracao_disponivel && <p style={{ color: "#fde68a", fontWeight: 800 }}>Este computador é novo e há uma cópia do restaurante guardada na nuvem{estado.sincronia.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado para não sobrescrever essa cópia. Restaure a cópia abaixo ou confirme começar do zero neste computador.</p>}
           {estado.sincronia?.versao_nova && <p style={{ color: "#a78bfa", fontWeight: 800 }}>Tem versão nova do sistema: {estado.sincronia.versao_nova}. Fale com a Codaria para atualizar fora do horário de pico.</p>}
           <label className="rotulo" style={{ marginTop: 0 }}>Enviar cópia para a nuvem?</label>
@@ -839,7 +841,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar</button>
             <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); setSenhaMestre(""); setNovaSenhaMestre(""); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
-            {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia da nuvem</button> : <>
+            {!confirmarRestauracaoTabelas ? <button onClick={() => setConfirmarRestauracaoTabelas(true)}>Restaurar das tabelas</button> : <>
+              <span style={{ alignSelf: "center", fontWeight: 700 }}>Restaurar das tabelas do banco dedicado? Equipe, mesas abertas, pedidos e financeiro voltam como estavam; os dados atuais ficam em backup e vale ao reiniciar. A equipe volta com o mesmo PIN/senha.</span>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_tabelas_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Tabelas baixadas: reinicie o sistema para valer; a equipe entra com o mesmo PIN/senha"); if (dados) setConfirmarRestauracaoTabelas(false); }}>Sim, restaurar das tabelas</button>
+              <button className="secundario" onClick={() => setConfirmarRestauracaoTabelas(false)}>Cancelar</button>
+            </>}
+            {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia completa (reserva)</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
               <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
               <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
@@ -852,7 +859,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </div>
           {estado.sincronia?.registros?.length > 0 && <div style={{ marginTop: 16 }}>
             <strong>Últimos envios</strong>
-            {estado.sincronia.registros.map((r: any, i: number) => <p key={i} style={{ color: "#9ca3af", margin: "4px 0" }}>{hora(r.enviado_em)} · {r.tipo === "snapshot" ? "Cópia completa dos dados" : "Registros novos"}{r.detalhe ? ` · ${r.detalhe}` : ""}</p>)}
+            {estado.sincronia.registros.map((r: any, i: number) => <p key={i} style={{ color: "#9ca3af", margin: "4px 0" }}>{hora(r.enviado_em)} · {r.tipo === "snapshot" ? "Cópia completa dos dados" : r.tipo === "espelho" ? "Tabelas do restaurante" : "Registros novos"}{r.detalhe ? ` · ${r.detalhe}` : ""}</p>)}
           </div>}
         </div>, 760)}
         {modal === "config-backup" && janela("Backup automático", <div>
