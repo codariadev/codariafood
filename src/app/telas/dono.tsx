@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatarTelefone, mascaraIdentificador, mascaraTelefone } from "@/lib/telefone";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
+  const { configSecao, abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -179,7 +179,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     <h2 style={{ marginTop: 0 }}>{garcom ? "Mesas abertas" : "Mesas"}</h2>
     {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as mesas abertas, incluindo checkout e aguardando limpeza ou liberação, indiferente de quem abriu.</p>}
     {mesasVisiveis.length === 0 && <p>Nenhuma mesa aberta no momento.</p>}
-    {estado.areas.filter((area: any) => area.nome !== "Balcão / retirada" && area.nome !== "Entrega").map((area: any) => {
+    {estado.areas.filter((area: any) => area.ativa !== 0 && area.nome !== "Balcão / retirada" && area.nome !== "Entrega").map((area: any) => {
       const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
       if (!mesas.length) return null;
       return <div key={area.id} style={{ marginTop: 18 }}>
@@ -199,7 +199,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     {garcom && <details style={{ marginTop: 22 }}>
       <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-        {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo === "mesa").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+        {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo === "mesa" && m.area_ativa !== 0).map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await agir({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
       </div>
     </details>}
   </section>
@@ -508,25 +508,29 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <p style={{ color: "#64748b", fontSize: 13, margin: "12px 0 0" }}>Remover só desativa o login: pedidos, entregas e repasses antigos continuam no histórico. Dono e caixa entram com usuário e senha; garçom e cozinha podem seguir no PIN rápido.</p>
         </section>}
         {aba === "config" && <div className="painel-secao">
+          <div>
+            <h2 style={{ margin: "0 0 4px" }}>{configSecao === "dinheiro" ? "Dinheiro" : configSecao === "equipe" ? "Equipe e avisos" : configSecao === "codaria" ? "Só a Codaria" : "Meu restaurante"}</h2>
+            <p style={{ color: "#9ca3af", margin: 0 }}>{configSecao === "codaria" ? "Assinatura, cópia na nuvem e backup. O sensível fica separado aqui, com senha mestre da Codaria onde precisa." : "Toque num cartão para ajustar. O selo mostra como está hoje."}</p>
+          </div>
           <div className="acao-grade">
-            {cartaoAcao("config-estabelecimento", "Estabelecimento", "Nome que aparece nas telas e na comanda", config.nome_estabelecimento || "CodariaFood")}
-            {cartaoAcao("config-mesas", "Mesas e áreas", "Numeração das áreas interna e externa")}
-            {cartaoAcao("config-pagamento", "Pagamento e checkout", "Onde o cliente paga e quem fecha a mesa")}
-            {cartaoAcao("config-repasse", "Repasse dos garçons", "Porcentagem, divisão e limites por garçom", `${config.repasse_percentual || 0}%`)}
-            {cartaoAcao("config-estoque", "Estoque", "Controlar quantidade dos itens ou não", config.controla_estoque === "sim" ? "Ligado" : "Desligado")}
-            {cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
-            {cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
-            {cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
-            {cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
-            {cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
-            {cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
-            {cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
-            {cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
-            <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
+            {configSecao === "restaurante" && cartaoAcao("config-estabelecimento", "Estabelecimento", "Nome que aparece nas telas e na comanda", config.nome_estabelecimento || "CodariaFood")}
+            {configSecao === "restaurante" && cartaoAcao("config-mesas", "Mesas e áreas", "Numeração das áreas interna e externa")}
+            {configSecao === "dinheiro" && cartaoAcao("config-pagamento", "Pagamento e checkout", "Onde o cliente paga e quem fecha a mesa")}
+            {configSecao === "dinheiro" && cartaoAcao("config-repasse", "Repasse dos garçons", "Porcentagem, divisão e limites por garçom", `${config.repasse_percentual || 0}%`)}
+            {configSecao === "restaurante" && cartaoAcao("config-estoque", "Estoque", "Controlar quantidade dos itens ou não", config.controla_estoque === "sim" ? "Ligado" : "Desligado")}
+            {configSecao === "equipe" && cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
+            {configSecao === "dinheiro" && cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
+            {configSecao === "equipe" && cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
+            {configSecao === "codaria" && cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
+            {configSecao === "equipe" && cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
+            {configSecao === "codaria" && cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
+            {configSecao === "restaurante" && cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
+            {configSecao === "codaria" && cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
+            {configSecao === "restaurante" && <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
               <strong>Primeiro uso guiado</strong>
               <span>Nome, mesas, cardápio e acesso do dono, passo a passo</span>
-            </button>
+            </button>}
           </div>
         </div>}
         {modal === "caixa" && janela("Caixa do turno", secaoCaixa, 980)}
@@ -579,12 +583,14 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 560)}
         {modal === "config-mesas" && janela("Mesas e áreas", <div>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35.</p>
+          <p style={{ color: "#9ca3af", marginTop: 0 }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35. Restaurante só com área interna ou só externa: desligue a outra em "Usar esta área".</p>
           {areas.filter((area: any) => area.nome !== "Balcão / retirada" && area.nome !== "Entrega").map((area: any) => { const indice = areas.findIndex((a: any) => a.id === area.id); return ( <div key={area.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, alignItems: "end", marginTop: 14 }}>
             <label>Nome da área<input value={area.nome} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, nome: e.target.value } : a))} /></label>
             <label>Primeiro número<input inputMode="numeric" value={area.numero_inicial} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, numero_inicial: e.target.value } : a))} /></label>
             <label>Quantidade de mesas<input inputMode="numeric" value={area.quantidade} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, quantidade: e.target.value } : a))} /></label>
-            <button onClick={() => agir({ acao: "salvar_area", ...area }, `Área ${area.nome} atualizada`)}>Salvar área</button>
+            <label>Usar esta área?<select value={area.ativa === 0 ? "nao" : "sim"} onChange={(e) => setAreas(areas.map((a: any, i: number) => i === indice ? { ...a, ativa: e.target.value === "sim" ? 1 : 0 } : a))}><option value="sim">Sim, aparece na operação</option><option value="nao">Não, desligar esta área</option></select></label>
+            <button onClick={() => agir({ acao: "salvar_area", ...area }, area.ativa === 0 ? `Área ${area.nome} desligada` : `Área ${area.nome} atualizada`)}>Salvar área</button>
+            {area.ativa === 0 && <p style={{ gridColumn: "1 / -1", color: "#fde68a", margin: 0 }}>Área desligada some da operação e do garçom, mas as mesas e o histórico ficam guardados. Para voltar, ligue aqui de novo. Se houver mesa aberta nela, o sistema avisa e não desliga.</p>}
           </div>); })}
         </div>, 860)}
         {modal === "config-pagamento" && janela("Pagamento e checkout", <div>

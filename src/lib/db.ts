@@ -62,6 +62,7 @@ adicionarColuna("itens", "estoque_minimo", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("itens", "vai_cozinha", "INTEGER NOT NULL DEFAULT 1");
 adicionarColuna("pedido_itens", "vai_cozinha", "INTEGER NOT NULL DEFAULT 1");
 const colunasMesasTipo = new Set((db.prepare("PRAGMA table_info(mesas)").all() as { name: string }[]).map((c) => c.name));
+adicionarColuna("areas", "ativa", "INTEGER NOT NULL DEFAULT 1");
 adicionarColuna("mesas", "tipo", "TEXT NOT NULL DEFAULT 'mesa'");
 adicionarColuna("mesas", "cliente_nome", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("usuarios", "login", "TEXT");
@@ -468,7 +469,7 @@ export function estado(usuario: Usuario) {
     return { usuario, areas: [], mesas: [], categorias: [], itens: [], config, usuarios: [], pedidos: daCozinha };
   }
   const areas = db.prepare("SELECT * FROM areas ORDER BY id").all();
-  const mesas = db.prepare("SELECT m.*, a.nome AS area, u.nome AS aberta_por_nome, cu.nome AS checkout_por_nome, ccu.nome AS checkout_confirmado_por_nome, lu.nome AS liberada_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por LEFT JOIN usuarios cu ON cu.id=m.checkout_por LEFT JOIN usuarios ccu ON ccu.id=m.checkout_confirmado_por LEFT JOIN usuarios lu ON lu.id=m.liberada_por ORDER BY m.numero").all() as any[];
+  const mesas = db.prepare("SELECT m.*, a.nome AS area, a.ativa AS area_ativa, u.nome AS aberta_por_nome, cu.nome AS checkout_por_nome, ccu.nome AS checkout_confirmado_por_nome, lu.nome AS liberada_por_nome FROM mesas m JOIN areas a ON a.id=m.area_id LEFT JOIN usuarios u ON u.id=m.aberta_por LEFT JOIN usuarios cu ON cu.id=m.checkout_por LEFT JOIN usuarios ccu ON ccu.id=m.checkout_confirmado_por LEFT JOIN usuarios lu ON lu.id=m.liberada_por ORDER BY m.numero").all() as any[];
   for (const mesa of mesas) {
     const daMesa = pedidos.filter((p) => p.mesa_numero === mesa.numero && (!mesa.aberta_em || p.feito_em >= mesa.aberta_em));
     mesa.couvert_total_centavos = (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0);
