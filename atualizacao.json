@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.9",
-  "build_id": "0.3.9-20261229124455-55a3bb49",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1652445496112196/zy49pmyqs007am7dh6li9f50/codariafood-0.3.9.tar.gz",
-  "sha256": "4fe1ad696932fc521aa6e066c00ac5884f778fe41c7965ac59d6ffb073c0f063",
-  "notas": "App do garcom se atualiza pelo caixa a partir da 1.0.6 (pacote segue com APK 1.0.4 dentro), primeira definicao da senha mestre explicada com recuperacao local, Enviar agora forca copia completa e loga o destino, troca de PC sem sobrescrever a copia guardada e restauracao preservando chave/instalacao novas, botoes de tela cheia e zoom guardado no desktop."
+  "versao": "0.3.10",
+  "build_id": "0.3.10-20261229133931-24d4220a",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1828461434935748/3osogtj5tb6u4vqoz57y6fsp/codariafood-0.3.10.tar.gz",
+  "sha256": "637b98a998bba282241a663dc544204aad5e72dd322ffad0852e1cf6e3a58b81",
+  "notas": "Restauracao escolhendo a copia guardada por data/instalacao/tamanho, caixa novo oferece restaurar antes do primeiro uso, dado antigo nunca apagado automaticamente e avisos legiveis com fundo solido. Pacote segue com APK 1.0.4 dentro."
 }
