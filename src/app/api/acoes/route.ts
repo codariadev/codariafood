@@ -337,7 +337,7 @@ export async function POST(req: NextRequest) {
         if (mesa.estado !== "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} não está aberta para checkout`);
         if (usuario.papel === "garcom") {
           const cfg = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes WHERE chave IN ('pagamento_modo','fechamento_garcom')").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
-          if (cfg.pagamento_modo !== "mesa" || cfg.fechamento_garcom !== "sim") return erro(`Checkout ${referenciaComanda(numero, mesa.tipo)} é no caixa, conforme a configuração do dono`, 403);
+          if (cfg.pagamento_modo !== "mesa") return erro(`Checkout ${referenciaComanda(numero, mesa.tipo)} é no caixa, conforme a configuração do dono`, 403);
         }
         const pendentes = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE mesa_numero=? AND estado<>'entregue' AND feito_em>=?").get(numero, mesa.aberta_em) as { n: number };
         if (pendentes.n > 0 && mesa.tipo === "mesa") return erro(`Mesa ${numero} tem ${pendentes.n} pedido(s) ainda não entregue(s); checkout bloqueado`);
@@ -346,7 +346,7 @@ export async function POST(req: NextRequest) {
         marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
         if (usuario.papel === "garcom") {
           db.prepare("UPDATE mesas SET estado='checkout',checkout_por=?,checkout_em=?,checkout_total_centavos=? WHERE numero=?").run(usuario.id, agoraIso, total.total, numero);
-          registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}, aguardando confirmação do caixa`);
+          registrar("mesa_checkout", usuario.id, `Pagamento recebido na mesa por ${usuario.nome} (${referenciaComanda(numero, mesa.tipo)}), aguardando o caixa fechar`);
         } else {
           db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, total.total, usuario.id, agoraIso, numero);
           registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
