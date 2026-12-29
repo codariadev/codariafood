@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.13",
-  "build_id": "0.3.13-20261229152848-9d0bb7bb",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1867431807808932/k8td7izanlkrlfwqv11sfjs3/codariafood-0.3.13.tar.gz",
-  "sha256": "50ffafcd798a02a3bfc6c50e9414d24cf53581daa8b7ce32e038a39e0573192c",
-  "notas": "Botoes da sidebar todos do mesmo tamanho. Atualizacao sem loop: no Linux o atualizador roda fora do servico do Food, a tela nao recarrega em ciclo e o aviso diz o motivo quando a atualizacao adia (mesa ou pedido aberto). Pacote segue com APK 1.0.4 dentro."
+  "versao": "0.3.14",
+  "build_id": "0.3.14-20261229173502-90c971ad",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1874046956969756/4bhxk3qh44veqful37ttibyg/codariafood-0.3.14.tar.gz",
+  "sha256": "9acf06f94cc114be5002a0e3ad4b3de0f184764fca6a403de1db1fc758bab56a",
+  "notas": "Espelho em tabelas no banco dedicado com restauracao por tabelas (snapshot vira reserva), equipe e mesas abertas voltam. Garcom recebe na mesa mesmo com so o caixa fechando. App do garcom 1.0.7 com descoberta automatica reforcada, inclusive primeiro acesso sem endereco salvo."
 }
