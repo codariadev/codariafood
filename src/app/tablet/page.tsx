@@ -164,18 +164,18 @@ export default function TabletMesa() {
       </header>
 
       <div style={{ maxWidth: 980, margin: "16px auto 0", display: "grid", gap: 14 }}>
-        {semConexao && <section className="cartao" role="alert" style={{ borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.12)" }}>
+        {semConexao && <section className="cartao" role="alert" style={{ borderColor: "rgba(248,113,113,.8)", background: "#450a0a" }}>
           <strong style={{ color: "#fca5a5", fontSize: 20 }}>Sem conexão com o caixa</strong>
           <p style={{ color: "#fecaca", margin: "6px 0 0", fontWeight: 700 }}>Pedido lançado agora fica guardado neste tablet e a cozinha ainda não recebeu. Quando a conexão voltar, ele envia sozinho.</p>
         </section>}
-        {fila.length > 0 && <section className="cartao" role="alert" style={{ borderColor: "rgba(245,158,11,.8)", background: "rgba(245,158,11,.12)" }}>
+        {fila.length > 0 && <section className="cartao" role="alert" style={{ borderColor: "rgba(245,158,11,.8)", background: "#451a03" }}>
           <strong style={{ color: "#fde68a", fontSize: 20 }}>⏳ {fila.length} pedido(s) aguardando confirmação</strong>
           <p style={{ color: "#fef3c7", margin: "6px 0 0", fontWeight: 700 }}>Ainda não chegou na cozinha. Não feche esta tela; assim que a conexão voltar, envia automaticamente.</p>
           {fila.map((item) => <div key={item.cliente_uuid} style={{ marginTop: 8 }}>{item.itens.map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}{item.erro ? <span style={{ color: "#fca5a5", fontWeight: 800 }}> · {item.erro}</span> : null}</div>)}
           <button style={{ marginTop: 12 }} onClick={sincronizarFila}>Tentar enviar agora</button>
         </section>}
-        {aviso && <section className="cartao" style={{ borderColor: "rgba(52,211,153,.7)", background: "rgba(52,211,153,.10)" }}><strong style={{ color: "#6ee7b7", fontSize: 19 }}>{aviso}</strong></section>}
-        {erro && <section className="cartao" role="alert" style={{ borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.10)" }}><strong style={{ color: "#fca5a5", fontSize: 19 }}>{erro}</strong></section>}
+        {aviso && <section className="cartao" style={{ borderColor: "rgba(52,211,153,.7)", background: "#052e22" }}><strong style={{ color: "#6ee7b7", fontSize: 19 }}>{aviso}</strong></section>}
+        {erro && <section className="cartao" role="alert" style={{ borderColor: "rgba(248,113,113,.8)", background: "#450a0a" }}><strong style={{ color: "#fca5a5", fontSize: 19 }}>{erro}</strong></section>}
 
         {!token && <section className="cartao">
           <h2 style={{ marginTop: 0 }}>Tablet não vinculado</h2>

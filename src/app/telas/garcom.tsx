@@ -21,13 +21,13 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
               return <div key={area.id} style={{ marginTop: 18 }}>
                 <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
                 <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.aguardando_pagamento_pdv ? "mesa-piscando-pdv" : mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
+                  {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.aguardando_pagamento_pdv ? "mesa-piscando-pdv" : mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "#92400e" : mesa.estado === "checkout" ? "#9a3412" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
                     {nomeMesa(mesa)}<br />
                     <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadoNome(mesa.estado, mesa.tipo)} · ${reais(mesa.total_centavos || 0)}`}</small>
                     {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
             {mesa.cliente_nome && mesa.estado !== "livre" && <><br /><small style={{ fontWeight: 800 }}>{mesa.cliente_nome}{mesa.cliente_telefone ? ` · ${mesa.cliente_telefone}` : ""}</small></>}
             {mesa.aguardando_pagamento_pdv === 1 && <><br /><small style={{ fontWeight: 900 }}>💳 Fechada pelo cliente · pagar no PDV</small></>}
-            {mesa.chamado_garcom_em && <><br /><small style={{ fontWeight: 900, color: "#fde68a" }}>🔔 Chamou o garçom</small></>}
+            {mesa.chamado_garcom_em && <><br /><small style={{ fontWeight: 900, color: "#fde68a", background: "#451a03", borderRadius: 999, padding: "2px 10px" }}>🔔 Chamou o garçom</small></>}
                   </button>)}
                 </div>
               </div>;
