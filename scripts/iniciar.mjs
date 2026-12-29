@@ -47,8 +47,23 @@ try {
 } catch { }
 if (!buildId) buildId = "desenvolvimento";
 
-// Atualização silenciosa: se há versão preparada, aplica antes de operar.
-// Se falhar, o atualizador volta sozinho para a anterior e seguimos abrindo.
+// Instancia unica ANTES de qualquer troca de arquivo: se outro CodariaFood
+// ja responde na 3100 (servico + atalho), este iniciador sai sem tocar em
+// nada. Aplicar a pendente com o servidor vivo trocava arquivo debaixo
+// dele e o supervisor reiniciava o filho no meio da troca (loop).
+try {
+  const resposta = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
+  const dados = await resposta.json().catch(() => ({}));
+  if (resposta.ok && (dados.sistema === "codariafood" || "nome_estabelecimento" in dados)) {
+    registrar(`Ja ha um CodariaFood respondendo na porta 3100 (build ${dados.build_id || "sem identificacao"}); este iniciador sai sem disputar a porta e sem trocar arquivos. Atualizacao preparada aplica no Atualizar agora ou ao encerrar e reabrir pelo atalho.`);
+    process.exit(0);
+  }
+} catch { }
+
+// Atualização silenciosa: se há versão preparada, aplica antes de operar,
+// mesmo com mesa/pedido guardado aberto no banco (servidor desligado e o
+// momento seguro; dados ficam na pasta data). Se falhar, o atualizador
+// volta sozinho para a anterior e seguimos abrindo.
 if (pacotePronto && existsSync(path.join(raiz, ".atualizacao", "pendente.json"))) {
   try {
     const pastaAtualizador = path.join(pastaDados, "atualizacoes");
@@ -125,18 +140,6 @@ function subirFilho() {
     setTimeout(() => { if (!encerrando) subirFilho(); }, esperaMs);
   });
 }
-// Instancia unica: se outro CodariaFood ja responde na 3100 (tarefa
-// agendada + atalho + atualizador subindo de novo), este iniciador sai
-// sem disputar a porta. Sem isto, dois servidores brigavam pela 3100
-// com EADDRINUSE e o supervisor reiniciava em loop.
-try {
-  const resposta = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
-  const dados = await resposta.json().catch(() => ({}));
-  if (resposta.ok && (dados.sistema === "codariafood" || "nome_estabelecimento" in dados)) {
-    registrar(`Ja ha um CodariaFood respondendo na porta 3100 (build ${dados.build_id || "sem identificacao"}); este iniciador sai sem disputar a porta.`);
-    process.exit(0);
-  }
-} catch { }
 subirFilho();
 
 let anuncio = null;

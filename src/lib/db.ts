@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "node:crypto";
-import { mkdirSync, unlinkSync, existsSync, renameSync } from "node:fs";
+import { mkdirSync, unlinkSync, existsSync, renameSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
@@ -268,14 +268,38 @@ export function donoUsaPinPadrao() {
   return donos.some((u) => conferirPin("1000", u.pin_hash));
 }
 
-const segredo = process.env.SESSION_SECRET || "codariafood-local-troque-esta-chave";
+// Segredo da sessao mora na pasta data (fora da troca da atualizacao) e e
+// lido daqui, nao so do ambiente: subir pelo atalho, pelo servico ou direto
+// pelo server.js usa a MESMA chave. Antes, lancador diferente = segredo
+// diferente = todo mundo deslogado no F5/reabertura.
+function segredoDaSessao() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  const arquivo = path.join(dir, ".chave-sessao");
+  try {
+    const guardado = readFileSync(arquivo, "utf8").trim();
+    if (guardado) return guardado;
+  } catch { }
+  const novo = randomBytes(32).toString("hex");
+  try {
+    writeFileSync(arquivo, novo, { mode: 0o600, flag: "wx" });
+    return novo;
+  } catch {
+    try {
+      const guardado = readFileSync(arquivo, "utf8").trim();
+      if (guardado) return guardado;
+    } catch { }
+    return novo;
+  }
+}
+const segredo = segredoDaSessao();
+export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000;
 export function criarSessao(usuario: Usuario, metodo = "pin") {
-  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
 export function criarSessaoPainelGarcom() {
-  const corpo = Buffer.from(JSON.stringify({ id: 0, metodo: "ponto_fixo", exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+  const corpo = Buffer.from(JSON.stringify({ id: 0, metodo: "ponto_fixo", exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
@@ -283,7 +307,7 @@ const sessoesRevogadas = new Set<string>();
 export function criarSessaoCozinhaDerivada(origem: Usuario) {
   const cozinha = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE ativo=1 AND papel='cozinha' ORDER BY id LIMIT 1").get() as Usuario | undefined;
   if (!cozinha) return null;
-  const corpo = Buffer.from(JSON.stringify({ id: cozinha.id, metodo: "cozinha_derivada", origem_id: origem.id, jti: randomBytes(16).toString("hex"), exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
+  const corpo = Buffer.from(JSON.stringify({ id: cozinha.id, metodo: "cozinha_derivada", origem_id: origem.id, jti: randomBytes(16).toString("hex"), exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
@@ -327,6 +351,21 @@ export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
     const usuario = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario | undefined;
     return usuario ? { ...usuario, metodo: dados.metodo || "pin" } : null;
   } catch { return null; }
+}
+// Renovacao deslizante: sessao em uso nao vence no meio do turno nem no F5.
+// Token valido com menos de metade da vida ganha um novo de 12h; sessao
+// parada continua vencendo em 12h e Sair continua deslogando na hora.
+export function renovarSessaoSePreciso(cookie: string | undefined): string | null {
+  if (!cookie || !usuarioDaSessao(cookie)) return null;
+  try {
+    const dados = JSON.parse(Buffer.from(cookie.split(".")[0], "base64url").toString());
+    if (dados.metodo === "cozinha_derivada") return null;
+    if (Number(dados.exp || 0) - Date.now() > DURACAO_SESSAO_MS / 2) return null;
+    const corpo = Buffer.from(JSON.stringify({ ...dados, exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
+    return `${corpo}.${createHmac("sha256", segredo).update(corpo).digest("base64url")}`;
+  } catch {
+    return null;
+  }
 }
 export const rotasTesteAtivas = () => process.env.CODARIAFOOD_ROTAS_TESTE === "1";
 export const papeisDaRota: Record<string, Papel[]> = {

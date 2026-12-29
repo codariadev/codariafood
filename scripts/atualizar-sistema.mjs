@@ -64,19 +64,47 @@ function gravarStatus(dados, status) {
 }
 
 
-export function operacaoAberta(dados) {
+export function detalhesOperacaoAberta(dados) {
   try {
     const { DatabaseSync } = process.getBuiltinModule ? process.getBuiltinModule("node:sqlite") : {};
-    if (!DatabaseSync) return false;
+    if (!DatabaseSync) return { mesas: 0, pedidos: 0, aberta: false };
     const arquivo = path.join(dados, "codariafood.db");
-    if (!existsSync(arquivo)) return false;
+    if (!existsSync(arquivo)) return { mesas: 0, pedidos: 0, aberta: false };
     const banco = new DatabaseSync(arquivo, { readOnly: true });
     try {
-      const mesas = banco.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get();
-      const pedidos = banco.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get();
-      return Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0;
+      const mesas = Number(banco.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get()?.n || 0);
+      const pedidos = Number(banco.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get()?.n || 0);
+      return { mesas, pedidos, aberta: mesas > 0 || pedidos > 0 };
     } finally { banco.close(); }
-  } catch { return false; }
+  } catch { return { mesas: 0, pedidos: 0, aberta: false }; }
+}
+
+export function operacaoAberta(dados) {
+  return detalhesOperacaoAberta(dados).aberta;
+}
+
+export function textoOperacaoAberta({ mesas, pedidos }) {
+  const partes = [];
+  if (mesas > 0) partes.push(`${mesas} mesa(s)/comanda(s) aberta(s)`);
+  if (pedidos > 0) partes.push(`${pedidos} pedido(s) em andamento`);
+  return partes.join(" e ");
+}
+
+// Copia de seguranca do banco antes da troca de arquivos. Nunca apaga
+// copia antiga (regra do dono): cada atualizacao gera um arquivo novo.
+export function backupAntesDaTroca(dados, versaoNova, registrar) {
+  const arquivo = path.join(dados, "codariafood.db");
+  if (!existsSync(arquivo)) return "";
+  const pasta = path.join(dados, "backups");
+  mkdirSync(pasta, { recursive: true });
+  const carimbo = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const destino = path.join(pasta, `antes-atualizacao-${versaoNova}-${carimbo}.db`);
+  const { DatabaseSync } = process.getBuiltinModule ? process.getBuiltinModule("node:sqlite") : {};
+  if (!DatabaseSync) throw new Error("node:sqlite indisponivel para o backup pre-atualizacao");
+  const banco = new DatabaseSync(arquivo, { readOnly: true });
+  try { banco.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`); } finally { banco.close(); }
+  registrar(`Atualização: cópia de segurança do banco antes da troca em ${destino} (mesas e pedidos preservados; cópias antigas nunca são apagadas).`);
+  return destino;
 }
 
 function arquivoPendente(raiz) { return path.join(raiz, ".atualizacao", "pendente.json"); }
@@ -100,6 +128,7 @@ export function motivoSimples(erro) {
   if (/descompactar|tar/i.test(texto)) return "O pacote baixado não abriu neste computador e nada foi alterado. Tento de novo na próxima abertura.";
   if (/build esperado|não respondeu/i.test(texto)) return "A versão nova não abriu neste computador, então voltei para a anterior, sem perder dados.";
   if (/EBUSY|em uso|locked/i.test(texto)) return "Algum arquivo do sistema estava em uso durante a troca. Feche o CodariaFood e abra de novo pelo atalho.";
+  if (/backup|VACUUM|antes-atualizacao/i.test(texto)) return "Não consegui fazer a cópia de segurança do banco antes de atualizar, então não troquei nada. Confira o espaço livre em disco e toque em Atualizar agora de novo.";
   return "Não consegui atualizar agora. O sistema segue na versão atual, sem perder dados, e tento de novo na próxima abertura.";
 }
 
@@ -145,11 +174,27 @@ function extrair(arquivo, destino) {
   return destino;
 }
 
-export async function atualizar({ raiz, dados, url, registrar = (m) => registrarEm(dados, m), forcarFalhaAposTroca = false, somentePreparar = false, naoSubir = false, usarPreparada = false }) {
+function stagingPreparado(raiz, buildEsperado) {
+  const staging = path.join(raiz, ".atualizacao", "nova");
+  if (!existsSync(staging)) return "";
+  const entradas = readdirSync(staging);
+  const novaRaiz = entradas.length === 1 && statSync(path.join(staging, entradas[0])).isDirectory() ? path.join(staging, entradas[0]) : staging;
+  try {
+    const pacote = JSON.parse(readFileSync(path.join(novaRaiz, "pacote-pronto.json"), "utf8"));
+    if (String(pacote.build_id) === String(buildEsperado) && existsSync(path.join(novaRaiz, "server.js"))) return novaRaiz;
+  } catch { }
+  return "";
+}
+
+export async function atualizar({ raiz, dados, url, registrar = (m) => registrarEm(dados, m), forcarFalhaAposTroca = false, somentePreparar = false, naoSubir = false, usarPreparada = false, permitirOperacaoAberta = false }) {
   const status = (estado, detalhe, extra = {}) => gravarStatus(dados, { estado, detalhe, ...extra });
   status("verificando", "Verificando se há versão nova");
-  const pendenteInicial = usarPreparada ? lerPendente(raiz) : null;
-  const manifesto = pendenteInicial
+  // Pacote ja baixado e conferido (preparar em segundo plano) e reaproveitado
+  // tambem no clique manual: baixar de novo so atrasava e parecia loop.
+  // Se o staging estiver incompleto, busca o manifesto de verdade e baixa.
+  const pendenteExistente = lerPendente(raiz);
+  const pendenteInicial = pendenteExistente && stagingPreparado(raiz, pendenteExistente.build_id) ? pendenteExistente : null;
+  const manifesto = pendenteInicial && usarPreparada
     ? { versao: pendenteInicial.versao, build_id: pendenteInicial.build_id, pacote_url: "", sha256: "" }
     : await buscarManifesto(url);
   let atual = {};
@@ -166,12 +211,13 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
   const arquivo = path.join(pasta, `codariafood-${manifesto.versao}.tar.gz`);
   const staging = path.join(pasta, "nova");
   const anterior = path.join(pasta, "anterior");
-  if (!pendenteInicial) rmSync(staging, { recursive: true, force: true });
+  const reaproveitar = pendenteInicial && String(pendenteInicial.build_id) === String(manifesto.build_id) ? stagingPreparado(raiz, manifesto.build_id) : "";
+  if (!reaproveitar) rmSync(staging, { recursive: true, force: true });
   mkdirSync(pasta, { recursive: true });
 
-  const entradasStaging = existsSync(staging) ? readdirSync(staging) : [];
-  let novaRaiz = entradasStaging.length === 1 && statSync(path.join(staging, entradasStaging[0])).isDirectory() ? path.join(staging, entradasStaging[0]) : staging;
-  const stagingPronto = pendenteInicial && existsSync(path.join(novaRaiz, "pacote-pronto.json")) && existsSync(path.join(novaRaiz, "server.js"));
+  let novaRaiz = reaproveitar || staging;
+  const stagingPronto = Boolean(reaproveitar);
+  if (stagingPronto) registrar(`Atualização ${manifesto.versao} já estava baixada e conferida neste caixa; reaproveitando sem baixar de novo.`);
   if (!stagingPronto) {
   status("baixando", `Baixando a versão ${manifesto.versao}`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
   registrar(`Atualização: baixando CodariaFood ${manifesto.versao} (build ${manifesto.build_id}).`);
@@ -207,19 +253,26 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     ? 0
     : pendenteAnterior?.build_id === manifesto.build_id ? Number(pendenteAnterior.tentativas || 0) : 0;
   gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas: tentativasAnteriores });
+  const operacao = detalhesOperacaoAberta(dados);
   if (somentePreparar) {
-    status("pronta", operacaoAberta(dados) ? `Atualização ${manifesto.versao} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` : `Atualização ${manifesto.versao} baixada e conferida. Ela entra sozinha na próxima abertura do sistema pelo atalho.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
-    registrar(`Atualização ${manifesto.versao} preparada em segundo plano; aplica na próxima abertura, sem interromper a operação.`);
+    status("pronta", operacao.aberta ? `Atualização ${manifesto.versao} baixada e conferida. Há ${textoOperacaoAberta(operacao)}: toque em Atualizar agora e confirme para atualizar mesmo assim (mesas e pedidos ficam guardados), ou ela entra sozinha ao encerrar e reabrir pelo atalho.` : `Atualização ${manifesto.versao} baixada e conferida. Ela entra sozinha ao encerrar e reabrir pelo atalho, ou toque em Atualizar agora.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao, operacao });
+    registrar(`Atualização ${manifesto.versao} preparada em segundo plano; aplica na próxima abertura ou no Atualizar agora confirmado pelo dono.`);
     return { atualizado: false, preparada: true, manifesto };
   }
-  if (operacaoAberta(dados)) {
-    status("pronta", `Atualização ${manifesto.versao} pronta. Há mesa ou pedido aberto, então ela entra sozinha ao fechar e reabrir o sistema.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
-    registrar("Atualização adiada: operação aberta. Nunca troca no meio do serviço.");
-    return { atualizado: false, preparada: true, aguardandoFechar: true, manifesto };
+  // Mesa/pedido aberto NAO e mais refem eterno: os dados vivem no banco
+  // local (pasta data, fora da troca) e a troca e so de codigo. Sem
+  // confirmacao do dono, adia; com confirmacao explicita, aplica com
+  // backup pre-troca e as mesas voltam exatamente como estavam.
+  if (operacao.aberta && !permitirOperacaoAberta) {
+    status("pronta", `Atualização ${manifesto.versao} pronta. Há ${textoOperacaoAberta(operacao)}: toque em Atualizar agora e confirme para atualizar mesmo assim (mesas e pedidos ficam guardados), ou ela entra sozinha ao encerrar e reabrir pelo atalho.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao, operacao });
+    registrar(`Atualização adiada sem confirmação do dono: ${textoOperacaoAberta(operacao)}.`);
+    return { atualizado: false, preparada: true, aguardandoFechar: true, operacao, manifesto };
   }
+  if (operacao.aberta) registrar(`Atualização com operação aberta confirmada pelo dono: ${textoOperacaoAberta(operacao)}. Trocando só o código; banco, mesas, pedidos e sessão ficam na pasta data.`);
   status("trocando", "Encerrando o servidor antigo e trocando os arquivos. Os dados do restaurante ficam intactos.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
   let trocaComecou = false;
   try {
+    backupAntesDaTroca(dados, manifesto.versao, registrar);
     await encerrarServidorAntigo({ raiz, motivo: "atualizacao pelo sistema", registrar });
     rmSync(anterior, { recursive: true, force: true });
     mkdirSync(anterior, { recursive: true });
@@ -262,7 +315,7 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     throw erro;
   }
   apagarPendente(raiz);
-  status("concluida", `Atualizado para a versão ${manifesto.versao}`, { versao_atual: manifesto.versao, build_id: manifesto.build_id });
+  status("concluida", `Atualizado para a versão ${manifesto.versao}`, { versao_atual: manifesto.versao, versao_nova: manifesto.versao, build_id: manifesto.build_id });
   registrar(`Atualização concluída: CodariaFood ${manifesto.versao} respondendo. Versão anterior guardada em .atualizacao/anterior para emergência.`);
   return { atualizado: true, manifesto };
 }
@@ -279,12 +332,24 @@ export async function aplicarPendenteNaAbertura({ raiz, dados, url, registrar = 
     registrar(`Atualização ${pendente.versao} já falhou ${pendente.tentativas} vezes; não tento sozinho de novo nesta versão. O dono pode tocar em Atualizar agora.`);
     return { atualizado: false, tentativasEsgotadas: true };
   }
-  if (operacaoAberta(dados)) {
-    registrar("Atualização pronta aguardando: há mesa ou pedido aberto da operação anterior; não troco no meio do serviço.");
-    return { atualizado: false, aguardandoFechar: true };
-  }
-  registrar(`Aplicando atualização preparada ${pendente.versao} antes de começar a operar.`);
-  return atualizar({ raiz, dados, url, registrar, naoSubir: true, usarPreparada: true });
+  // Na abertura o servidor ainda nao subiu: mesa/pedido "aberto" e estado
+  // guardado no banco (ex.: mesa de teste esquecida), nao servico ao vivo.
+  // Bloquear aqui prendia a atualizacao para sempre. A troca e so de
+  // codigo, com backup pre-troca, e as mesas voltam como estavam.
+  // Unico bloqueio: outro CodariaFood ja respondendo (atalho clicado com o
+  // sistema no ar) — trocar arquivo debaixo de servidor vivo e o que
+  // gerava loop/corrupcao; nesse caso quem aplica e o Atualizar agora.
+  try {
+    const r = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.sistema === "codariafood") {
+      registrar(`Atualização ${pendente.versao} pronta, mas já há um CodariaFood respondendo na porta 3100 (build ${d.build_id || "?"}); não troco arquivos com o servidor no ar. Aplica no Atualizar agora ou ao encerrar e reabrir pelo atalho.`);
+      return { atualizado: false, servidorNoAr: true };
+    }
+  } catch { }
+  const operacao = detalhesOperacaoAberta(dados);
+  registrar(`Aplicando atualização preparada ${pendente.versao} antes de começar a operar${operacao.aberta ? ` (há ${textoOperacaoAberta(operacao)} guardado(s) no banco; ficam preservados)` : ""}.`);
+  return atualizar({ raiz, dados, url, registrar, naoSubir: true, usarPreparada: true, permitirOperacaoAberta: true });
 }
 
 const executadoDireto = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -296,7 +361,7 @@ if (executadoDireto) {
     ? prepararAtualizacao({ raiz, dados, url })
     : process.argv.includes("--aplicar-pendente")
       ? aplicarPendenteNaAbertura({ raiz, dados, url })
-      : atualizar({ raiz, dados, url });
+      : atualizar({ raiz, dados, url, permitirOperacaoAberta: process.argv.includes("--permitir-operacao-aberta") || process.env.CODARIAFOOD_ATUALIZACAO_PERMITIR_OPERACAO === "1" });
   tarefa.catch((erro) => {
     registrarEm(dados, `ERRO na atualização: ${erro.message}`);
     const statusArquivo = path.join(dados, "atualizacao-status.json");

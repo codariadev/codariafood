@@ -107,6 +107,10 @@ for (const nativo of [
   rmSync(path.join(destino, nativo), { recursive: true, force: true });
 }
 const buildId = `${pacote.version}-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
+// Cache do PWA carimbado por build: versao nova invalida o cache antigo na
+// ativacao, sem chunk velho sobrevivendo a troca de arquivos.
+const swDestino = path.join(destino, "public", "sw.js");
+if (existsSync(swDestino)) writeFileSync(swDestino, readFileSync(swDestino, "utf8").replace(/codariafood-v[^\"]*/, `codariafood-${buildId}`));
 writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString(), apk_garcom_incluido: apkIncluido, apk_garcom_versao: versaoApkPacote }, null, 2) + "\n");
 console.log(`Build do pacote: ${buildId}`);
 
