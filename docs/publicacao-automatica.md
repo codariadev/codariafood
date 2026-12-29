@@ -9,7 +9,7 @@ Igual ao deploy da Vercel: publicou a versão no GitHub, todo caixa instalado en
 3. O Actions atualiza `atualizacao.json` na `main` apontando para o asset da release.
 4. Cada Food instalado lê o manifesto público em `https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json`, baixa e confere o pacote em segundo plano e aplica na próxima abertura, antes de operar. Nunca no meio do serviço com mesa ou pedido aberto. Se falhar, volta sozinho para a versão anterior e tenta de novo na abertura seguinte. O dono só vê aviso simples de que atualizou ou de que tentará de novo; o botão **Atualizar agora** continua existindo para antecipar fora do serviço.
 
-A troca é do conjunto inteiro de arquivos do sistema: a versão antiga sai inteira para `.atualizacao/anterior` e a nova entra no lugar. Arquivo obsoleto da versão antiga não fica para trás nem gera conflito. Só a pasta `data` e o `.env.local` do cliente ficam fora da troca.
+A troca é do conjunto inteiro de arquivos do sistema, com journal em `.atualizacao/journal.json` registrando cada fase: o pacote novo é validado completo antes de encerrar qualquer servidor, a versão antiga sai inteira para `.atualizacao/anterior-<data>` (nunca apagada automaticamente) e a nova entra no lugar. Arquivo obsoleto da versão antiga não fica para trás nem gera conflito. Só a pasta `data`, o `.env.local` e a `.atualizacao` do cliente ficam fora da troca. Se cair a energia no meio, a próxima abertura lê o journal, detecta a raiz parcial e restaura a anterior antes de operar.
 
 ## Publicar uma versão nova em um passo
 
@@ -67,7 +67,7 @@ Se o GitHub não oferecer permissão de workflows para o app, o workflow já pro
 
 ## Rollback
 
-- No caixa: se a versão nova não subir, o atualizador volta sozinho para a anterior guardada em `.atualizacao/anterior`, sem apagar dados, e tenta de novo na próxima abertura (até 3 tentativas; depois desiste daquela versão e segue operando).
+- No caixa: se a versão nova não subir ou não confirmar o health na abertura, o sistema volta sozinho para a anterior guardada em `.atualizacao/anterior-<data>`, guardando o código que falhou em `.atualizacao/falhou-<data>`, sem apagar dados, e tenta de novo na próxima abertura (até 3 tentativas; depois desiste daquela versão e segue operando).
 - Na publicação: para segurar uma versão ruim, edite `atualizacao.json` na `main` de volta para a versão anterior (URL e SHA-256 da release dela). Os caixas param de oferecer a versão ruim; quem já atualizou e está operando não é rebaixado automaticamente.
 
 ## Link temporário da 0.3.1

@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PORTA = 3100;
+const PORTA = (() => { const porta = Number(process.env.CODARIAFOOD_PORTA || 3100); return Number.isInteger(porta) && porta > 0 && porta < 65536 ? porta : 3100; })();
 
 function limparTexto(valor) {
   return String(valor || "")
@@ -45,7 +45,7 @@ function processosWindows() {
   const comando = [
     "$ErrorActionPreference='SilentlyContinue'",
     ...(process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA ? [] : ["try { Stop-ScheduledTask -TaskName 'CodariaFood' -ErrorAction SilentlyContinue } catch {}"]),
-    "$ouvintes=@(Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)",
+    "$ouvintes=@(Get-NetTCPConnection -LocalPort " + PORTA + " -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)",
     "$processos=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(node|next)(\\.exe)?$' -or $_.CommandLine -match 'codariafood|scripts[\\\\/]iniciar\\.mjs|server\\.js' } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; nome=[string]$_.Name; comando=[string]$_.CommandLine; ouvinte=($ouvintes -contains $_.ProcessId) } })",
     "if ($processos.Count -eq 0) { '[]' } else { $processos | ConvertTo-Json -Compress }",
   ].join("; ");
@@ -66,10 +66,10 @@ function processosWindows() {
 function processosLinux() {
   if (!process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA) { try { spawnSync("systemctl", ["--user", "stop", "codariafood.service"], { stdio: "ignore", timeout: 10000 }); } catch { } }
   const ouvintes = new Set();
-  const ss = spawnSync("ss", ["-ltnp", "sport = :3100"], { encoding: "utf8", timeout: 10000 });
+  const ss = spawnSync("ss", ["-ltnp", `sport = :${PORTA}`], { encoding: "utf8", timeout: 10000 });
   for (const trecho of String(ss.stdout || "").matchAll(/pid=(\d+)/g)) ouvintes.add(Number(trecho[1]));
   if (!ouvintes.size) {
-    const lsof = spawnSync("lsof", ["-tiTCP:3100", "-sTCP:LISTEN"], { encoding: "utf8", timeout: 10000 });
+    const lsof = spawnSync("lsof", [`-tiTCP:${PORTA}`, "-sTCP:LISTEN"], { encoding: "utf8", timeout: 10000 });
     for (const linha of String(lsof.stdout || "").split(/\s+/)) {
       const pid = Number(linha);
       if (pid) ouvintes.add(pid);
@@ -109,10 +109,10 @@ function ehServidorFood(processo, raiz, servidorEhFood, ancestrais = new Set()) 
   if (!ehNodeOuNext) return false;
 
   const raizNormalizada = String(raiz || "").replace(/\\/g, "/").toLowerCase();
-  if (comando.includes("scripts/iniciar.mjs")) return true;
+  if (comando.includes("scripts/iniciar.mjs") && ((raizNormalizada && comando.includes(raizNormalizada)) || comando.includes("codariafood"))) return true;
   if (comando.includes("codariafood") && (comando.includes("server.js") || comando.includes("next") || comando.includes("iniciar.mjs"))) return true;
   if (raizNormalizada && comando.includes(raizNormalizada) && (comando.includes("server.js") || comando.includes("next"))) return true;
-  if ((comando.includes("next start") || comando.includes("next-server") || comando.includes("next/dist/bin/next")) && /(?:-p|--port)[ =]?3100\b/.test(comando)) return true;
+  if ((comando.includes("next start") || comando.includes("next-server") || comando.includes("next/dist/bin/next")) && new RegExp(`(?:-p|--port)[ =]?${PORTA}\\b`).test(comando)) return true;
   if (processo.ouvinte && servidorEhFood) return true;
   return false;
 }
@@ -195,19 +195,34 @@ export async function encerrarServidorAntigo({ raiz, motivo = "atualizacao", reg
       candidatos = processos.filter((processo) => processo.ouvinte && processo.pid !== process.pid
         && !(process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA && ancestrais.has(processo.pid)));
     }
+    if (candidatos.length) {
+      const porPid = new Map(processos.map((processo) => [processo.pid, processo]));
+      const idsCandidatos = new Set(candidatos.map((processo) => processo.pid));
+      for (const candidato of [...candidatos]) {
+        let pai = porPid.get(candidato.ppid);
+        while (pai && !idsCandidatos.has(pai.pid)) {
+          const comandoPai = String(pai.comando || "").replace(/\\/g, "/").toLowerCase();
+          if (!comandoPai.includes("scripts/iniciar.mjs")) break;
+          if (process.env.CODARIAFOOD_ATUALIZACAO_NA_ABERTURA && ancestrais.has(pai.pid)) break;
+          candidatos.push(pai);
+          idsCandidatos.add(pai.pid);
+          pai = porPid.get(pai.ppid);
+        }
+      }
+    }
     const ouvintes = processos.filter((processo) => processo.ouvinte);
 
     if (!candidatos.length) {
       if (!servidor.respondendo && !ouvintes.length) {
-        log("Nenhum servidor antigo do CodariaFood estava de pe; porta 3100 livre.");
+        log(`Nenhum servidor antigo do CodariaFood estava de pe; porta ${PORTA} livre.`);
         return { encerrados: [], portaLivre: true };
       }
       if (servidor.respondendo && !servidor.ehFood) {
-        ultimoErro = "A porta 3100 esta ocupada por outro programa, nao pelo CodariaFood. Feche esse programa ou libere a porta e rode de novo.";
+        ultimoErro = `A porta ${PORTA} esta ocupada por outro programa, nao pelo CodariaFood. Feche esse programa ou libere a porta e rode de novo.`;
       } else if (servidor.ehFood) {
-        ultimoErro = "O CodariaFood antigo responde na porta 3100, mas nao consegui identificar o processo para encerrar. Rode como administrador e tente de novo.";
+        ultimoErro = `O CodariaFood antigo responde na porta ${PORTA}, mas nao consegui identificar o processo para encerrar. Rode como administrador e tente de novo.`;
       } else {
-        ultimoErro = "A porta 3100 continua ocupada e nao consegui confirmar que e o CodariaFood. Rode como administrador e tente de novo.";
+        ultimoErro = `A porta ${PORTA} continua ocupada e nao consegui confirmar que e o CodariaFood. Rode como administrador e tente de novo.`;
       }
       log(`ERRO: ${ultimoErro}`);
       throw new Error(ultimoErro);
@@ -225,7 +240,7 @@ export async function encerrarServidorAntigo({ raiz, motivo = "atualizacao", reg
     const processosDepois = listarProcessos();
     const restantes = processosDepois.filter((processo) => ehServidorFood(processo, raizResolvida, depois.ehFood, ancestraisDoProcessoAtual(processosDepois)));
     if (!depois.respondendo && !restantes.length) {
-      log(`Servidor antigo encerrado forcadamente (${arvore.length} processo(s)); porta 3100 livre.`);
+      log(`Servidor antigo encerrado forcadamente (${arvore.length} processo(s)); porta ${PORTA} livre.`);
       return { encerrados: arvore.map((p) => p.pid), portaLivre: true };
     }
     ultimoErro = `Ainda ha servidor antigo do CodariaFood de pe apos a tentativa ${tentativa}.`;

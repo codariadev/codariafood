@@ -9,13 +9,25 @@ async function entrar(pin) {
   afirmar(r.ok, `login com PIN ${pin} (${dados.usuario?.nome || dados.erro})`);
   return { cookie: r.headers.get("set-cookie").split(";")[0], usuario: dados.usuario };
 }
+const cookiesRenovados = new Map();
+function cookieAtual(cookie) {
+  let atual = cookie;
+  while (cookiesRenovados.has(atual)) atual = cookiesRenovados.get(atual);
+  return atual;
+}
+function adotarCookieRenovado(cookie, resposta) {
+  const novo = resposta.headers.get("set-cookie")?.split(";")[0];
+  if (novo && novo.includes("codariafood_sessao=") && novo !== cookieAtual(cookie)) cookiesRenovados.set(cookieAtual(cookie), novo);
+}
 async function estado(cookie) {
-  const r = await fetch(`${base}/api/estado`, { headers: { Cookie: cookie } });
+  const r = await fetch(`${base}/api/estado`, { headers: { Cookie: cookieAtual(cookie) } });
+  adotarCookieRenovado(cookie, r);
   afirmar(r.ok, "carregar estado logado");
   return r.json();
 }
 async function agir(cookie, corpo, esperado = 200) {
-  const r = await fetch(`${base}/api/acoes`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(corpo) });
+  const r = await fetch(`${base}/api/acoes`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookieAtual(cookie) }, body: JSON.stringify(corpo) });
+  adotarCookieRenovado(cookie, r);
   const dados = await r.json();
   afirmar(r.status === esperado, `${corpo.acao} retornou ${r.status}${dados.erro ? `: ${dados.erro}` : ""}`);
   return dados;
@@ -395,7 +407,7 @@ await agir(painel.cookie, { acao: "entregar_pedido", pedido_id: pedidoPainel.id,
 estadoPainelMesa = await agir(painel.cookie, { acao: "entregar_pedido", pedido_id: pedidoPainel.id, pin_garcom: "4002" });
 const entreguePainel = estadoPainelMesa.pedidos.find((p) => p.id === pedidoPainel.id);
 afirmar(entreguePainel.estado === "entregue" && entreguePainel.entregue_por_nome === "Garçom 2", "entrega no painel grava quem entregou pelo PIN");
-await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 4 });
+await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 4, formas: [{ forma: "pix", valor_centavos: xis.preco_centavos }] });
 await agir(painel.cookie, { acao: "liberar_mesa", numero: 4, pin_garcom: "4001" });
 const garcom2Id = (await estado(dono.cookie)).usuarios.find((u) => u.nome === "Garçom 2").id;
 await agir(dono.cookie, { acao: "salvar_usuario", id: garcom2Id, nome: "Garçom 2", papel: "garcom", pin: "", login: "garcom2@email.com", senha: "garcom456", ativo: true });
@@ -410,7 +422,8 @@ const configInstalador = (await estado(dono.cookie)).config;
 afirmar(configInstalador.backup_automatico === "sim" && configInstalador.backup_retencao_dias === "14" && configInstalador.primeiro_uso_concluido === "sim", "backup automático e primeiro uso configuráveis pelo dono");
 const backupManual = await agir(dono.cookie, { acao: "backup_agora" });
 afirmar(Boolean(backupManual.backup && backupManual.backup.includes("backups-teste")), "backup manual gera arquivo na pasta configurada");
-await agir(garcom.cookie, { acao: "backup_agora" }, 403);
+await agir(garcom.cookie, { acao: "backup_agora" }, 401);
+afirmar(true, "sessão antiga do garçom cai depois que o dono troca a senha dele");
 const manifestResposta = await fetch(`${base}/manifest.webmanifest`);
 const manifest = await manifestResposta.json();
 afirmar(manifestResposta.ok && manifest.name === "CodariaFood" && manifest.display === "standalone" && manifest.icons.length >= 3, "PWA instalável com manifest e ícones");
@@ -422,7 +435,7 @@ afirmar(configApp.url_apk_garcom === "https://exemplo.invalid/codariafood-garcom
 await agir(dono.cookie, { acao: "salvar_config", config: { url_apk_garcom: "sem-endereco" } }, 400);
 const abrirSemLogin = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ abrir_cozinha: true }) });
 afirmar(abrirSemLogin.status === 403, "sem login do caixa não abre a cozinha do monitor");
-const abrirGarcom = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: garcom.cookie }, body: JSON.stringify({ abrir_cozinha: true }) });
+const abrirGarcom = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: garcomSenha.cookie }, body: JSON.stringify({ abrir_cozinha: true }) });
 afirmar(abrirGarcom.status === 403, "garçom não abre a cozinha derivada");
 const abrirCozinhaResposta = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: recepcao.cookie }, body: JSON.stringify({ abrir_cozinha: true }) });
 const cozinhaDerivada = await abrirCozinhaResposta.json();
@@ -440,8 +453,8 @@ const acaoDerivada = async (corpo, esperado = 200) => {
 await acaoDerivada({ acao: "salvar_config", config: { pagamento_modo: "mesa" } }, 403);
 await acaoDerivada({ acao: "abrir_mesa", numero: 4 }, 403);
 await acaoDerivada({ acao: "finalizar_checkout_pdv", numero: 3 }, 403);
-await agir(garcom.cookie, { acao: "abrir_mesa", numero: 5 });
-const pedidoMonitor = (await agir(garcom.cookie, { acao: "criar_pedido", numero: 5, itens: [{ item_id: xis.id, quantidade: 1 }] })).pedidos.find((p) => p.mesa_numero === 5 && p.estado === "feito");
+await agir(garcomSenha.cookie, { acao: "abrir_mesa", numero: 5 });
+const pedidoMonitor = (await agir(garcomSenha.cookie, { acao: "criar_pedido", numero: 5, itens: [{ item_id: xis.id, quantidade: 1 }] })).pedidos.find((p) => p.mesa_numero === 5 && p.estado === "feito");
 const preparoMonitor = await acaoDerivada({ acao: "iniciar_preparo", pedido_id: pedidoMonitor.id });
 afirmar(preparoMonitor.pedidos.find((p) => p.id === pedidoMonitor.id).estado === "preparo", "cozinha derivada inicia o preparo");
 const prontoMonitor = await acaoDerivada({ acao: "finalizar_pedido", pedido_id: pedidoMonitor.id });
@@ -463,7 +476,7 @@ await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 952, desco
 const checkoutEntregaPendente = await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 952, desconto_centavos: 0, acrescimo_centavos: 0, confirmou_pendente: true, formas: [{ forma: "pix", valor_centavos: xis.preco_centavos + 800 }] });
 afirmar(checkoutEntregaPendente.mesas.find((m) => m.numero === 952).estado === "limpeza", "checkout de entrega antes da entrega é aceito com confirmação consciente");
 await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 6 });
-const pedidoMesaPendente = (await agir(garcom.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] })).pedidos.find((p) => p.mesa_numero === 6 && p.estado === "feito");
+const pedidoMesaPendente = (await agir(garcomSenha.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] })).pedidos.find((p) => p.mesa_numero === 6 && p.estado === "feito");
 await agir(recepcao.cookie, { acao: "finalizar_checkout_pdv", numero: 6, desconto_centavos: 0, acrescimo_centavos: 0, confirmou_pendente: true, formas: [{ forma: "pix", valor_centavos: xis.preco_centavos }] }, 400);
 afirmar(Boolean(pedidoMesaPendente), "mesa continua bloqueando checkout com pedido não entregue");
 const { createServer } = await import("node:http");
@@ -505,7 +518,7 @@ afirmar(true, "dono sem a senha mestre nao altera codigo nem sincronia");
 const semInternet = await agir(dono.cookie, { acao: "sincronizar_agora" });
 afirmar(semInternet.sincronia_resultado.estado === "aguardando_internet" && semInternet.sincronia_resultado.pendentes > 0, "sem internet a sincronia enfileira e não bloqueia a operação");
 afirmar(!("sincronia_chave" in semInternet.config) && semInternet.config.sincronia_tem_chave === "sim", "chave da sincronia não aparece nas telas");
-await agir(garcom.cookie, { acao: "sincronizar_agora" }, 403);
+await agir(garcomSenha.cookie, { acao: "sincronizar_agora" }, 403);
 await new Promise((resolve) => nuvem.listen(portaNuvem, "127.0.0.1", resolve));
 const comInternet = await agir(dono.cookie, { acao: "sincronizar_agora" });
 afirmar(comInternet.sincronia_resultado.estado === "sincronizado" && comInternet.sincronia.pendentes === 0, "internet voltou e a fila da sincronia esvaziou");
@@ -526,7 +539,7 @@ assinaturaNuvem = { plano: "essencial", plano_nome: "Essencial", valor_centavos:
 const suspensa = await agir(dono.cookie, { acao: "sincronizar_agora" });
 afirmar(suspensa.assinatura.estado === "suspensa" && suspensa.assinatura.suspensa === true && suspensa.assinatura.plano_nome === "Essencial", "assinatura vencida há mais de 15 dias suspende igual ao SaaS");
 await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 8 }, 402);
-await agir(garcom.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] }, 402);
+await agir(garcomSenha.cookie, { acao: "criar_pedido", numero: 6, itens: [{ item_id: xis.id, quantidade: 1 }] }, 402);
 afirmar(true, "suspensa bloqueia nova comanda e novo pedido sem apagar dados");
 assinaturaNuvem = { ...assinaturaNuvem, vencimento: dataAssinatura(30), situacao: "ativa" };
 const liberada = await agir(dono.cookie, { acao: "sincronizar_agora" });
@@ -597,8 +610,8 @@ await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: 
 await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: enderecoApi, pagamentos_chave: chavePagamentosTeste }, senha_mestre: "errada" }, 403);
 const comPagamentos = await agir(dono.cookie, { acao: "salvar_config", config: { pagamentos_endereco: enderecoApi, pagamentos_chave: chavePagamentosTeste }, senha_mestre: "mestre-de-teste" });
 afirmar(comPagamentos.config.pagamentos_configurada === "sim" && comPagamentos.config.pagamentos_tem_chave === "sim" && !("pagamentos_chave" in comPagamentos.config), "endereço e chave da API central atrás da senha mestre, chave fora das telas");
-await agir(garcom.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" }, 403);
-await agir(garcom.cookie, { acao: "pagamentos_conferir" }, 403);
+await agir(garcomSenha.cookie, { acao: "pagamentos_criar_cobranca", metodo: "ambos" }, 403);
+await agir(garcomSenha.cookie, { acao: "pagamentos_conferir" }, 403);
 const suspensaApi = await agir(dono.cookie, { acao: "pagamentos_conferir" });
 afirmar(suspensaApi.assinatura.estado === "suspensa" && suspensaApi.assinatura.suspensa === true && suspensaApi.pagamentos.configurada === true, "assinatura suspensa na API central suspende o caixa");
 await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 }, 402);
@@ -697,7 +710,7 @@ afirmar(listaIndisponivel.pagamentos.cobrancas.length === 6 && Boolean(listaIndi
 await agir(recepcao.cookie, { acao: "abrir_mesa", numero: 9 });
 await agir(recepcao.cookie, { acao: "checkout_mesa", numero: 9, formas: [] });
 afirmar(true, "operação segue normal com a lista de cobranças indisponível");
-const estadoGarcomCobranca = await estado(garcom.cookie);
+const estadoGarcomCobranca = await estado(garcomSenha.cookie);
 const estadoCozinhaCobranca = await estado(cozinha.cookie);
 afirmar(!("assinatura" in estadoGarcomCobranca) && !("pagamentos" in estadoGarcomCobranca) && !("assinatura" in estadoCozinhaCobranca) && !("pagamentos" in estadoCozinhaCobranca), "garçom e cozinha não recebem assinatura nem cobrança");
 listaDisponivelApi = true;

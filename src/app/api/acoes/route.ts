@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { conferirSenha, criarComanda, db, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, modoDemo, hashSenha, marcarCheckoutComanda, regenerarComanda, registrar, resumoTurno, tokenDaComanda, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
+import { conferirSenha, criarComanda, criarSessao, db, derrubarSessoesDoUsuario, fazerBackup, dentroDoLimitePublico, estado, garcomPorPin, hashPin, modoDemo, hashSenha, marcarCheckoutComanda, origemRequisicao, pinsDeFabrica, regenerarComanda, registrar, renovarSessaoSePreciso, resumoTurno, tokenDaComanda, tokenDaRequisicao, turnoAberto, usuarioDaRequisicao, Papel, Comanda } from "@/lib/db";
 import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
@@ -46,6 +46,49 @@ function validarFormasPagamento(brutas: unknown, total: number, opcoes: { recebi
 }
 const rotuloForma = (forma: string) => ({ dinheiro: "dinheiro", cartao: "cartão", cartao_credito: "cartão de crédito", cartao_debito: "cartão de débito", pix: "Pix" } as Record<string, string>)[forma] || forma;
 const descreverFormas = (formas: { forma: string; valor_centavos: number; recebido_centavos: number | null }[]) => formas.map((f) => `${rotuloForma(f.forma)} ${f.valor_centavos} centavos${f.forma === "dinheiro" && f.recebido_centavos !== null ? ` (recebido ${f.recebido_centavos})` : ""}`).join(", ");
+function totalDaMesa(mesa: any) {
+  const base = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total, COUNT(*) AS pedidos FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(mesa.numero, mesa.aberta_em) as { total: number; pedidos: number };
+  const taxaEntrega = mesa.taxa_entrega_centavos || 0;
+  const couvert = (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0);
+  return { subtotal: base.total, pedidos: base.pedidos, taxaEntrega, couvert, total: base.total + taxaEntrega + couvert };
+}
+function gravarPagamentoCheckout(mesa: any, usuario: { id: number }, agoraIso: string, formas: { forma: string; valor_centavos: number; recebido_centavos: number | null }[], info: ReturnType<typeof totalDaMesa>) {
+  const parteDinheiro = formas.find((f) => f.forma === "dinheiro");
+  const recebido = parteDinheiro ? parteDinheiro.recebido_centavos : null;
+  const troco = parteDinheiro ? (parteDinheiro.recebido_centavos || 0) - parteDinheiro.valor_centavos : null;
+  const forma = formas.length === 0 ? "sem_pagamento" : formas.length === 1 ? formas[0].forma : "misto";
+  let pagamentoId = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const jaGravado = mesa.comanda_id ? db.prepare("SELECT id FROM pagamentos WHERE comanda_id=? ORDER BY id LIMIT 1").get(mesa.comanda_id) as { id: number } | undefined : undefined;
+    if (jaGravado) pagamentoId = jaGravado.id;
+    else {
+      const turno = turnoAberto();
+      const rp = db.prepare("INSERT INTO pagamentos(mesa_numero,comanda_id,subtotal_centavos,desconto_centavos,acrescimo_centavos,total_centavos,forma,recebido_centavos,troco_centavos,itens_adicionados,usuario_id,criado_em,turno_id,taxa_entrega_centavos,couvert_centavos) VALUES(?,?,?,0,0,?,?,?,?, '[]',?,?,?,?,?)")
+        .run(mesa.numero, mesa.comanda_id ?? null, info.subtotal, info.total, forma, recebido, troco, usuario.id, agoraIso, turno?.id ?? null, info.taxaEntrega, info.couvert);
+      pagamentoId = Number(rp.lastInsertRowid);
+      for (const parte of formas) db.prepare("INSERT INTO pagamentos_formas(pagamento_id,forma,valor_centavos,recebido_centavos) VALUES(?,?,?,?)").run(pagamentoId, parte.forma, parte.valor_centavos, parte.recebido_centavos);
+    }
+    marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
+    db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=COALESCE(checkout_por,?),checkout_em=COALESCE(checkout_em,?),checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL,checkout_formas_json='[]' WHERE numero=?")
+      .run(usuario.id, agoraIso, info.total, usuario.id, agoraIso, mesa.numero);
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
+  return { pagamentoId, forma, recebido, troco };
+}
+function conferirOuDefinirSenhaMestre(req: NextRequest, corpo: any, usuarioId: number, acaoDescricao: string) {
+  const hashMestre = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+  if (!dentroDoLimitePublico(`senha-mestre:${origemRequisicao(req)}:${usuarioId}`, 20, 60000)) return { erro: "Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", status: 429 };
+  if (hashMestre) {
+    if (!conferirSenha(String(corpo.senha_mestre || ""), hashMestre)) return { erro: `${acaoDescricao} só com a senha mestre da Codaria. Nada foi alterado.`, status: 403 };
+    return { definida: true };
+  }
+  const nova = String(corpo.nova_senha_mestre || "");
+  if (nova.length < 8) return { erro: `Este caixa ainda não tem senha mestre da Codaria: defina uma com pelo menos 8 caracteres para ${acaoDescricao.toLowerCase()}. Nada foi alterado.`, status: 403 };
+  db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('senha_mestre_hash',?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(hashSenha(nova));
+  registrar("senha_mestre_definida", usuarioId, "Senha mestre da Codaria definida neste caixa; suporte e restauração passam a exigir ela");
+  return { definida: true, definidaAgora: true };
+}
 
 export async function POST(req: NextRequest) {
   const usuarioPainel = usuarioDaRequisicao(req);
@@ -59,8 +102,7 @@ export async function POST(req: NextRequest) {
     const semPin = ["mostrar_comanda"];
     if (!comPin.includes(acao) && !semPin.includes(acao)) return erro("No painel sem garçom logado, isso precisa de login de verdade", 403);
     if (comPin.includes(acao)) {
-      const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-      if (!dentroDoLimitePublico(`pin-painel:${origem}`, 60, 60000)) return NextResponse.json({ erro: "Muitas tentativas de PIN. Espere um minuto e tente de novo.", precisa_pin: true }, { status: 429 });
+      if (!dentroDoLimitePublico(`pin-painel:${origemRequisicao(req)}`, 60, 60000)) return NextResponse.json({ erro: "Muitas tentativas de PIN. Espere um minuto e tente de novo.", precisa_pin: true }, { status: 429 });
       if (modoDemo()) {
         const garcom = garcomPorPin(texto(corpo.pin_garcom, 8));
         if (!garcom) return NextResponse.json({ erro: "PIN do garçom não reconhecido. Confira e tente de novo.", precisa_pin: true }, { status: 401 });
@@ -196,14 +238,18 @@ export async function POST(req: NextRequest) {
         }
         if (senha && !login && !atualLogin?.login) return erro("Informe o usuário para cadastrar a senha");
         db.prepare("UPDATE usuarios SET nome=?,papel=?,ativo=?,login=?,ponto_fixo=? WHERE id=?").run(nome, papel, ativo, login || atualLogin?.login || null, pontoFixo, id);
-        if (pin) db.prepare("UPDATE usuarios SET pin_hash=? WHERE id=?").run(hashPin(pin), id);
+        if (pin) db.prepare("UPDATE usuarios SET pin_hash=?,pin_padrao=? WHERE id=?").run(hashPin(pin), pinsDeFabrica.includes(pin) ? 1 : 0, id);
         if (senha) db.prepare("UPDATE usuarios SET senha_hash=? WHERE id=?").run(hashSenha(senha), id);
+        if (pin || senha || !ativo) {
+          derrubarSessoesDoUsuario(id);
+          if (id === usuarioPainel.id && ativo) respostaExtra = { sessao_token: criarSessao({ id, nome, papel, ativo }, usuarioPainel.metodo || "senha") };
+        }
       } else {
         if (!modoDemo() && (!login || !senha)) return erro("Em produção, a equipe entra com credencial própria: informe usuário e senha para esta pessoa");
         if (pin && !/^\d{4,8}$/.test(pin)) return erro("PIN deve ter de 4 a 8 números");
         if (modoDemo() && !pin) return erro("PIN deve ter de 4 a 8 números");
         const pinEfetivo = pin || Array.from({ length: 24 }, () => Math.floor(Math.random() * 10)).join("");
-        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash,ponto_fixo) VALUES(?,?,?,?,?,?,?,?)").run(nome, papel, hashPin(pinEfetivo), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null, pontoFixo);
+        db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash,ponto_fixo,pin_padrao) VALUES(?,?,?,?,?,?,?,?,?)").run(nome, papel, hashPin(pinEfetivo), ativo, new Date().toISOString(), login || null, senha ? hashSenha(senha) : null, pontoFixo, pinsDeFabrica.includes(pinEfetivo) ? 1 : 0);
       }
       registrar("usuario_salvo", usuario.id, `${nome} (${papel})`);
     } else if (acao === "salvar_config") {
@@ -219,12 +265,12 @@ export async function POST(req: NextRequest) {
         || Boolean(String(cfgEnviada.pagamentos_chave || "").trim());
       if (novaSenhaMestre && novaSenhaMestre.length < 8) return erro("A senha mestre deve ter pelo menos 8 caracteres");
       if (hashMestre && (mexeSensivel || novaSenhaMestre)) {
-        const origemMestre = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-        if (!dentroDoLimitePublico(`senha-mestre:${origemMestre}`, 20, 60000)) return erro("Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", 429);
+        if (!dentroDoLimitePublico(`senha-mestre:${origemRequisicao(req)}:${usuario.id}`, 20, 60000)) return erro("Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", 429);
         if (!conferirSenha(senhaMestre, hashMestre)) return erro("Esta configuração só muda com a senha mestre da Codaria. Nada foi alterado.", 403);
       }
       if (!hashMestre && mexeSensivel && !novaSenhaMestre) return erro("Defina a senha mestre da Codaria ao colocar o código: é ela que protege esta configuração depois.", 403);
-      if (novaSenhaMestre) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('senha_mestre_hash',?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(hashSenha(novaSenhaMestre));
+      const gravarConfig: [string, string][] = [];
+      if (novaSenhaMestre) gravarConfig.push(["senha_mestre_hash", hashSenha(novaSenhaMestre)]);
       const permitidas: Record<string, string[]> = {
         pagamento_modo: ["caixa", "mesa"],
         repasse_modo: ["compartilhado", "quem_abriu", "quem_entregou"],
@@ -256,7 +302,7 @@ export async function POST(req: NextRequest) {
       for (const [chave, valor] of Object.entries(corpo.config || {})) {
         if (chave === "backup_pasta") {
           const pasta = texto(valor, 300);
-          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, pasta);
+          gravarConfig.push([chave, pasta]);
           continue;
         }
         if (["sincronia_tem_chave", "pagamentos_tem_chave", "pagamentos_configurada", "senha_mestre_definida"].includes(chave)) continue;
@@ -266,35 +312,35 @@ export async function POST(req: NextRequest) {
         if (chave === "pagamentos_endereco") {
           const endereco = texto(valor, 500).replace(/\/+$/, "");
           if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da cobrança da Codaria começando com https://");
-          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, endereco);
+          gravarConfig.push([chave, endereco]);
           continue;
         }
         if (chave === "pagamentos_chave") {
           const chaveAcesso = String(valor || "").trim().slice(0, 300);
-          if (chaveAcesso) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso);
+          if (chaveAcesso) gravarConfig.push([chave, chaveAcesso]);
           continue;
         }
         if (chave === "sincronia_endereco") {
           const endereco = texto(valor, 500).replace(/\/+$/, "");
           if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da sincronia começando com https://");
-          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, endereco);
+          gravarConfig.push([chave, endereco]);
           continue;
         }
         if (chave === "sincronia_chave") {
           const chaveAcesso = String(valor || "").trim().slice(0, 300);
-          if (chaveAcesso) { db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso); marcarAguardandoRestauracaoSeCaixaNovo(); }
+          if (chaveAcesso) gravarConfig.push([chave, chaveAcesso]);
           continue;
         }
         if (chave === "url_apk_garcom") {
           const url = texto(valor, 500);
           if (url && !/^https?:\/\/[^\s]+$/i.test(url)) return erro("Informe o endereço completo do arquivo do app, começando com https://");
-          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, url);
+          gravarConfig.push([chave, url]);
           continue;
         }
         if (chave === "nome_estabelecimento") {
           const nome = texto(valor, 60);
           if (!nome) return erro("Informe o nome do estabelecimento");
-          db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, nome);
+          gravarConfig.push([chave, nome]);
           continue;
         }
         const v = texto(valor, 40);
@@ -304,17 +350,20 @@ export async function POST(req: NextRequest) {
           if (n === null) return erro(`Valor inválido em ${chave}`);
         }
         if (!permitidas[chave] && !numericas[chave]) return erro(`Configuração desconhecida: ${chave}`);
-        db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, v);
+        gravarConfig.push([chave, v]);
       }
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const gravar = db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
+        for (const [chave, valor] of gravarConfig) gravar.run(chave, valor);
+        db.exec("COMMIT");
+      } catch (e) { db.exec("ROLLBACK"); throw e; }
+      if (gravarConfig.some(([chave]) => chave === "sincronia_chave")) marcarAguardandoRestauracaoSeCaixaNovo();
       registrar("config_alterada", usuario.id, "Configurações do estabelecimento atualizadas");
     } else if (acao === "verificar_senha_mestre") {
-      const hashMestre = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
-      if (hashMestre) {
-        const origemMestre = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-        if (!dentroDoLimitePublico(`senha-mestre:${origemMestre}`, 20, 60000)) return erro("Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", 429);
-        if (!conferirSenha(String(corpo.senha_mestre || ""), hashMestre)) return erro("Senha mestre da Codaria incorreta. O suporte continua fechado.", 403);
-      }
-      respostaExtra = { suporte_liberado: true, senha_mestre_definida: Boolean(hashMestre) };
+      const conferencia = conferirOuDefinirSenhaMestre(req, corpo, usuario.id, "Abrir o suporte");
+      if (conferencia.erro) return erro(conferencia.erro, conferencia.status || 403);
+      respostaExtra = { suporte_liberado: true, senha_mestre_definida: true };
     } else if (acao === "backup_agora") {
       const destino = fazerBackup(true);
       respostaExtra = { backup: destino };
@@ -334,19 +383,19 @@ export async function POST(req: NextRequest) {
     } else if (acao === "listar_copias_nuvem") {
       respostaExtra = { copias_nuvem: await listarCopiasDaNuvem() };
     } else if (acao === "restaurar_nuvem") {
-      const hashMestreRestaurar = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
-      if (hashMestreRestaurar && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreRestaurar)) return erro("Restaurar a cópia da nuvem só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer baixar a cópia da nuvem. Os dados atuais ficam guardados em backup e a cópia vale ao reiniciar o sistema.");
+      const conferencia = conferirOuDefinirSenhaMestre(req, corpo, usuario.id, "Restaurar a cópia da nuvem");
+      if (conferencia.erro) return erro(conferencia.erro, conferencia.status || 403);
       respostaExtra = { restauracao: await restaurarDaNuvem(usuario.id, texto(corpo.copia_chave, 300) || "") };
     } else if (acao === "restaurar_tabelas_nuvem") {
-      const hashMestreTabelas = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
-      if (hashMestreTabelas && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreTabelas)) return erro("Restaurar das tabelas só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer restaurar das tabelas do banco dedicado. Os dados atuais ficam guardados em backup, a restauração vale ao reiniciar e a equipe volta com o mesmo PIN/senha.");
+      const conferencia = conferirOuDefinirSenhaMestre(req, corpo, usuario.id, "Restaurar das tabelas");
+      if (conferencia.erro) return erro(conferencia.erro, conferencia.status || 403);
       respostaExtra = { restauracao: await restaurarDasTabelas(usuario.id) };
     } else if (acao === "sincronia_comecar_do_zero") {
-      const hashMestreZero = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
-      if (hashMestreZero && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreZero)) return erro("Começar do zero só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_comecar_do_zero !== true) return erro("Confirme que este computador começa do zero e a cópia dele substitui a guardada na nuvem.");
+      const conferencia = conferirOuDefinirSenhaMestre(req, corpo, usuario.id, "Começar do zero");
+      if (conferencia.erro) return erro(conferencia.erro, conferencia.status || 403);
       respostaExtra = { sincronia_resultado: comecarDoZeroNaNuvem(usuario.id) };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado das comandas", 403);
@@ -373,8 +422,9 @@ export async function POST(req: NextRequest) {
         registrar("mesa_aberta", usuario.id, `${mesa.tipo === "balcao" ? `Comanda de balcão ${numero}` : mesa.tipo === "entrega" ? `Entrega ${numero}` : `Mesa ${numero}`} aberta por ${usuario.nome}${clienteNome ? ` para ${clienteNome}` : ""}${mesa.tipo === "entrega" ? ` · ${clienteEndereco} · ${clienteTelefone}` : ""}`);
       } else if (acao === "checkout_mesa") {
         if (mesa.estado !== "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} não está aberta para checkout`);
-        const baseTotal = db.prepare("SELECT COALESCE(SUM(total_centavos),0) AS total, COUNT(*) AS pedidos FROM pedidos WHERE mesa_numero=? AND feito_em>=?").get(numero, mesa.aberta_em) as { total: number; pedidos: number };
-        const total = { total: baseTotal.total + (mesa.taxa_entrega_centavos || 0) + (mesa.couvert_pessoas || 0) * (mesa.couvert_valor_centavos || 0) };
+        const infoTotal = totalDaMesa(mesa);
+        const total = { total: infoTotal.total };
+        const baseTotal = { pedidos: infoTotal.pedidos };
         if (usuario.papel === "garcom" && !(total.total === 0 && baseTotal.pedidos === 0)) {
           const cfg = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes WHERE chave IN ('pagamento_modo','fechamento_garcom')").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
           if (cfg.pagamento_modo !== "mesa") return erro(`Checkout ${referenciaComanda(numero, mesa.tipo)} é no caixa, conforme a configuração do dono`, 403);
@@ -392,15 +442,30 @@ export async function POST(req: NextRequest) {
           db.prepare("UPDATE mesas SET estado='checkout',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_formas_json=? WHERE numero=?").run(usuario.id, agoraIso, total.total, JSON.stringify(conferencia.formas), numero);
           registrar("mesa_checkout", usuario.id, `Pagamento recebido na mesa por ${usuario.nome} (${referenciaComanda(numero, mesa.tipo)}): ${descreverFormas(conferencia.formas)}; aguardando o caixa conferir e fechar`);
         } else {
-          marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
-          db.prepare("UPDATE mesas SET estado='limpeza',checkout_por=?,checkout_em=?,checkout_total_centavos=?,checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, total.total, usuario.id, agoraIso, numero);
-          registrar("mesa_checkout", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
+          const conferencia = validarFormasPagamento(corpo.formas, total.total);
+          if ("erro" in conferencia) return erro(`${conferencia.erro || "Confira o modo de pagamento"}. Sem as formas, ${nomeComanda(numero, mesa.tipo).toLowerCase()} com itens não fecha: informe as formas ou finalize pelo PDV. Nada foi fechado.`);
+          const gravado = gravarPagamentoCheckout(mesa, usuario, agoraIso, conferencia.formas, infoTotal);
+          respostaExtra = { pagamento: { id: gravado.pagamentoId, mesa_numero: numero, subtotal_centavos: infoTotal.subtotal, taxa_entrega_centavos: infoTotal.taxaEntrega, couvert_centavos: infoTotal.couvert, total_centavos: total.total, forma: gravado.forma, formas: conferencia.formas, recebido_centavos: gravado.recebido, troco_centavos: gravado.troco } };
+          registrar("pagamento_registrado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} por ${usuario.nome}: total ${total.total} centavos em ${descreverFormas(conferencia.formas) || "sem pagamento"}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
         }
       } else if (acao === "confirmar_checkout") {
         if (usuario.papel === "garcom") return erro("Só o caixa confirma o checkout feito pelo garçom", 403);
         if (mesa.estado !== "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} não está aguardando confirmação de checkout`);
-        db.prepare("UPDATE mesas SET estado='limpeza',checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL WHERE numero=?").run(usuario.id, agoraIso, numero);
-        registrar("mesa_checkout_confirmado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} confirmado por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
+        const infoTotal = totalDaMesa(mesa);
+        const registradas = (() => { try { const lista = JSON.parse(mesa.checkout_formas_json || "[]"); return Array.isArray(lista) ? lista : []; } catch { return []; } })();
+        const formasEnviadas = Array.isArray(corpo.formas) && corpo.formas.length ? corpo.formas : null;
+        if (infoTotal.total > 0 && !formasEnviadas && !registradas.length) return erro(`${nomeComanda(numero, mesa.tipo)} está aguardando o caixa sem formas de pagamento registradas: informe as formas para confirmar ou finalize pelo PDV. Nada foi fechado e o pagamento não some.`);
+        const conferencia = validarFormasPagamento(formasEnviadas || registradas, infoTotal.total, { recebidoPodeFaltar: !formasEnviadas && registradas.length > 0 });
+        if ("erro" in conferencia) return erro(`${conferencia.erro || "Confira o modo de pagamento"}. Confira as formas no PDV antes de confirmar; nada foi fechado.`);
+        if (infoTotal.total === 0 && infoTotal.pedidos === 0) {
+          marcarCheckoutComanda(mesa.comanda_id ?? null, agoraIso);
+          db.prepare("UPDATE mesas SET estado='limpeza',checkout_confirmado_por=?,checkout_confirmado_em=?,aguardando_pagamento_pdv=0,chamado_garcom_em=NULL,checkout_formas_json='[]' WHERE numero=?").run(usuario.id, agoraIso, numero);
+          registrar("mesa_checkout_confirmado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} sem itens confirmado por ${usuario.nome}; ${aguardandoNome(mesa.tipo).toLowerCase()}, sem pagamento`);
+        } else {
+          const gravado = gravarPagamentoCheckout(mesa, usuario, agoraIso, conferencia.formas, infoTotal);
+          respostaExtra = { pagamento: { id: gravado.pagamentoId, mesa_numero: numero, subtotal_centavos: infoTotal.subtotal, taxa_entrega_centavos: infoTotal.taxaEntrega, couvert_centavos: infoTotal.couvert, total_centavos: infoTotal.total, forma: gravado.forma, formas: conferencia.formas, recebido_centavos: gravado.recebido, troco_centavos: gravado.troco } };
+          registrar("mesa_checkout_confirmado", usuario.id, `Checkout ${referenciaComanda(numero, mesa.tipo)} confirmado por ${usuario.nome}: total ${infoTotal.total} centavos em ${descreverFormas(conferencia.formas) || "sem pagamento"}${registradas.length && !formasEnviadas ? ", conferindo o recebimento do garçom" : ""}; ${aguardandoNome(mesa.tipo).toLowerCase()}`);
+        }
       } else {
         if (mesa.estado === "aberta") return erro(`${nomeComanda(numero, mesa.tipo)} ainda está aberta; faça o checkout antes de liberar`);
         if (mesa.estado === "checkout") return erro(`${nomeComanda(numero, mesa.tipo)} em checkout; o caixa precisa confirmar antes de liberar`);
@@ -580,15 +645,25 @@ export async function POST(req: NextRequest) {
       if (mesa.estado === "livre") return erro(`${nomeComanda(numero, mesa.tipo)} não tem comanda aberta`);
       if (!mesa.comanda_id) criarComanda(numero, mesa.aberta_por ?? (usuario.id || null), mesa.aberta_em || new Date().toISOString());
       const mesaAtualizada = db.prepare("SELECT * FROM mesas WHERE numero=?").get(numero) as any;
-      const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(mesaAtualizada.comanda_id) as Comanda;
+      let comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(mesaAtualizada.comanda_id) as Comanda;
+      if (!comanda.expira_em && !comanda.checkout_em) {
+        const segundos = Number(process.env.CODARIAFOOD_COMANDA_VALIDADE_SEGUNDOS || 86400);
+        const expira = new Date(Date.now() + (Number.isFinite(segundos) && segundos > 0 ? segundos : 86400) * 1000).toISOString();
+        db.prepare("UPDATE comandas SET expira_em=? WHERE id=?").run(expira, comanda.id);
+        comanda = { ...comanda, expira_em: expira };
+      }
       const token = acao === "regenerar_comanda" ? regenerarComanda(comanda.id) : tokenDaComanda(comanda);
-      if (acao === "regenerar_comanda") registrar("comanda_qr_regenerado", usuario.id, `QR da comanda ${referenciaComanda(numero, mesa.tipo)} regenerado por ${usuario.nome}; link anterior invalidado`);
+      if (acao === "regenerar_comanda") {
+        registrar("comanda_qr_regenerado", usuario.id, `QR da comanda ${referenciaComanda(numero, mesa.tipo)} regenerado por ${usuario.nome}; link anterior invalidado`);
+        comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(comanda.id) as Comanda;
+      }
       const caminho = `/comanda/${token}`;
       const origemBruta = texto(corpo.origem, 200);
+      const host = req.headers.get("host") || "";
       let url = caminho;
       try {
         const origem = new URL(origemBruta);
-        if (origem.protocol === "http:" || origem.protocol === "https:") url = `${origem.origin}${caminho}`;
+        if ((origem.protocol === "http:" || origem.protocol === "https:") && host && origem.host === host) url = `${origem.origin}${caminho}`;
       } catch {}
       const qr = await QRCode.toDataURL(url, { width: 560, margin: 2 });
       respostaExtra = { comanda: { numero, token, caminho, url, qr, expira_em: comanda.expira_em } };
@@ -792,5 +867,9 @@ export async function POST(req: NextRequest) {
   }
   if (!["listar_copias_nuvem", "pagamentos_conferir", "sincronizar_agora", "restaurar_nuvem", "restaurar_tabelas_nuvem"].includes(acao)) agendarSincroniaAposAcao();
   avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
-  return NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), ...respostaExtra });
+  const sessaoRenovada = respostaExtra.sessao_token ? null : renovarSessaoSePreciso(tokenDaRequisicao(req));
+  const res = NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), ...respostaExtra, ...(sessaoRenovada ? { sessao_token: sessaoRenovada } : {}) });
+  const tokenResposta = String(respostaExtra.sessao_token || sessaoRenovada || "");
+  if (tokenResposta && req.cookies.get("codariafood_sessao")?.value) res.cookies.set("codariafood_sessao", tokenResposta, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 30 * 24 * 60 * 60 });
+  return res;
 }

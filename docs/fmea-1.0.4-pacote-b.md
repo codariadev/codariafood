@@ -1,0 +1,52 @@
+# FMEA 1.0.4 — Pacote B (instaladores, atualização e rollback)
+
+Base: auditoria completa 1.0.3 de 2026-12-29, itens 3 e 4 e os médios de
+instaladores/desinstaladores/ícone/firewall. Feito antes de modificar, na
+regra do dono: verificação teórica antecipando bugs, depois modificar e
+testar de novo no fluxo real. Regras que valem em tudo aqui: nunca apagar
+dados antigos automaticamente (código velho/falho é movido para
+`.atualizacao/`, não deletado; `data/` e `.env.local` nunca entram na
+troca), código sem comentários novos nos trechos escritos neste pacote.
+
+## Modos de falha, causa, efeito e controle
+
+| # | Modo de falha | Causa (1.0.3) | Efeito | G | O | D | Risco | Controle neste pacote |
+|---|---|---|---|---:|---:|---:|---:|---|
+| B1 | `./instalar-linux.sh` / `./atualizar-linux.sh` morre com Permission denied | `.sh` sem bit executável na origem; gerador copia sem preservar/garantir modo; tar leva 0660 | Instalação/atualização documentada não roda | 8 | 8 | 3 | 192 | `.sh` executáveis na origem; gerador `chmod 0755` no destino, confere modo antes de compactar e confere o modo dentro do tar final, descartando o arquivo se algum `.sh` não estiver executável |
+| B2 | Atualizador manual mata o servidor e só depois descobre pacote incompleto | Encerrar vinha antes de qualquer validação; destino era apagado antes da cópia | Caixa fora do ar, sem rollback, pasta destruída | 9 | 5 | 5 | 225 | Validar pacote completo (server.js, pacote-pronto.json com build, node_modules/next+react, scripts/iniciar.mjs, instalador) e identidade do destino antes de encerrar qualquer processo; preparar cópia em staging dentro do destino e revalidar; só então encerrar e trocar |
+| B3 | Troca manual falha no meio (cópia, instalador, health) | `rm -rf` do destino + cópia direta, sem backup do código anterior | Raiz parcial/misturada, sem volta | 9 | 4 | 6 | 216 | Código anterior movido (rename, mesmo disco) para `.atualizacao/anterior-manual-<carimbo>` com journal; falha em qualquer etapa depois da troca move o novo para `.atualizacao/falhou-manual-<carimbo>`, restaura o anterior e roda o instalador anterior; nada é apagado |
+| B4 | Atualizador apaga pasta errada | Validação fraca de identidade do destino (Windows aceitava só `data/` ou só `server.js`; Linux nem isso) | Perda de pasta alheia | 10 | 2 | 6 | 120 | Destino não-vazio sem `.git` só é aceito se parecer CodariaFood (pacote-pronto.json ou server.js + scripts/iniciar.mjs, ou data/ com pacote); fonte dentro do destino ou destino dentro da fonte é recusado; entradas preservadas: `data`, `.env.local`, `.atualizacao` |
+| B5 | Encerrar antigo atinge outro projeto | Fallback Linux `pgrep -f scripts/iniciar.mjs` casa qualquer projeto; Windows idem por nome solto | Mata servidor alheio | 8 | 3 | 6 | 144 | Fallback só casa caminho exato do destino (`$DESTINO/scripts/iniciar.mjs`, `$DESTINO/server.js`); serviço systemd só é parado se o WorkingDirectory dele for o destino; desinstaladores idem |
+| B6 | Atualização silenciosa: build novo não sobe e ninguém volta | Na abertura aplicava com `naoSubir` (sem health); supervisor reiniciava o filho quebrado até desistir | Caixa fora do ar até intervenção manual | 9 | 5 | 5 | 225 | Journal `aguardando-health`; iniciador confere health do build novo dentro do prazo (ou quedas rápidas repetidas) e, falhando, encerra o filho, roda o rollback pelo journal e sobe o anterior; health ok confirma o journal (`concluida`) |
+| B7 | Queda de energia no meio da troca silenciosa | Troca entrada a entrada sem journal; `anterior` era apagado antes da troca; abertura não procurava `.atualizacao/anterior` | Raiz parcial (mistura velho/novo), ninguém recupera | 9 | 3 | 7 | 189 | Journal atômico (tmp+rename+fsync) por fase com build de/para e pasta do anterior; anterior versionado por carimbo e nunca apagado; na abertura, antes de tudo, recuperação: fase de troca ou raiz incompleta/build divergente restaura o anterior completo; tentativa de health não confirmada conta no journal e na 3ª abertura sem confirmar volta sozinho |
+| B8 | Rollback apaga o código que falhou ou o anterior antigo | `rmSync(anterior)` e limpeza da raiz por deleção | Sem evidência, sem segunda chance, viola nunca apagar | 7 | 5 | 6 | 210 | Rollback move o código falho para `.atualizacao/falhou-<carimbo>`; anteriores antigos ficam; só `pendente.json`/journal são reescritos (estado, não dado) |
+| B9 | Desinstalador deixa servidor no ar e resíduos | Windows só parava a tarefa (processo solto seguia); Linux fallback sem serviço não encerrava; resíduos de Menu Iniciar, Inicializar, registro, firewall, ícone hicolor, linger | Sistema "desinstalado" continua rodando/respondendo | 6 | 7 | 4 | 168 | Desinstaladores encerram só o servidor próprio (caminho exato da instalação localizada + tarefa/serviço), removem atalhos (Desktop localizada e legada, Menu Iniciar, Inicializar/autostart), tarefa/serviço, registro HKCU, regras de firewall CodariaFood, ícone hicolor e linger quando foi o instalador que ligou; `data/` e a pasta do sistema nunca são apagados |
+| B10 | `remover-codariafood.ps1` mata processo alheio e apaga dados sem confirmação | Match por `codariafood|server.js` em qualquer comando, mata quem ouve na 3100, `Remove-Item -Recurse` em pastas fixas | Perda de dados e de processo alheio | 10 | 3 | 7 | 210 | Reescrito seguro: só encerra processo cujo comando contém o caminho exato da instalação informada/localizada, não mata ouvinte desconhecido, não apaga pasta nenhuma nem dado nenhum; remove só tarefa/atalhos/registro/firewall |
+| B11 | Tarefa Windows não reinicia se o lançador cair | Settings sem RestartCount | Caixa não volta sozinho após falha do wscript/node | 6 | 4 | 6 | 144 | `-RestartCount 3 -RestartInterval 1min -MultipleInstances IgnoreNew -ExecutionTimeLimit 0` |
+| B12 | VBS ASCII mutila caminho com acento | `Set-Content -Encoding ASCII` no lançador oculto | Instalação em `C:\Users\João\...` não sobe no logon | 7 | 4 | 6 | 168 | Lançador gravado em UTF-16LE com BOM (`-Encoding Unicode`), aspas do caminho escapadas dobrando |
+| B13 | Linux: caminho com espaço quebra serviço/atalho; `~/Desktop` fixo | ExecStart/Exec sem aspas; Desktop presumida em inglês | Serviço/atalho não abre; atalho some em sistema localizado | 6 | 5 | 5 | 150 | ExecStart e Exec com argumentos entre aspas e escape de `"`, `\`, `$`, crase e `%` (systemd); área de trabalho via `xdg-user-dir DESKTOP`, depois `user-dirs.dirs`, depois `~/Desktop` só se existir; desinstalador limpa localizada + legadas |
+| B14 | Ícone branco/sem tamanhos no Windows | ICO mão-feito: 1 imagem 512 declarando 256, RGB branco sob alfa zero | Ícone branco/borrado no Explorer/atalho | 5 | 8 | 3 | 120 | `scripts/gerar-icone.mjs` (Node puro, sem dependência) decodifica o PNG 512, reduz com média premultiplicada por alfa (RGB de pixel transparente zerado) e gera ICO multi-tamanho 16/24/32/48/64/128/256 com PNG por tamanho; gerador de pacote usa o mesmo script; instalador Windows força refresh do cache de ícones |
+| B15 | Firewall aberto para qualquer origem | Windows Private+Public sem RemoteAddress e sem Domain; Linux ufw/firewalld porta aberta para o mundo | Caixa alcançável de fora da rede local se houver rota | 7 | 5 | 6 | 210 | Windows: perfis Domain,Private,Public com `-RemoteAddress LocalSubnet`; Linux: regras só das faixas privadas/link-local (10/8, 172.16/12, 192.168/16, 169.254/16) no ufw e rich rules no firewalld |
+| B16 | ufw pedindo senha vira "ok" silencioso | `sudo -n ufw status` falhando caía em "sem firewall" | Celular não alcança e ninguém sabe por quê | 6 | 5 | 7 | 210 | ufw/firewalld presente mas não conferível sem senha retorna não-ok com instrução exata (escopo local) no log e em `firewall-status.json`; nunca reporta liberado sem ter liberado |
+| B17 | Conferência de firewall trava o supervisor | `spawnSync` até 60s no caminho da abertura | Anúncio UDP e vigia de encerramento congelados | 5 | 4 | 6 | 120 | Na abertura o firewall roda em processo filho destacado (`firewall.mjs` como CLI); timeouts síncronos reduzidos para o caminho do atualizador |
+| B18 | Instalador mata servidor antes de saber se o pacote presta | Encerrar era o primeiro passo (Linux e Windows), antes de Node/pacote | Pacote incompleto ou sem Node derruba caixa que estava operando | 8 | 4 | 5 | 160 | Ordem nova: validar pacote e Node (instalar Node se faltar) com o servidor antigo ainda no ar; encerrar só imediatamente antes de registrar/subir o novo; backup dos arquivos de serviço/atalho antes de sobrescrever, restaurado se o health falhar |
+| B19 | Health confere build mas rollback manual não sobe o anterior | Instalador saía com erro e pronto | Caixa parado mesmo com anterior íntegro guardado | 8 | 3 | 6 | 144 | Rollback dos atualizadores manuais roda o instalador da versão restaurada e confere o build anterior respondendo antes de reportar |
+| B20 | Teste por string não prova fluxo | Testes referenciavam `src/` ausente do pacote | Verde sem comportamento | 7 | 7 | 5 | 245 | `scripts/testar-auditoria-b.mjs` roda fluxo real em pasta temporária: pacote falso completo, atualização silenciosa que falha no health com rollback, raiz parcial recuperada na abertura, atualizador manual Linux com pacote inválido sem matar servidor e com falha pós-troca voltando, `.sh` executável no tar gerado de mentira, ICO multi-tamanho transparente, firewall escopo local por inspeção do comando gerado |
+
+## Decisões e limites assumidos
+
+- Troca verdadeiramente atômica da raiz inteira não existe preservando
+  `data/` no lugar e rodando da própria raiz; o controle é journal +
+  rename por entrada (cada rename é atômico no mesmo disco) + recuperação
+  na abertura + anterior completo guardado. Staging e anterior ficam
+  dentro de `.atualizacao/` no mesmo disco da raiz de propósito.
+- Fonte igual ao destino no atualizador manual (pacote já extraído por
+  cima da instalação): o código velho já foi sobrescrito antes do script
+  rodar, não há o que restaurar; o script valida, instala e, se o health
+  falhar, reporta sem inventar rollback. O caminho com rollback é pacote
+  em pasta separada, que é o documentado.
+- Windows sem máquina real nesta rodada: PowerShell revisado por leitura e
+  por asserções de conteúdo no teste; sintaxe não executada. Não chamar de
+  validado no Windows até rodar lá (ícone, tarefa, desinstalar).
+- Health da abertura usa `/api/login` com `sistema` e `build_id`, o mesmo
+  contrato já usado pelo atualizador manual e pelos instaladores.

@@ -1,8 +1,8 @@
 {
-    "build_id": "1.0.3-20261229213303-aa286b8c",
+    "build_id": "1.0.4-20261229221329-e4e93064",
     "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-    "notas": "CodariaFood 1.0.3: assinatura sem selo Sem pagar de novo, janelas do dono maiores em duas colunas sem rolagem e alturas iguais. Garcom 1.1.0 mantido.",
-    "pacote_url": "https://github.com/codariadev/codariafood/releases/download/v1.0.3/codariafood-1.0.3.tar.gz",
-    "sha256": "87bea921fe3c92f5932f46b674871c65dbe8a4986a8a5d3cfa9f5b0a66f33f26",
-    "versao": "1.0.3"
+    "notas": "CodariaFood 1.0.4: plano da auditoria - segredo fora do pacote, checkout legado gravando pagamento, restauracao por tabelas com configuracoes, atualizacao com rollback, sessao renovavel e revogavel, travamento e configuracao. Garcom 1.1.0 mantido.",
+    "pacote_url": "https://github.com/codariadev/codariafood/releases/download/v1.0.4/codariafood-1.0.4.tar.gz",
+    "sha256": "5370022ca14051e3e4ccff84f287bb1a0f9dfde22c8636a7c4be3822a8560e56",
+    "versao": "1.0.4"
 }

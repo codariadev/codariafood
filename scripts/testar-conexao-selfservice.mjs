@@ -94,14 +94,14 @@ try {
   r = await cozinha.chamar("/api/acoes", { acao: "abrir_mesa", numero: 2 });
   afirmar(r.status === 403, "cozinha barrada em ação de caixa/garçom");
 
-  r = await dono.chamar("/api/acoes", { acao: "checkout_mesa", numero: 1 });
+  r = await dono.chamar("/api/acoes", { acao: "checkout_mesa", numero: 1, formas: [{ forma: "pix", valor_centavos: item.preco_centavos }] });
   if (r.status !== 200) {
     await cozinha.chamar("/api/acoes", { acao: "iniciar_preparo", pedido_id: pedidoId });
     await cozinha.chamar("/api/acoes", { acao: "finalizar_pedido", pedido_id: pedidoId });
     const garcom = cliente(3221);
     await garcom.chamar("/api/login", { pin: "4001" });
     await garcom.chamar("/api/acoes", { acao: "entregar_pedido", pedido_id: pedidoId });
-    r = await dono.chamar("/api/acoes", { acao: "checkout_mesa", numero: 1 });
+    r = await dono.chamar("/api/acoes", { acao: "checkout_mesa", numero: 1, formas: [{ forma: "pix", valor_centavos: item.preco_centavos }] });
   }
   afirmar(r.status === 200, "mesa fecha no caixa");
   r = await dono.chamar("/api/acoes", { acao: "criar_pedido", numero: 1, itens: [{ item_id: item.id, nome: item.nome, quantidade: 2 }], cliente_uuid: "teste-conflito-1", feito_em: new Date().toISOString(), da_fila_offline: true });

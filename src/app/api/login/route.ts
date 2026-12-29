@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizarLogin } from "@/lib/telefone";
-import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
+import { conferirPin, conferirSenha, configValor, criarSessao, criarSessaoCozinhaDerivada, criarSessaoPainelGarcom, db, dentroDoLimitePublico, donoUsaPinPadrao, origemRequisicao, modoDemo, papeisDaRota, registrar, revogarSessao, rotasTesteAtivas, usuarioDaRequisicao, Usuario } from "@/lib/db";
 import { trocarSenhaDonoNoCrm, validarLoginDonoNoCrm, vincularDonoDoCrm } from "@/lib/login-dono";
 import { buildAtual, versaoAtual } from "@/lib/sincronia";
 import { comCorsApp, respostaPreflightApp } from "@/lib/cors-app";
@@ -16,8 +16,8 @@ export async function POST(req: NextRequest) {
   const rota = String(corpo.rota || "geral");
   if (rota !== "geral" && !rotasTesteAtivas()) return NextResponse.json({ erro: "Rotas de teste desligadas" }, { status: 404 });
   if (rota !== "geral" && !papeisDaRota[rota]) return NextResponse.json({ erro: "Rota desconhecida" }, { status: 404 });
-  const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (!dentroDoLimitePublico(`login:${origem}`, 30, 60000)) return NextResponse.json({ erro: "Muitas tentativas. Espere um minuto e tente de novo." }, { status: 429 });
+  const identificador = normalizarLogin(String(corpo.usuario || corpo.trocar_senha_dono?.email || "")) || "pin";
+  if (!dentroDoLimitePublico(`login:${origemRequisicao(req)}:${identificador}`, 30, 60000)) return NextResponse.json({ erro: "Muitas tentativas. Espere um minuto e tente de novo." }, { status: 429 });
   if (corpo.abrir_cozinha) {
     const origem = usuarioDaRequisicao(req);
     if (!origem || !["dono", "recepcionista"].includes(origem.papel)) return NextResponse.json({ erro: "Só quem está no caixa pode abrir a cozinha no monitor" }, { status: 403 });
@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const autorizacao = req.headers.get("authorization") || "";
   if (autorizacao.startsWith("Bearer ")) revogarSessao(autorizacao.slice(7));
+  revogarSessao(req.cookies.get("codariafood_sessao")?.value);
   const res = NextResponse.json({ ok: true });
   res.cookies.delete("codariafood_sessao");
   return res;

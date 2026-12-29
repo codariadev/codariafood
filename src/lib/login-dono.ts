@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { db, hashPin, hashSenha, registrar, Usuario } from "@/lib/db";
+import { conferirSenha, db, hashPin, hashSenha, registrar, Usuario } from "@/lib/db";
 import { chaveSincronia, enderecoSincronia, enderecoValido, gravarVinculoAutomatico, instalacao } from "@/lib/sincronia";
 
 export type DonoCrm = {
@@ -92,22 +92,23 @@ export function donoLocalPorLogin(login: string): (LinhaDono & { senha_hash: str
 export function vincularDonoDoCrm(dono: DonoCrm, senhaDigitada: string): Usuario {
   const email = dono.email.trim().toLowerCase();
   const existente =
-    (db.prepare("SELECT id,nome,papel,ativo,login,origem_crm FROM usuarios WHERE lower(login)=?").get(email) as LinhaDono | undefined) ||
+    (db.prepare("SELECT id,nome,papel,ativo,login,origem_crm,senha_hash FROM usuarios WHERE lower(login)=?").get(email) as (LinhaDono & { senha_hash: string | null }) | undefined) ||
     (db
-      .prepare("SELECT id,nome,papel,ativo,login,origem_crm FROM usuarios WHERE papel='dono' AND ativo=1 ORDER BY origem_crm DESC, id LIMIT 1")
-      .get() as LinhaDono | undefined);
+      .prepare("SELECT id,nome,papel,ativo,login,origem_crm,senha_hash FROM usuarios WHERE papel='dono' AND ativo=1 ORDER BY origem_crm DESC, id LIMIT 1")
+      .get() as (LinhaDono & { senha_hash: string | null }) | undefined);
   const senhaHash = hashSenha(senhaDigitada);
   if (existente) {
+    const senhaMudou = !conferirSenha(senhaDigitada, existente.senha_hash) ? 1 : 0;
     db.prepare(
-      "UPDATE usuarios SET nome=?, papel='dono', ativo=1, login=?, senha_hash=?, origem_crm=1, login_falhas=0, login_bloqueado_ate=NULL WHERE id=?",
-    ).run(dono.nome || existente.nome, email, senhaHash, existente.id);
+      "UPDATE usuarios SET nome=?, papel='dono', ativo=1, login=?, senha_hash=?, origem_crm=1, login_falhas=0, login_bloqueado_ate=NULL, sessao_versao=sessao_versao+? WHERE id=?",
+    ).run(dono.nome || existente.nome, email, senhaHash, senhaMudou, existente.id);
     registrar("login_dono_crm_vinculado", existente.id, `Login do dono vinculado ao CRM (${email}); senha guardada só como hash neste caixa`);
     return { id: existente.id, nome: dono.nome || existente.nome, papel: "dono", ativo: 1 };
   }
   const pinAleatorio = String(10000000 + (randomBytes(4).readUInt32BE(0) % 89999999));
   const resultado = db
     .prepare(
-      "INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash,origem_crm) VALUES(?,?,?,?,?,?,?,1)",
+      "INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,login,senha_hash,origem_crm,pin_padrao) VALUES(?,?,?,?,?,?,?,1,0)",
     )
     .run(dono.nome || "Dono", "dono", hashPin(pinAleatorio), 1, new Date().toISOString(), email, senhaHash);
   const id = Number(resultado.lastInsertRowid);

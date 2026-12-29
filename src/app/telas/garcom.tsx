@@ -134,8 +134,8 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             </select>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
               <label>Porcentagem<input inputMode="numeric" value={config.repasse_percentual} onChange={(e) => setConfig({ ...config, repasse_percentual: e.target.value })} /></label>
-              <label>Espera para o mesmo garçom abrir outra mesa, em minutos<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
-              <label>Máximo de mesas abertas por garçom<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
+              <label>Repasse de quem abriu: espera mínima entre mesas do mesmo garçom para contar, em minutos (não bloqueia abrir mesa)<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
+              <label>Repasse de quem abriu: máximo de mesas abertas ao mesmo tempo para contar (não bloqueia abrir mesa)<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
             </div>
             <label className="rotulo">Avisar quem quando o pedido ficar pronto?</label>
             <select value={config.notificar} onChange={(e) => setConfig({ ...config, notificar: e.target.value })}>

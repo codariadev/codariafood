@@ -45,12 +45,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
   const liberarSuporte = async () => {
-    const dados = await agir({ acao: "verificar_senha_mestre", senha_mestre: senhaMestre }, "Suporte Codaria liberado");
+    const dados = await agir(config.senha_mestre_definida === "sim" ? { acao: "verificar_senha_mestre", senha_mestre: senhaMestre } : { acao: "verificar_senha_mestre", nova_senha_mestre: senhaMestre }, "Suporte Codaria liberado");
     if (dados?.suporte_liberado) setSuporteLiberado(true);
   };
-  const campoSenhaMestreConfirmacao = config.senha_mestre_definida === "sim" && !suporteLiberado
-    ? <label style={{ minWidth: 220 }}>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-confirmacao" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria confirma" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
+  const campoSenhaMestreConfirmacao = !suporteLiberado
+    ? <label style={{ minWidth: 220 }}>{config.senha_mestre_definida === "sim" ? "Senha mestre da Codaria" : "Definir a senha mestre da Codaria (mínimo 8 caracteres)"}<input type="password" autoComplete="off" name="codariafood-senha-mestre-confirmacao" data-lpignore="true" data-1p-ignore="true" placeholder={config.senha_mestre_definida === "sim" ? "Só a Codaria confirma" : "Este caixa ainda não tem senha mestre"} value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
     : null;
+  const credencialMestre = config.senha_mestre_definida === "sim" ? { senha_mestre: senhaMestre } : { nova_senha_mestre: senhaMestre };
   const [metodoCobranca, setMetodoCobranca] = useState("ambos");
   const [tabletMesa, setTabletMesa] = useState("");
   const [tabletLink, setTabletLink] = useState("");
@@ -709,8 +710,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12, marginTop: 12 }}>
             <label>Porcentagem<input inputMode="numeric" value={config.repasse_percentual} onChange={(e) => setConfig({ ...config, repasse_percentual: e.target.value })} /></label>
-            <label>Espera para o mesmo garçom abrir outra mesa, em minutos<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
-            <label>Máximo de mesas abertas por garçom<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
+            <label>Repasse de quem abriu: espera mínima entre mesas do mesmo garçom para contar, em minutos (não bloqueia abrir mesa)<input inputMode="numeric" value={config.cooldown_minutos} onChange={(e) => setConfig({ ...config, cooldown_minutos: e.target.value })} /></label>
+            <label>Repasse de quem abriu: máximo de mesas abertas ao mesmo tempo para contar (não bloqueia abrir mesa)<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
           </div>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
         </div>, 1180)}
@@ -864,9 +865,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </div>
           <div className="tela-rodape">
             <span style={{ color: "#9ca3af", maxWidth: 760 }}><strong style={{ color: "#f1f5f9" }}>Conexão de cobrança da Codaria.</strong> {config.pagamentos_configurada === "sim" ? "Conectada: a mensalidade é gerada e conferida direto com a Codaria." : "Ainda não conectada. O dono não precisa gerar nem colar chave: endereço e chave do caixa chegam sozinhos no primeiro acesso do dono com o login do CRM e valem para a cópia na nuvem e para a cobrança. Se continuar assim depois desse acesso, fale com a Codaria; não gere chave nova por conta própria."} A chave nunca aparece nas telas da equipe.</span>
-            {!suporteAberto && <button className="secundario" onClick={() => { setSuporteAberto(true); if (config.senha_mestre_definida !== "sim") setSuporteLiberado(true); }}>Suporte Codaria</button>}
+            {!suporteAberto && <button className="secundario" onClick={() => { setSuporteAberto(true); }}>Suporte Codaria</button>}
           </div>
-          {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte"><strong>Suporte Codaria</strong><span style={{ color: "#9ca3af" }}>A senha mestra da Codaria é local deste caixa, só para a Codaria alterar esta conexão; não é a senha do dono nem a do CRM.</span><label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label><div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button onClick={liberarSuporte}>Liberar suporte</button><button className="secundario" onClick={() => { setSuporteAberto(false); setSenhaMestre(""); }}>Fechar suporte</button></div></div>}
+          {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte"><strong>Suporte Codaria</strong><span style={{ color: "#9ca3af" }}>A senha mestra da Codaria é local deste caixa, só para a Codaria alterar esta conexão; não é a senha do dono nem a do CRM.</span><label>{config.senha_mestre_definida === "sim" ? "Senha mestre da Codaria" : "Definir a senha mestre da Codaria (mínimo 8 caracteres)"}<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder={config.senha_mestre_definida === "sim" ? "Só a Codaria abre o suporte" : "Este caixa ainda não tem senha mestre"} value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label><div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button onClick={liberarSuporte}>Liberar suporte</button><button className="secundario" onClick={() => { setSuporteAberto(false); setSenhaMestre(""); }}>Fechar suporte</button></div></div>}
           {suporteAberto && suporteLiberado && <div className="copia-nuvem-suporte">
             <strong>Suporte Codaria liberado</strong>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
@@ -904,12 +905,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config: { sincronia_ativa: config.sincronia_ativa }, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); } }}>Salvar</button>
                 <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
-                <button className="secundario" onClick={() => { setSuporteAberto(!suporteAberto); if (config.senha_mestre_definida !== "sim") setSuporteLiberado(true); }}>Suporte Codaria</button>
+                <button className="secundario" onClick={() => { setSuporteAberto(!suporteAberto); }}>Suporte Codaria</button>
               </div>
               {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte">
                 <strong>Suporte Codaria</strong>
                 <span style={{ color: "#9ca3af" }}>Chave de acesso e senha mestre ficam fora da operação normal. Informe a senha mestre para abrir o suporte.</span>
-                <label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
+                <label>{config.senha_mestre_definida === "sim" ? "Senha mestre da Codaria" : "Definir a senha mestre da Codaria (mínimo 8 caracteres)"}<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder={config.senha_mestre_definida === "sim" ? "Só a Codaria abre o suporte" : "Este caixa ainda não tem senha mestre"} value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
                 <button onClick={liberarSuporte}>Liberar suporte</button>
               </div>}
               {suporteAberto && suporteLiberado && <div className="copia-nuvem-suporte">
@@ -958,13 +959,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {(estado.sincronia?.restauracao_disponivel || estado.sincronia?.restauracao_aguardando) && (!confirmarZero
                 ? <button className="perigo" onClick={() => setConfirmarZero(true)}>Começar do zero</button>
-                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button><button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button></>)}
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, ...credencialMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button><button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button></>)}
               {!confirmarRestauracao
                 ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia completa (reserva)</button>
-                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button><button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button></>}
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, ...credencialMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button><button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button></>}
               {!confirmarRestauracaoTabelas
                 ? <button onClick={() => setConfirmarRestauracaoTabelas(true)}>Restaurar das tabelas</button>
-                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_tabelas_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Tabelas baixadas: reinicie o sistema para valer; a equipe entra com o mesmo PIN/senha"); if (dados) setConfirmarRestauracaoTabelas(false); }}>Sim, restaurar das tabelas</button><button className="secundario" onClick={() => setConfirmarRestauracaoTabelas(false)}>Cancelar</button></>}
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_tabelas_nuvem", confirmou_restauracao: true, ...credencialMestre }, "Tabelas baixadas: reinicie o sistema para valer; a equipe entra com o mesmo PIN/senha"); if (dados) setConfirmarRestauracaoTabelas(false); }}>Sim, restaurar das tabelas</button><button className="secundario" onClick={() => setConfirmarRestauracaoTabelas(false)}>Cancelar</button></>}
             </div>
           </div>
         </div>, 1180)}

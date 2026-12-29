@@ -109,7 +109,7 @@ function enfileirarEventos() {
 }
 function enfileirarSnapshot(forcar = false) {
   const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
-  if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
+  if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0) && configValor("sincronia_snapshot_config_pendente", "") !== "sim") return;
   const snapshotNaFila = db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get();
   if (snapshotNaFila && !forcar) return;
   // Enviar agora forca copia nova a cada toque: snapshot velho ainda na
@@ -132,7 +132,8 @@ function enfileirarSnapshot(forcar = false) {
 // pedido em andamento, turno aberto) e historico sobem linha a linha para o
 // banco dedicado. Lista branca de colunas: login da equipe sobe com
 // pin_hash/senha_hash (hash, nunca texto) para restaurar funcionando;
-// token_hash, falhas/bloqueio de login e configuracoes nunca sobem. A ordem e a de
+// token_hash e falhas/bloqueio de login nunca sobem; configuracoes sobem so
+// chaves seguras (sem chave de sincronia/pagamentos nem senha mestre). A ordem e a de
 // insercao na restauracao (mae antes da filha); exclusao usa a ordem inversa.
 export const TABELAS_ESPELHO: [string, string[]][] = [
   ["usuarios", ["id", "nome", "papel", "pin_hash", "ativo", "criado_em", "login", "senha_hash", "origem_crm", "ponto_fixo"]],
@@ -150,7 +151,9 @@ export const TABELAS_ESPELHO: [string, string[]][] = [
   ["repasses_pagos", ["id", "garcom_id", "periodo", "inicio", "fim", "valor_centavos", "pago_por", "pago_em"]],
   ["despesas", ["id", "descricao", "valor_centavos", "vencimento", "paga", "paga_em", "criado_por", "criado_em"]],
   ["eventos", ["id", "tipo", "usuario_id", "detalhe", "criado_em"]],
+  ["configuracoes", ["id", "chave", "valor"]],
 ];
+const CONFIG_NUNCA_SOBE = ["sincronia_chave", "pagamentos_chave", "senha_mestre_hash", "sincronia_instalacao"];
 const TETO_LINHAS_ESPELHO = 500;
 function hashLinhaEspelho(linha: Record<string, unknown>) {
   const ordenada: Record<string, unknown> = {};
@@ -169,16 +172,17 @@ function enfileirarEspelho() {
   const tabelas: Record<string, { linhas: any[]; excluidos: number[] }> = {};
   let total = 0;
   for (const [tabela, colunas] of TABELAS_ESPELHO) {
-    const filtro = tabela === "eventos" ? " WHERE tipo NOT LIKE 'sincronia%'" : "";
-    const linhas = db.prepare(`SELECT ${colunas.join(",")} FROM ${tabela}${filtro} ORDER BY id`).all() as any[];
+    const filtro = tabela === "eventos" ? " WHERE tipo NOT LIKE 'sincronia%'" : tabela === "configuracoes" ? ` WHERE chave NOT IN (${CONFIG_NUNCA_SOBE.map((c) => `'${c}'`).join(",")}) AND chave NOT LIKE 'senha_mestre%'` : "";
+    const selecao = tabela === "configuracoes" ? "rowid AS id,chave,valor" : colunas.join(",");
+    const linhas = db.prepare(`SELECT ${selecao} FROM ${tabela}${filtro} ORDER BY ${tabela === "configuracoes" ? "chave" : "id"}`).all() as any[];
     const idsAtuais = new Set<number>();
     const mudadas: any[] = [];
     for (const linha of linhas) {
       idsAtuais.add(linha.id);
-      if (estado.get(`${tabela}:${linha.id}`) !== hashLinhaEspelho(linha)) mudadas.push(linha);
+      if (tabela === "configuracoes" || estado.get(`${tabela}:${linha.id}`) !== hashLinhaEspelho(linha)) mudadas.push(linha);
     }
     const excluidos: number[] = [];
-    for (const chave of estado.keys()) {
+    for (const chave of tabela === "configuracoes" ? [] : estado.keys()) {
       if (!chave.startsWith(`${tabela}:`)) continue;
       const idLocal = Number(chave.slice(tabela.length + 1));
       if (!idsAtuais.has(idLocal)) excluidos.push(idLocal);
@@ -193,14 +197,14 @@ function enfileirarEspelho() {
     if (linhasLote.length < mudadas.length || excluidosLote.length < excluidos.length) {
       const sequenciaCheia = (Number(configValor("sincronia_espelho_sequencia", "0")) || 0) + 1;
       gravarConfig("sincronia_espelho_sequencia", String(sequenciaCheia));
-      enfileirar(`espelho:${instalacao()}:${sequenciaCheia}`, "espelho", { versao_estrutura: 2, sequencia: sequenciaCheia, gerado_em: new Date().toISOString(), tabelas });
+      enfileirar(`espelho:${instalacao()}:${sequenciaCheia}`, "espelho", { versao_estrutura: 3, sequencia: sequenciaCheia, gerado_em: new Date().toISOString(), tabelas });
       return true;
     }
   }
   if (!total) return false;
   const sequencia = (Number(configValor("sincronia_espelho_sequencia", "0")) || 0) + 1;
   gravarConfig("sincronia_espelho_sequencia", String(sequencia));
-  enfileirar(`espelho:${instalacao()}:${sequencia}`, "espelho", { versao_estrutura: 2, sequencia, gerado_em: new Date().toISOString(), tabelas });
+  enfileirar(`espelho:${instalacao()}:${sequencia}`, "espelho", { versao_estrutura: 3, sequencia, gerado_em: new Date().toISOString(), tabelas });
   return total >= TETO_LINHAS_ESPELHO;
 }
 // O estado local so avanca quando o CRM aceita a chave do lote.
@@ -322,7 +326,7 @@ export async function sincronizarAgora(forcar = false) {
           db.prepare("INSERT OR IGNORE INTO sincronia_registro(chave,tipo,enviado_em,detalhe) VALUES(?,?,?,?)").run(item.chave, item.tipo, agora, item.tipo === "eventos" ? `Registros ${conteudo.de} a ${conteudo.ate}` : item.tipo === "espelho" ? `Tabelas do restaurante, sequência ${conteudo.sequencia || ""}`.trim() : "Cópia completa dos dados");
           db.prepare("DELETE FROM sincronia_fila WHERE chave=?").run(item.chave);
           if (item.tipo === "eventos") gravarConfig("sincronia_ultimo_evento", String(Math.max(Number(configValor("sincronia_ultimo_evento", "0")) || 0, conteudo.ate || 0)));
-          if (item.tipo === "snapshot") { gravarConfig("sincronia_ultimo_snapshot", String(conteudo.hash || "")); gravarConfig("sincronia_snapshot_evento", String(conteudo.ate_evento || 0)); }
+          if (item.tipo === "snapshot") { gravarConfig("sincronia_snapshot_config_pendente", ""); gravarConfig("sincronia_ultimo_snapshot", String(conteudo.hash || "")); gravarConfig("sincronia_snapshot_evento", String(conteudo.ate_evento || 0)); }
           if (item.tipo === "espelho") aplicarEstadoEspelho(conteudo);
         }
         return aceitos.length;
@@ -427,6 +431,8 @@ export async function restaurarDaNuvem(usuarioId: number, chaveEscolhida = "") {
   writeFileSync(pendente, bytes);
   try {
     const conferencia = new DatabaseSync(pendente, { readOnly: true });
+    const integridade = (conferencia.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check;
+    if (integridade !== "ok") throw new Error("A cópia que veio da nuvem falhou na conferência de integridade; nada foi alterado");
     const tabelas = (conferencia.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('usuarios','mesas','pedidos','configuracoes')").get() as { n: number }).n;
     conferencia.close();
     if (tabelas < 4) throw new Error("A cópia que veio da nuvem está incompleta; nada foi alterado");
@@ -454,6 +460,9 @@ export async function restaurarDaNuvem(usuarioId: number, chaveEscolhida = "") {
     const gravar = pendenteDb.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
     for (const [chave, valor] of Object.entries(preservadas)) if (valor || chave === "sincronia_restauracao_de") gravar.run(chave, valor);
     try { pendenteDb.exec("DELETE FROM sincronia_fila"); } catch { }
+    try { pendenteDb.exec("DELETE FROM sincronia_espelho_estado"); } catch { }
+    gravar.run("sincronia_ultimo_snapshot", "");
+    gravar.run("sincronia_snapshot_evento", "0");
   } finally {
     pendenteDb.close();
   }
@@ -479,7 +488,7 @@ export async function restaurarDasTabelas(usuarioId: number) {
   const dados = await chamar(`/sincronia/espelho?instalacao=${encodeURIComponent(instalacao())}`);
   const espelho = dados.espelho;
   const tabelas = espelho?.tabelas && typeof espelho.tabelas === "object" ? espelho.tabelas : null;
-  if (!tabelas || !Array.isArray(tabelas.usuarios?.linhas) || !Array.isArray(tabelas.mesas?.linhas)) throw new Error("Ainda não há tabelas guardadas no banco dedicado para este restaurante; nada foi alterado. Use a cópia completa (reserva) se ela existir.");
+  if (!tabelas || !Array.isArray(tabelas.usuarios?.linhas) || !tabelas.usuarios.linhas.length || !Array.isArray(tabelas.mesas?.linhas) || !tabelas.mesas.linhas.length) throw new Error("Ainda não há tabelas guardadas no banco dedicado para este restaurante; nada foi alterado. Use a cópia completa (reserva) se ela existir.");
   const donoAtual = db.prepare("SELECT * FROM usuarios WHERE origem_crm=1 ORDER BY id LIMIT 1").get() as any;
   const pasta = pastaDados();
   const pendente = path.join(pasta, "restauracao-pendente.db");
@@ -490,13 +499,21 @@ export async function restaurarDasTabelas(usuarioId: number) {
   const pendenteDb = new DatabaseSync(pendente);
   try {
     pendenteDb.exec("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE");
-    for (const [tabela] of [...TABELAS_ESPELHO].reverse()) pendenteDb.exec(`DELETE FROM ${tabela}`);
+    for (const [tabela] of [...TABELAS_ESPELHO].reverse()) if (tabela !== "configuracoes") pendenteDb.exec(`DELETE FROM ${tabela}`);
     for (const [tabela, colunas] of TABELAS_ESPELHO) {
-      const existentes = new Set((pendenteDb.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name));
-      const colunasUso = colunas.filter((coluna) => existentes.has(coluna));
+      const info = pendenteDb.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string; notnull: number; dflt_value: string | null }[];
+      const existentes = new Set(info.map((c) => c.name));
+      const obrigatorias = new Set(info.filter((c) => c.notnull && c.dflt_value === null).map((c) => c.name));
       const linhas: any[] = Array.isArray(tabelas[tabela]?.linhas) ? tabelas[tabela].linhas : [];
       contagens[tabela] = linhas.length;
       for (const linha of linhas) {
+        if (tabela === "configuracoes") {
+          const chave = String(linha?.chave || "");
+          if (!chave || CONFIG_NUNCA_SOBE.includes(chave) || chave.startsWith("senha_mestre")) continue;
+          pendenteDb.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, String(linha?.valor ?? ""));
+          continue;
+        }
+        const colunasUso = colunas.filter((coluna) => existentes.has(coluna) && !(obrigatorias.has(coluna) && (linha?.[coluna] === undefined || linha?.[coluna] === null)));
         const valores = colunasUso.map((coluna) => {
           const valor = linha?.[coluna];
           return valor === undefined || typeof valor === "object" && valor !== null ? null : valor;
