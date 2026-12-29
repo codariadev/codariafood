@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.6",
-  "build_id": "0.3.6-20261229012040-96cbaafa",
-  "pacote_url": "https://muse.ai/files/1467864823082948/3946432438838537/6tpz1jbw2i4a7rk200plkycr/codariafood-0.3.6.tar.gz",
-  "sha256": "dda60a5eae05722ce7f1d970d70f9cbfcd94d05a493774868d8fb7dc8beacbb3",
-  "notas": "Layout sem corte no desktop e no app do garcom; sincronia liga sozinha no vinculo e avisa nos logs quando desligada."
+  "versao": "0.3.7",
+  "build_id": "0.3.7-20261229032253-e8e725a5",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1215739491400824/ay9ms056huh96bkjdzght69k/codariafood-0.3.7.tar.gz",
+  "sha256": "1a8d2047c3787c4a8ca3dacc5bfbaaa8622feb2ed678763421013d0c74b3b3c7",
+  "notas": "Configuracoes com submenu para leigo, blocos empilhados, areas de mesas so interna ou so externa e versao atual visivel no desktop e no mobile."
 }

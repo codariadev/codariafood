@@ -283,9 +283,9 @@ A versão atual do sistema aparece discreta no topo da tela do caixa e do garço
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.6), para instalação limpa:
+Build completo de teste (0.3.7), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/1728588472311718/mbpjlto2q9gd64jyhdq3eqg9/codariafood-completo-0.3.6.zip
+https://muse.ai/files/1467864823082948/2214091902851720/z7zsg02fiyhm8uzac8bq8a6x/codariafood-completo-0.3.7.zip
 
 Link temporário de teste, válido até 30/12/2026 às 22h20 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
