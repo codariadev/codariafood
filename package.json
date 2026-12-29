@@ -28,5 +28,5 @@
     "test:conexao": "node scripts/testar-conexao-selfservice.mjs",
     "test:restauracao": "node scripts/testar-restauracao-troca-pc.mjs"
   },
-  "version": "0.3.10"
+  "version": "0.3.11"
 }
