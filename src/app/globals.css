@@ -92,6 +92,14 @@ summary { list-style: none; }
 .modal-montando-acoes { display: flex; gap: 10px; margin-top: auto; }
 .modal-montando-acoes button { min-height: 60px; font-size: 18px; }
 .modal-montando-acoes button:first-child { flex: 1; }
+.modal-pagamento-garcom { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; background: #0f172a; color: #f1f5f9; border-radius: 16px; padding: 16px; box-shadow: 0 10px 28px rgba(15,23,42,.18); }
+.modal-pagamento-formas { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+.modal-pagamento-formas button { min-width: 0; min-height: 56px; font-size: 17px; padding: 10px 4px; }
+.modal-pagamento-valores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-pagamento-valores label { min-width: 0; }
+.modal-pagamento-valores input { width: 100%; min-height: 54px; font-size: 19px; }
+.modal-pagamento-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.modal-pagamento-acoes button { min-height: 54px; font-size: 17px; }
 .modal-rascunho { flex: 0 1 auto; display: grid; gap: 6px; max-height: 24dvh; overflow-y: auto; }
 .modal-rascunho-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; color: #f1f5f9; border-radius: 12px; padding: 8px 12px; }
 .modal-rascunho-valor { display: flex; align-items: center; gap: 10px; }
@@ -138,6 +146,10 @@ summary { list-style: none; }
   .modal-opcoes button { min-height: 50px; font-size: 16px; }
   .modal-montando-acoes button { min-height: 54px; }
   .modal-rascunho { max-height: 20dvh; }
+  .modal-pagamento-garcom { padding: 12px; gap: 10px; }
+  .modal-pagamento-formas { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .modal-pagamento-formas button { min-height: 54px; font-size: 18px; }
+  .modal-pagamento-acoes button { flex: 1 1 140px; }
   .modal-rodape button { min-height: 54px; font-size: 16px; }
   .modal-confirmar { font-size: 18px; }
 }
@@ -259,3 +271,17 @@ summary { list-style: none; }
 .sidebar-submenu button:hover { background: rgba(255,255,255,.06); filter: none; }
 .sidebar-submenu button.ativo { background: #1e293b; color: #ffffff; }
 @media (max-width: 820px) { .sidebar-submenu { display: none; } }
+
+.copia-nuvem { display: grid; gap: 14px; }
+.copia-nuvem-sub { color: #9ca3af; margin: 0; }
+.copia-nuvem-grade { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; }
+.copia-nuvem-coluna { border: 1px solid #334155; border-radius: 16px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.copia-nuvem-suporte { border: 1px solid #7c3aed; border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
+.copia-nuvem-lista { display: grid; gap: 8px; }
+.copia-nuvem-item { display: flex; flex-direction: row; justify-content: flex-start; gap: 10px; align-items: flex-start; border: 1px solid #374151; border-radius: 12px; padding: 10px 12px; cursor: pointer; min-height: 64px; }
+.copia-nuvem-item.escolhida { border-color: #7c3aed; background: rgba(124,58,237,.14); }
+.copia-nuvem-item input { margin-top: 4px; width: 20px; height: 20px; flex: 0 0 auto; accent-color: #7c3aed; }
+.copia-nuvem-recente { color: #052e16; background: #6ee7b7; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-style: normal; font-weight: 800; margin-left: 8px; }
+.copia-nuvem-paginas { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.copia-nuvem-rodape { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+@media (max-width: 760px) { .copia-nuvem-grade { grid-template-columns: minmax(0, 1fr); } }

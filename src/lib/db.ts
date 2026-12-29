@@ -535,6 +535,7 @@ export function estado(usuario: Usuario) {
     restauracao_disponivel: configBruta.sincronia_restauracao_decisao === "aguardando" && Boolean(configBruta.sincronia_restauracao_de),
     restauracao_aguardando: configBruta.sincronia_restauracao_decisao === "aguardando",
     restauracao_de: configBruta.sincronia_restauracao_de || "",
+    restauracao_pendente: existsSync(restauracaoPendente),
     espelho_erro: configBruta.sincronia_espelho_erro || "",
     registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
   };

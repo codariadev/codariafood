@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "listar_copias_nuvem", "restaurar_nuvem", "restaurar_tabelas_nuvem", "sincronia_comecar_do_zero", "pagamentos_criar_cobranca", "pagamentos_conferir"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "listar_copias_nuvem", "restaurar_nuvem", "restaurar_tabelas_nuvem", "sincronia_comecar_do_zero", "pagamentos_criar_cobranca", "pagamentos_conferir", "verificar_senha_mestre"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
   if (["abrir_mesa", "criar_pedido", "abrir_turno"].includes(acao)) {
     const bloqueio = bloqueioAssinatura();
@@ -307,6 +307,14 @@ export async function POST(req: NextRequest) {
         db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, v);
       }
       registrar("config_alterada", usuario.id, "Configurações do estabelecimento atualizadas");
+    } else if (acao === "verificar_senha_mestre") {
+      const hashMestre = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+      if (hashMestre) {
+        const origemMestre = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+        if (!dentroDoLimitePublico(`senha-mestre:${origemMestre}`, 20, 60000)) return erro("Muitas tentativas de senha mestre. Espere um minuto e tente de novo.", 429);
+        if (!conferirSenha(String(corpo.senha_mestre || ""), hashMestre)) return erro("Senha mestre da Codaria incorreta. O suporte continua fechado.", 403);
+      }
+      respostaExtra = { suporte_liberado: true, senha_mestre_definida: Boolean(hashMestre) };
     } else if (acao === "backup_agora") {
       const destino = fazerBackup(true);
       respostaExtra = { backup: destino };

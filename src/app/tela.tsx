@@ -182,6 +182,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, [estado]);
   const sincronizandoRef = useRef(false);
   const confirmacaoConexaoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const semConexaoDesdeRef = useRef(0);
+  const semConexaoRef = useRef(false);
   const credencialFilaRef = useRef<any>(null);
   const filaRef = useRef<any[]>([]);
   const estadoRef = useRef<Estado>(null);
@@ -325,8 +327,22 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|restaurar_tabelas_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
     return administrativa ? 30000 : 8000;
   }
-  function registrarLogSessao(tipo: string, mensagem: string) {
-    fetch("/api/logs-garcom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventos: [{ nivel: "aviso", tipo, mensagem, contexto: { papel: estadoRef.current?.usuario?.papel || "", rota } }] }) }).catch(() => { });
+  function registrarLogSessao(tipo: string, mensagem: string, contexto: Record<string, unknown> = {}) {
+    fetch("/api/logs-garcom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventos: [{ nivel: "aviso", tipo, mensagem, contexto: { papel: estadoRef.current?.usuario?.papel || "", rota, ...contexto } }] }) }).catch(() => { });
+  }
+  function marcarSemConexao() {
+    if (!semConexaoRef.current) semConexaoDesdeRef.current = Date.now();
+    semConexaoRef.current = true;
+    setSemConexao(true);
+  }
+  function marcarConexaoVoltou() {
+    if (semConexaoRef.current && estadoRef.current) {
+      const segundos = Math.max(1, Math.round((Date.now() - semConexaoDesdeRef.current) / 1000));
+      registrarLogSessao("conexao_recuperada", `Servidor do caixa voltou a responder apos ${segundos}s sem resposta; tela recuperou sozinha, sem fechar nem logar de novo`, { segundos_sem_resposta: segundos });
+    }
+    semConexaoRef.current = false;
+    semConexaoDesdeRef.current = 0;
+    setSemConexao(false);
   }
   async function carregar(tentativa401 = 0): Promise<"ok" | "sem-sessao" | "indisponivel"> {
     try {
@@ -347,15 +363,15 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         return "sem-sessao";
       }
       if (!r.ok) {
-        setSemConexao(true);
+        marcarSemConexao();
         return "indisponivel";
       }
-      setSemConexao(false);
+      marcarConexaoVoltou();
       setSessaoConferida(true);
       aplicar(await r.json());
       return "ok";
     } catch {
-      setSemConexao(true);
+      marcarSemConexao();
       return "indisponivel";
     }
   }
@@ -392,6 +408,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const t = setInterval(() => { carregar(); }, 15000);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    // Banner de servidor sem resposta: reconfere a cada 2s e some sozinho
+    // quando o caixa voltar (pos-atualizacao/reinicio), sem F5, sem fechar
+    // a janela e sem pedir login de novo.
+    if (!semConexao) return;
+    const t = setInterval(() => { carregar(); }, 2000);
+    return () => clearInterval(t);
+  }, [semConexao]);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
@@ -1149,7 +1173,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>}
         {mesaAtual.estado === "checkout" && <div className="modal-pedidos" style={{ color: "#ffedd5", background: "#431407", border: "2px solid #ea580c", borderRadius: 12, padding: "10px 12px", fontWeight: 800, fontSize: 19 }}>Checkout feito por {mesaAtual.checkout_por_nome} às {hora(mesaAtual.checkout_em)}. Leve a comanda ou o dinheiro ao caixa para confirmar.</div>}
         {mesaAtual.estado === "limpeza" && <div className="modal-pedidos" style={{ color: "#fef3c7", background: "#451a03", border: "2px solid #d97706", borderRadius: 12, padding: "10px 12px", fontWeight: 800, fontSize: 19 }}>Checkout confirmado{mesaAtual.checkout_confirmado_por_nome ? ` por ${mesaAtual.checkout_confirmado_por_nome}` : ""} às {hora(mesaAtual.checkout_confirmado_em)}. {nomeMesa(mesaAtual)} {aguardandoNome(mesaAtual.tipo).toLowerCase()}.</div>}
-        {mesaAtual.estado === "aberta" && !itemMontando && <>
+        {mesaAtual.estado === "aberta" && !itemMontando && checkoutGarcom?.numero !== mesaAtual.numero && <>
           <nav className="modal-categorias">
             {estado.categorias.map((cat: any) => <button key={cat.id} className={categoriaAtual?.id === cat.id ? "" : "secundario"} onClick={() => setCategoriaSelecionada(cat.id)}>{cat.nome}</button>)}
           </nav>
@@ -1218,21 +1242,21 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero, formas }, garcomFechaMesa ? `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa conferir` : `Pagamento recebido na mesa; o caixa confere e fecha ${estaComanda(mesaAtual.tipo)} depois`, garcomFechaMesa ? `Quem está fechando ${estaComanda(mesaAtual.tipo)}?` : `Quem recebeu o pagamento ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)}?`);
             if (dados) fecharModalGarcom();
           };
-          return <div className="modal-pedidos" style={{ display: "grid", gap: 10 }}>
+          return <div className="modal-pagamento-garcom">
             <strong style={{ fontSize: 19 }}>Pagamento · total {reais(totalMesa)}{restante !== totalMesa ? ` · restante ${reais(Math.max(0, restante))}` : ""}</strong>
             {parciais.map((parte: any, indice: number) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <span><strong>{{ dinheiro: "Dinheiro", cartao_credito: "Crédito", cartao_debito: "Débito", pix: "Pix" }[parte.forma as string] || parte.forma}</strong> · {reais(parte.valor_centavos)}{parte.forma === "dinheiro" && parte.recebido_centavos > parte.valor_centavos ? ` · troco ${reais(parte.recebido_centavos - parte.valor_centavos)}` : ""}</span>
               <button className="perigo" aria-label="Remover parte" onClick={() => setCheckoutGarcom({ ...checkoutGarcom, parciais: parciais.filter((_: any, i: number) => i !== indice) })}>✕</button>
             </div>)}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="modal-pagamento-formas">
               {[["dinheiro", "Dinheiro"], ["cartao_credito", "Crédito"], ["cartao_debito", "Débito"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutGarcom.forma === valor ? "" : "secundario"} style={{ flex: 1, minHeight: 48 }} onClick={() => setCheckoutGarcom({ ...checkoutGarcom, forma: valor })}>{nome}</button>)}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="modal-pagamento-valores">
               <label>Valor nesta forma<input inputMode="decimal" placeholder={reais(Math.max(0, restante)).replace("R$", "").trim()} value={checkoutGarcom.valorForma} onChange={(e) => setCheckoutGarcom({ ...checkoutGarcom, valorForma: e.target.value })} /></label>
               {checkoutGarcom.forma === "dinheiro" && <label>Recebido em dinheiro<input inputMode="decimal" placeholder="0,00" value={checkoutGarcom.recebido} onChange={(e) => setCheckoutGarcom({ ...checkoutGarcom, recebido: e.target.value })} /></label>}
             </div>
             {checkoutGarcom.forma === "dinheiro" && <p style={{ margin: 0, fontWeight: 800, color: troco !== null && troco >= 0 ? "#6ee7b7" : "#fca5a5" }}>{troco === null ? "Informe o valor recebido" : troco >= 0 ? `Troco: ${reais(troco)}` : `Faltam ${reais(-troco)}`}</p>}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="modal-pagamento-acoes">
               <button className="secundario" style={{ flex: 1, minHeight: 48 }} onClick={adicionarParte}>Adicionar parte</button>
               <button className="sucesso" style={{ flex: 2, minHeight: 48 }} onClick={confirmar}>{garcomFechaMesa ? "Confirmar checkout" : "Confirmar recebimento"} · {reais(totalMesa)}</button>
               <button className="secundario" style={{ minHeight: 48 }} onClick={() => setCheckoutGarcom(null)}>Voltar</button>
@@ -1257,9 +1281,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
 
   const donoAtual = estado?.usuarios?.find((u: any) => u.id === estado.usuario.id);
-  const aguardandoRestauracao = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel);
+  const aguardandoRestauracao = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel || estado?.sincronia?.restauracao_pendente);
   const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && !aguardandoRestauracao && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
-  const modalRestauracaoPrimeiro = aguardandoRestauracao && papel === "dono" && aba !== "config" ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Cópia guardada na nuvem">
+  const modalRestauracaoPrimeiro = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel) && papel === "dono" && aba !== "config" ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Cópia guardada na nuvem">
     <section className="cartao" style={{ width: "min(94vw, 560px)", padding: 24 }}>
       <h2 style={{ marginTop: 0 }}>Este computador é novo</h2>
       <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Antes de configurar o estabelecimento, confira a cópia guardada na nuvem{estado.sincronia?.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado deste computador para não sobrescrever a cópia antiga. Restaure a cópia escolhida ou confirme começar do zero; só depois o primeiro uso aparece.</p>
@@ -1447,7 +1471,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             <strong style={{ color: "#fca5a5", fontSize: 20 }}>{ehCaixaLocal() ? "Servidor local deste caixa não respondeu" : "Sem conexão com o caixa"}</strong>
             <p style={{ color: "#fecaca", margin: "6px 0 0", fontWeight: 700, lineHeight: 1.5 }}>
               {ehCaixaLocal()
-                ? "Isto não é falta de internet nem de Wi-Fi: o programa do caixa demorou ou está reiniciando/atualizando. Aguarde alguns segundos; se continuar, veja data/codariafood.log. Não lance de novo o que já foi confirmado sem conferir a lista."
+                ? "Isto não é falta de internet nem de Wi-Fi: o programa do caixa demorou ou está reiniciando/atualizando. Esta tela está tentando de novo sozinha a cada poucos segundos e volta sem fechar nem logar de novo; não precisa apertar F5. Se passar de um minuto, veja data/codariafood.log. Não lance de novo o que já foi confirmado sem conferir a lista."
                 : papel === "cozinha"
                   ? "A fila abaixo pode estar desatualizada: pedido novo não aparece e preparo/pronto não confirma até a conexão voltar. Não apague nada; quando voltar, atualiza sozinho."
                   : "Pedidos lançados agora ficam guardados neste aparelho e a cozinha ainda não recebeu. Continue atendendo: quando o Wi-Fi voltar, sincroniza sozinho, sem duplicar."}

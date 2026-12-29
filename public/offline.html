@@ -14,8 +14,37 @@
 <body>
 <main>
   <h1>Sem conexão com o caixa</h1>
-  <p>Confira se este aparelho está no Wi-Fi do restaurante e se o sistema está aberto no computador do caixa. Pedidos já lançados continuam guardados.</p>
-  <button onclick="location.reload()">Tentar de novo</button>
+  <p id="estado">Procurando o caixa… esta tela entra sozinha quando ele responder, sem precisar fechar nem apertar F5 de novo. Pedidos já lançados continuam guardados.</p><p>Se demorar mais de um minuto, confira se este aparelho está no Wi-Fi do restaurante e se o sistema está aberto no computador do caixa.</p>
+  <button id="tentar" type="button">Tentar agora</button>
 </main>
+<script>
+(function () {
+  var tentativas = 0;
+  var estado = document.getElementById("estado");
+  function procurar() {
+    tentativas++;
+    var controle = window.AbortController ? new AbortController() : null;
+    var limite = controle ? setTimeout(function () { controle.abort(); }, 2500) : null;
+    fetch("/api/login", { cache: "no-store", signal: controle ? controle.signal : undefined })
+      .then(function (r) { return r.ok ? r.json().catch(function () { return {}; }) : null; })
+      .then(function (d) {
+        if (limite) clearTimeout(limite);
+        if (d && (d.sistema === "codariafood" || "nome_estabelecimento" in d)) {
+          estado.textContent = "Caixa encontrado. Entrando…";
+          location.replace(location.pathname + location.search + location.hash);
+          return;
+        }
+        agendar();
+      })
+      .catch(function () { if (limite) clearTimeout(limite); agendar(); });
+  }
+  function agendar() {
+    estado.textContent = "Procurando o caixa… tentativa " + tentativas + ". Esta tela entra sozinha quando ele responder, sem precisar fechar nem apertar F5 de novo.";
+    setTimeout(procurar, Math.min(5000, 1000 + tentativas * 500));
+  }
+  document.getElementById("tentar").addEventListener("click", procurar);
+  procurar();
+})();
+</script>
 </body>
 </html>

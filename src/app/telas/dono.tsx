@@ -17,6 +17,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [copiasNuvem, setCopiasNuvem] = useState<any[] | null>(null);
   const [copiaEscolhida, setCopiaEscolhida] = useState("");
   const [carregandoCopias, setCarregandoCopias] = useState(false);
+  const [paginaCopias, setPaginaCopias] = useState(0);
+  const [suporteAberto, setSuporteAberto] = useState(false);
+  const [suporteLiberado, setSuporteLiberado] = useState(false);
   const tamanhoCopia = (bytes: number) => !bytes ? "tamanho não registrado" : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   const verCopiasNuvem = async () => {
     setCarregandoCopias(true);
@@ -25,9 +28,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     if (dados) {
       const copias = Array.isArray(dados.copias_nuvem) ? dados.copias_nuvem : [];
       setCopiasNuvem(copias);
+      setPaginaCopias(0);
       const outra = copias.find((copia: any) => !copia.deste_computador);
       setCopiaEscolhida((outra || copias[0])?.chave || "");
-      requestAnimationFrame(() => document.getElementById("copias-nuvem-lista")?.scrollIntoView({ block: "center" }));
     }
   };
   useEffect(() => {
@@ -39,6 +42,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [confirmarZero, setConfirmarZero] = useState(false);
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
+  const liberarSuporte = async () => {
+    const dados = await agir({ acao: "verificar_senha_mestre", senha_mestre: senhaMestre }, "Suporte Codaria liberado");
+    if (dados?.suporte_liberado) setSuporteLiberado(true);
+  };
+  const campoSenhaMestreConfirmacao = config.senha_mestre_definida === "sim" && !suporteLiberado
+    ? <label style={{ minWidth: 220 }}>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-confirmacao" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria confirma" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
+    : null;
   const [metodoCobranca, setMetodoCobranca] = useState("ambos");
   const [tabletMesa, setTabletMesa] = useState("");
   const [tabletLink, setTabletLink] = useState("");
@@ -833,6 +843,9 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <div style={{ marginTop: 20, borderTop: "1px solid #334155", paddingTop: 16, display: "grid", gap: 10 }}>
             <strong>Conexão de cobrança da Codaria</strong>
             <span style={{ color: "#9ca3af" }}>{config.pagamentos_configurada === "sim" ? "Conectada: a mensalidade é gerada e conferida direto com a Codaria." : "Ainda não conectada. O dono não precisa gerar nem colar chave: endereço e chave do caixa chegam sozinhos no primeiro acesso do dono com o login do CRM (ao trocar a senha inicial) e valem para a cópia na nuvem e para a cobrança. Se continuar assim depois desse acesso, fale com a Codaria; não gere chave nova por conta própria."} A senha mestra da Codaria é outra senha, local deste caixa, só para a Codaria alterar esta conexão depois; não é a senha do dono nem a do CRM, e o dono não precisa mexer nela. A chave nunca aparece nas telas da equipe.</span>
+            {!suporteAberto && <button className="secundario" onClick={() => { setSuporteAberto(true); if (config.senha_mestre_definida !== "sim") setSuporteLiberado(true); }}>Suporte Codaria</button>}
+            {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte"><strong>Suporte Codaria</strong><label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label><button onClick={liberarSuporte}>Liberar suporte</button></div>}
+            {suporteAberto && suporteLiberado && <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
               <label>Endereço da cobrança<input placeholder="https://..." value={config.pagamentos_endereco || ""} onChange={(e) => setConfig({ ...config, pagamentos_endereco: e.target.value })} /></label>
               <label>Chave de cobrança do restaurante<input type="password" autoComplete="off" placeholder={config.pagamentos_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.pagamentos_chave || ""} onChange={(e) => setConfig({ ...config, pagamentos_chave: e.target.value })} /></label>
@@ -845,75 +858,96 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button className="secundario" onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Conexão de cobrança salva"); if (dados) { setConfig({ ...dados.config, pagamentos_chave: "", sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar conexão</button>
               {config.pagamentos_configurada === "sim" && <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Assinatura conferida com a Codaria"); }}>Conferir assinatura</button>}
+              <button className="secundario" onClick={() => { setSuporteAberto(false); setSuporteLiberado(false); setSenhaMestre(""); setNovaSenhaMestre(""); }}>Fechar suporte</button>
             </div>
+            </>}
           </div>
         </div>, 760)}
         
-{modal === "config-sincronia" && janela("Cópia na nuvem", <div>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>O caixa continua funcionando sem internet, do mesmo jeito. Quando a internet volta, o sistema envia sozinho uma cópia dos dados e os registros novos para a nuvem. Se o computador quebrar, essa cópia recupera o restaurante numa instalação nova.</p>
-          <p style={{ fontWeight: 800, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>
-            {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.restauracao_disponivel ? "Cópia da nuvem esperando decisão" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
-            {estado.sincronia?.pendentes ? ` · ${estado.sincronia.pendentes} envio(s) na fila` : ""}
-            {estado.sincronia?.ultima ? ` · último envio às ${hora(estado.sincronia.ultima)}` : ""}
-          </p>
-          {estado.sincronia?.erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fca5a5" }}>{estado.sincronia.erro}</p>}
-          {estado.sincronia?.espelho_erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fde68a" }}>Tabelas do restaurante aguardando envio: {estado.sincronia.espelho_erro}. Eventos e cópia completa seguem normais.</p>}
-          {estado.sincronia?.restauracao_disponivel && <p style={{ color: "#fde68a", fontWeight: 800 }}>Este computador é novo e há uma cópia do restaurante guardada na nuvem{estado.sincronia.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado para não sobrescrever essa cópia. Restaure a cópia abaixo ou confirme começar do zero neste computador.</p>}
-          {estado.sincronia?.versao_nova && <p style={{ color: "#a78bfa", fontWeight: 800 }}>Tem versão nova do sistema: {estado.sincronia.versao_nova}. Fale com a Codaria para atualizar fora do horário de pico.</p>}
-          <label className="rotulo" style={{ marginTop: 0 }}>Enviar cópia para a nuvem?</label>
-          <select value={config.sincronia_ativa || "nao"} onChange={(e) => setConfig({ ...config, sincronia_ativa: e.target.value })}>
-            <option value="nao">Não, só neste computador</option>
-            <option value="sim">Sim, quando houver internet</option>
-          </select>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginTop: 12 }}>
-            <label>Endereço do serviço<input placeholder="https://..." value={config.sincronia_endereco || ""} onChange={(e) => setConfig({ ...config, sincronia_endereco: e.target.value })} /></label>
-            <label>Chave de acesso do restaurante<input type="password" autoComplete="off" placeholder={config.sincronia_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.sincronia_chave || ""} onChange={(e) => setConfig({ ...config, sincronia_chave: e.target.value })} /></label>
+        {modal === "config-sincronia" && janela("Cópia na nuvem", <div className="copia-nuvem">
+          <p className="copia-nuvem-sub">Tudo numa tela só, sem rolagem. O caixa segue sem internet; quando ela volta, a cópia sobe sozinha.</p>
+          <div className="copia-nuvem-grade">
+            <section className="copia-nuvem-coluna">
+              <strong>Configuração</strong>
+              <p style={{ fontWeight: 800, margin: 0, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>
+                {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.restauracao_disponivel ? "Cópia da nuvem esperando decisão" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
+                {estado.sincronia?.pendentes ? ` · ${estado.sincronia.pendentes} envio(s) na fila` : ""}
+                {estado.sincronia?.ultima ? ` · último envio às ${hora(estado.sincronia.ultima)}` : ""}
+              </p>
+              {estado.sincronia?.erro && config.sincronia_ativa === "sim" && <p className="alerta-erro" style={{ margin: 0 }}>{estado.sincronia.erro}</p>}
+              {estado.sincronia?.restauracao_disponivel && <p style={{ color: "#fde68a", fontWeight: 800, margin: 0 }}>Este computador é novo e há uma cópia guardada na nuvem. Nada foi enviado para não sobrescrever essa cópia.</p>}
+              {estado.sincronia?.restauracao_pendente && <p style={{ color: "#6ee7b7", fontWeight: 800, margin: 0 }}>Cópia baixada. Reinicie o sistema para ela valer; nome, configurações e equipe voltam da cópia, sem primeiro uso.</p>}
+              <label>Enviar cópia para a nuvem?<select value={config.sincronia_ativa || "nao"} onChange={(e) => setConfig({ ...config, sincronia_ativa: e.target.value })}>
+                <option value="nao">Não, só neste computador</option>
+                <option value="sim">Sim, quando houver internet</option>
+              </select></label>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config: { sincronia_ativa: config.sincronia_ativa }, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); } }}>Salvar</button>
+                <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
+                <button className="secundario" onClick={() => { setSuporteAberto(!suporteAberto); if (config.senha_mestre_definida !== "sim") setSuporteLiberado(true); }}>Suporte Codaria</button>
+              </div>
+              {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte">
+                <strong>Suporte Codaria</strong>
+                <span style={{ color: "#9ca3af" }}>Chave de acesso e senha mestre ficam fora da operação normal. Informe a senha mestre para abrir o suporte.</span>
+                <label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label>
+                <button onClick={liberarSuporte}>Liberar suporte</button>
+              </div>}
+              {suporteAberto && suporteLiberado && <div className="copia-nuvem-suporte">
+                <strong>Suporte Codaria liberado</strong>
+                <label>Endereço do serviço<input placeholder="https://..." value={config.sincronia_endereco || ""} onChange={(e) => setConfig({ ...config, sincronia_endereco: e.target.value })} /></label>
+                <label>Chave de acesso do restaurante<input type="password" autoComplete="off" placeholder={config.sincronia_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.sincronia_chave || ""} onChange={(e) => setConfig({ ...config, sincronia_chave: e.target.value })} /></label>
+                <span style={{ color: "#9ca3af" }}>Endereço e chave são gravados sozinhos no primeiro acesso do dono. A chave nunca aparece nas telas da equipe.</span>
+                {config.senha_mestre_definida === "sim"
+                  ? <label>Nova senha mestre, só para trocar<input type="password" autoComplete="off" name="codariafood-nova-senha-mestre" data-lpignore="true" data-1p-ignore="true" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
+                  : <label>Definir a senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-nova-senha-mestre" data-lpignore="true" data-1p-ignore="true" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>}
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button className="secundario" onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Suporte salvo"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setNovaSenhaMestre(""); } }}>Salvar suporte</button>
+                  <button className="secundario" onClick={() => { setSuporteAberto(false); setSuporteLiberado(false); setSenhaMestre(""); setNovaSenhaMestre(""); }}>Fechar suporte</button>
+                </div>
+              </div>}
+              {estado.sincronia?.registros?.length > 0 && <small style={{ color: "#9ca3af" }}>Último envio: {hora(estado.sincronia.registros[0].enviado_em)} · {estado.sincronia.registros[0].tipo === "snapshot" ? "Cópia completa" : estado.sincronia.registros[0].tipo === "espelho" ? "Tabelas do restaurante" : "Registros novos"}</small>}
+            </section>
+            <section className="copia-nuvem-coluna">
+              <strong>Cópias guardadas na nuvem</strong>
+              {copiasNuvem === null
+                ? <><p style={{ color: "#9ca3af", margin: 0 }}>Confira as cópias guardadas para restaurar este restaurante.</p><button className="secundario" disabled={carregandoCopias} onClick={verCopiasNuvem}>{carregandoCopias ? "Conferindo cópias..." : "Ver cópias guardadas na nuvem"}</button></>
+                : copiasNuvem.length === 0
+                  ? <p style={{ color: "#fde68a", fontWeight: 700, margin: 0 }}>Nenhuma cópia guardada na nuvem para este restaurante ainda.</p>
+                  : <>
+                    <div className="copia-nuvem-lista">
+                      {copiasNuvem.slice(paginaCopias * 4, paginaCopias * 4 + 4).map((copia: any, indice: number) => <label key={copia.chave} className={copiaEscolhida === copia.chave ? "copia-nuvem-item escolhida" : "copia-nuvem-item"}>
+                        <input type="radio" name="copia-nuvem" checked={copiaEscolhida === copia.chave} onChange={() => setCopiaEscolhida(copia.chave)} />
+                        <span>
+                          <strong>{copia.criado_em ? new Date(copia.criado_em).toLocaleString("pt-BR") : "Data não registrada"}</strong>
+                          {copia.deste_computador ? " · deste computador" : " · outro computador"}
+                          {paginaCopias === 0 && indice === 0 && <em className="copia-nuvem-recente">mais recente</em>}
+                          <br /><small style={{ color: "#9ca3af" }}>Instalação {String(copia.instalacao || "").slice(0, 8) || "não registrada"} · {tamanhoCopia(Number(copia.tamanho_bytes) || 0)}{copia.destino ? ` · ${copia.destino === "dedicado" ? "banco dedicado" : "master"}` : ""}</small>
+                        </span>
+                      </label>)}
+                    </div>
+                    <div className="copia-nuvem-paginas">
+                      <button className="secundario" disabled={paginaCopias === 0} onClick={() => setPaginaCopias(Math.max(0, paginaCopias - 1))}>‹ Anteriores</button>
+                      <small style={{ color: "#9ca3af" }}>Página {paginaCopias + 1} de {Math.max(1, Math.ceil(copiasNuvem.length / 4))} · 4 cópias por página</small>
+                      <button className="secundario" disabled={(paginaCopias + 1) * 4 >= copiasNuvem.length} onClick={() => setPaginaCopias(paginaCopias + 1)}>Próximas ›</button>
+                    </div>
+                  </>}
+            </section>
           </div>
-          <p style={{ color: "#9ca3af" }}>Endereço e chave são gravados sozinhos no primeiro acesso do dono (e-mail + senha inicial); esta tela é só para suporte da Codaria. Depois de gravada, esta configuração só muda com a senha mestre da Codaria; o dono não altera. A chave nunca aparece nas telas da equipe.</p>
-          <p style={{ color: "#fde68a", margin: "0 0 12px" }}>{config.senha_mestre_definida === "sim" ? "Este caixa já tem senha mestre definida. Informe a atual para alterar; não existe senha padrão. Se a Codaria esqueceu, a recuperação é local no computador do caixa, sem apagar dados." : "Este caixa ainda não tem senha mestre. Para ligar a cópia, o campo abaixo cria a primeira agora: escolha uma senha da Codaria com pelo menos 8 caracteres e guarde. Não existe senha padrão para procurar."}</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 12 }}>
-            {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
-            <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="off" name="codariafood-nova-senha-mestre" data-lpignore="true" data-1p-ignore="true" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
+          <div className="copia-nuvem-rodape">
+            <span style={{ color: "#9ca3af" }}>A cópia escolhida vale ao reiniciar o sistema. Os dados atuais ficam em backup.</span>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              {(estado.sincronia?.restauracao_disponivel || estado.sincronia?.restauracao_aguardando) && (!confirmarZero
+                ? <button className="perigo" onClick={() => setConfirmarZero(true)}>Começar do zero</button>
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button><button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button></>)}
+              {!confirmarRestauracao
+                ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia completa (reserva)</button>
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button><button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button></>}
+              {!confirmarRestauracaoTabelas
+                ? <button onClick={() => setConfirmarRestauracaoTabelas(true)}>Restaurar das tabelas</button>
+                : <>{campoSenhaMestreConfirmacao}<button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_tabelas_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Tabelas baixadas: reinicie o sistema para valer; a equipe entra com o mesmo PIN/senha"); if (dados) setConfirmarRestauracaoTabelas(false); }}>Sim, restaurar das tabelas</button><button className="secundario" onClick={() => setConfirmarRestauracaoTabelas(false)}>Cancelar</button></>}
+            </div>
           </div>
-          <div id="copias-nuvem-lista" style={{ margin: "0 0 12px" }}>
-            <button className="secundario" disabled={carregandoCopias} onClick={verCopiasNuvem}>{carregandoCopias ? "Conferindo cópias..." : "Ver cópias guardadas na nuvem"}</button>
-            {copiasNuvem !== null && (copiasNuvem.length === 0
-              ? <p style={{ color: "#fde68a", fontWeight: 700 }}>Nenhuma cópia guardada na nuvem para este restaurante ainda.</p>
-              : <div style={{ display: "grid", gap: 8, marginTop: 10, maxHeight: 260, overflowY: "auto" }}>
-                  {copiasNuvem.map((copia: any) => <label key={copia.chave} style={{ display: "flex", flexDirection: "row", justifyContent: "flex-start", gap: 10, alignItems: "flex-start", border: "1px solid #374151", borderRadius: 12, padding: "10px 12px", cursor: "pointer" }}>
-                    <input type="radio" name="copia-nuvem" checked={copiaEscolhida === copia.chave} onChange={() => setCopiaEscolhida(copia.chave)} style={{ marginTop: 4, width: 20, height: 20, flex: "0 0 auto", accentColor: "#7c3aed" }} />
-                    <span>
-                      <strong>{copia.criado_em ? new Date(copia.criado_em).toLocaleString("pt-BR") : "Data não registrada"}</strong>
-                      {copia.deste_computador ? " · deste computador" : " · outro computador"}
-                      <br /><small style={{ color: "#9ca3af" }}>Instalação {String(copia.instalacao || "").slice(0, 8) || "não registrada"} · {tamanhoCopia(Number(copia.tamanho_bytes) || 0)}{copia.destino ? ` · guardada no ${copia.destino === "dedicado" ? "banco dedicado" : "master"}` : ""}</small>
-                    </span>
-                  </label>)}
-                </div>)}
-          </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar</button>
-            <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); setSenhaMestre(""); setNovaSenhaMestre(""); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
-            {!confirmarRestauracaoTabelas ? <button onClick={() => setConfirmarRestauracaoTabelas(true)}>Restaurar das tabelas</button> : <>
-              <span style={{ alignSelf: "center", fontWeight: 700 }}>Restaurar das tabelas do banco dedicado? Equipe, mesas abertas, pedidos e financeiro voltam como estavam; os dados atuais ficam em backup e vale ao reiniciar. A equipe volta com o mesmo PIN/senha.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_tabelas_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Tabelas baixadas: reinicie o sistema para valer; a equipe entra com o mesmo PIN/senha"); if (dados) setConfirmarRestauracaoTabelas(false); }}>Sim, restaurar das tabelas</button>
-              <button className="secundario" onClick={() => setConfirmarRestauracaoTabelas(false)}>Cancelar</button>
-            </>}
-            {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia completa (reserva)</button> : <>
-              <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
-              <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
-            </>}
-            {(estado.sincronia?.restauracao_disponivel || estado.sincronia?.restauracao_aguardando) && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
-              <span style={{ alignSelf: "center", fontWeight: 700 }}>Começar do zero? A cópia deste computador substitui a guardada na nuvem.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button>
-              <button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button>
-            </>)}
-          </div>
-          {estado.sincronia?.registros?.length > 0 && <div style={{ marginTop: 16 }}>
-            <strong>Últimos envios</strong>
-            {estado.sincronia.registros.map((r: any, i: number) => <p key={i} style={{ color: "#9ca3af", margin: "4px 0" }}>{hora(r.enviado_em)} · {r.tipo === "snapshot" ? "Cópia completa dos dados" : r.tipo === "espelho" ? "Tabelas do restaurante" : "Registros novos"}{r.detalhe ? ` · ${r.detalhe}` : ""}</p>)}
-          </div>}
-        </div>, 760)}
+        </div>, 1180)}
         {modal === "config-backup" && janela("Backup automático", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Todo dia o sistema guarda sozinho uma cópia dos dados. Se o computador der problema, essa cópia recupera mesas, cardápio, equipe e financeiro.</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Backup automático diário?</label>
