@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatarTelefone, mascaraIdentificador, mascaraTelefone } from "@/lib/telefone";
 
 export default function TelaDono({ ctx }: { ctx: any }) {
-  const { configSecao, abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
+  const { configSecao, abrirCopiaNuvem, abrirPrimeiroUso, abrirCozinha, estado, papel, aba, setAba, fila, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, agir, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque } = ctx;
   const dono = papel === "dono";
   const garcom = false;
   const [periodo, setPeriodo] = useState("hoje");
@@ -13,6 +13,28 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
+  const [copiasNuvem, setCopiasNuvem] = useState<any[] | null>(null);
+  const [copiaEscolhida, setCopiaEscolhida] = useState("");
+  const [carregandoCopias, setCarregandoCopias] = useState(false);
+  const tamanhoCopia = (bytes: number) => !bytes ? "tamanho não registrado" : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const verCopiasNuvem = async () => {
+    setCarregandoCopias(true);
+    const dados = await agir({ acao: "listar_copias_nuvem" }, "Cópias guardadas conferidas");
+    setCarregandoCopias(false);
+    if (dados) {
+      const copias = Array.isArray(dados.copias_nuvem) ? dados.copias_nuvem : [];
+      setCopiasNuvem(copias);
+      const outra = copias.find((copia: any) => !copia.deste_computador);
+      setCopiaEscolhida((outra || copias[0])?.chave || "");
+      requestAnimationFrame(() => document.getElementById("copias-nuvem-lista")?.scrollIntoView({ block: "center" }));
+    }
+  };
+  useEffect(() => {
+    if (!abrirCopiaNuvem) return;
+    setModal("config-sincronia");
+    verCopiasNuvem();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirCopiaNuvem]);
   const [confirmarZero, setConfirmarZero] = useState(false);
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
@@ -186,13 +208,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       return <div key={area.id} style={{ marginTop: 18 }}>
         <h3 style={{ color: "#9ca3af" }}>{area.nome}</h3>
         <div style={{ display: "grid", gridTemplateColumns: garcom ? "repeat(auto-fill,minmax(132px,1fr))" : "repeat(auto-fill,minmax(92px,1fr))", gap: garcom ? 10 : 8 }}>
-          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.aguardando_pagamento_pdv ? "mesa-piscando-pdv" : mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "rgba(245,158,11,.32)" : mesa.estado === "checkout" ? "rgba(249,115,22,.28)" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
+          {mesas.map((mesa: any) => <button key={mesa.id} className={mesa.aguardando_pagamento_pdv ? "mesa-piscando-pdv" : mesa.estado === "livre" ? "secundario" : ""} onClick={() => { setMesaSelecionada(mesa.numero); setRascunho([]); setItemMontando(null); }} style={{ minHeight: garcom ? 104 : 68, fontSize: garcom ? 19 : 16, padding: garcom ? undefined : "8px 6px", background: mesa.estado === "limpeza" ? "#92400e" : mesa.estado === "checkout" ? "#9a3412" : undefined, color: mesa.estado === "limpeza" ? "#fde68a" : mesa.estado === "checkout" ? "#fdba74" : undefined, border: mesaSelecionada === mesa.numero ? "3px solid #a78bfa" : mesa.estado === "limpeza" ? "2px solid #f59e0b" : mesa.estado === "checkout" ? "2px solid #f97316" : undefined }}>
             Mesa {mesa.numero}<br />
             <small>{mesa.estado === "livre" ? "Livre" : mesa.estado === "aberta" ? `${mesa.aberta_por_nome || "Aberta"} · ${reais(mesa.total_centavos || 0)}` : `${estadoNome(mesa.estado, mesa.tipo)} · ${reais(mesa.total_centavos || 0)}`}</small>
             {mesa.pedidos_prontos > 0 && <><br /><small style={{ fontWeight: 800, color: "#34d399" }}>● {mesa.pedidos_prontos} pronto(s)</small></>}
             {mesa.cliente_nome && mesa.estado !== "livre" && <><br /><small style={{ fontWeight: 800 }}>{mesa.cliente_nome}{mesa.cliente_telefone ? ` · ${mesa.cliente_telefone}` : ""}</small></>}
             {mesa.aguardando_pagamento_pdv === 1 && <><br /><small style={{ fontWeight: 900 }}>💳 Fechada pelo cliente · pagar no PDV</small></>}
-            {mesa.chamado_garcom_em && <><br /><small style={{ fontWeight: 900, color: "#fde68a" }}>🔔 Chamou o garçom</small></>}
+            {mesa.chamado_garcom_em && <><br /><small style={{ fontWeight: 900, color: "#fde68a", background: "#451a03", borderRadius: 999, padding: "2px 10px" }}>🔔 Chamou o garçom</small></>}
           </button>)}
         </div>
       </div>;
@@ -224,7 +246,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <p style={{ fontSize: 19, margin: "0 0 10px" }}>{mesaAtual.estado === "aberta" ? (mesaAtual.tipo === "entrega" ? "Total da entrega" : mesaAtual.tipo === "balcao" ? "Total do balcão" : "Total da mesa") : "Total do checkout"}: <strong style={{ color: "#a78bfa" }}>{reais(totalMesa)}</strong>{mesaAtual.taxa_entrega_centavos > 0 ? <small style={{ color: "#93c5fd" }}> (inclui taxa de entrega de {reais(mesaAtual.taxa_entrega_centavos)})</small> : null}</p>
             {mesaAtual.tipo === "entrega" && <div style={{ background: "#1e293b", borderRadius: 12, padding: "10px 12px", marginBottom: 10, fontSize: 14, lineHeight: 1.6 }}>
               <strong>{mesaAtual.cliente_nome}</strong> · {formatarTelefone(mesaAtual.cliente_telefone)}<br />{mesaAtual.cliente_endereco}<br />
-              <span className="selo" style={{ color: mesaAtual.entrega_estado === "entregue" ? "#34d399" : mesaAtual.entrega_estado === "saiu" ? "#93c5fd" : "#fde68a", background: "rgba(148,163,184,.15)", marginTop: 4 }}>{rotuloEntrega(mesaAtual)}</span>
+              <span className="selo" style={{ color: mesaAtual.entrega_estado === "entregue" ? "#34d399" : mesaAtual.entrega_estado === "saiu" ? "#93c5fd" : "#fde68a", background: "#1e293b", marginTop: 4 }}>{rotuloEntrega(mesaAtual)}</span>
               <span style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 {mesaAtual.entrega_estado !== "saiu" && mesaAtual.entrega_estado !== "entregue" && <button className="secundario" style={{ fontSize: 14, padding: "9px 14px" }} onClick={() => agir({ acao: "entrega_estado", numero: mesaAtual.numero, entrega_estado: "saiu" }, "Entrega saiu para o cliente")}>Saiu para entrega</button>}
                 {mesaAtual.entrega_estado === "saiu" && <button className="sucesso" style={{ fontSize: 14, padding: "9px 14px" }} onClick={() => agir({ acao: "entrega_estado", numero: mesaAtual.numero, entrega_estado: "entregue" }, "Entrega entregue ao cliente")}>Entregue</button>}
@@ -470,11 +492,11 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você não precisa fazer nada: ela baixa em segundo plano e entra sozinha na próxima abertura do sistema, sem interromper mesas nem pedidos. Se preferir antecipar, toque no botão fora do horário de serviço.</p>
           <button onClick={async () => { setAtualizando(true); try { const r = await fetch("/api/atualizacao", { method: "POST" }); if (r.status === 409) { setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), status: { estado: "pronta", detalhe: "Há mesa ou pedido aberto. A atualização entra sozinha ao fechar e reabrir o sistema." } })); } } catch { } }}>Atualizar agora</button>
         </section>}
-        {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fde68a" }}>
+        {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>
           <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar.</p>
         </section>}
-        {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #fca5a5" }}>
+        {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #dc2626", background: "#450a0a", color: "#fee2e2" }}>
           <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
           {atualizacao.status.detalhe_tecnico && <p style={{ color: "#9ca3af", margin: "6px 0", fontSize: 13 }}>Motivo registrado: {atualizacao.status.detalhe_tecnico} Detalhes em data/codariafood.log neste caixa.</p>}
@@ -494,7 +516,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
             {[...estado.usuarios].sort((a: any, b: any) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome)).map((u: any) => <article key={u.id} className="linha-registro" style={{ opacity: u.ativo ? 1 : .55 }}>
               <span className="linha-principal"><strong>{u.nome}</strong><small>{papeis[u.papel]}{u.login ? ` · usuário ${u.login}` : ""}{u.tem_senha ? " · com senha" : ""}</small></span>
-              <span className="selo" style={{ color: u.ativo ? "#34d399" : "#94a3b8", background: u.ativo ? "rgba(52,211,153,.15)" : "rgba(148,163,184,.15)" }}>{u.ativo ? "Ativo" : "Desativado"}</span>
+              <span className="selo" style={{ color: u.ativo ? "#34d399" : "#94a3b8", background: u.ativo ? "#052e22" : "#1e293b" }}>{u.ativo ? "Ativo" : "Desativado"}</span>
               <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <button className="secundario linha-botao" onClick={() => { setPessoa({ id: u.id, nome: u.nome, papel: u.papel, pin: "", login: u.login || "", senha: "", ativo: Boolean(u.ativo), ponto_fixo: Boolean(u.ponto_fixo) }); setModal("pessoa"); }}>Editar</button>
                 {u.ativo ? (confirmarRemover === u.id ? <>
@@ -522,7 +544,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {configSecao === "equipe" && cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
             {configSecao === "dinheiro" && cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
             {configSecao === "equipe" && cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
-            {configSecao === "codaria" && cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
+            {configSecao === "codaria" && cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : "Guardando sem apagar antigos")}
             {configSecao === "equipe" && cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
             {configSecao === "codaria" && cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
             {configSecao === "restaurante" && cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
@@ -799,15 +821,30 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
             <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="new-password" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
           </div>
+          <div id="copias-nuvem-lista" style={{ margin: "0 0 12px" }}>
+            <button className="secundario" disabled={carregandoCopias} onClick={verCopiasNuvem}>{carregandoCopias ? "Conferindo cópias..." : "Ver cópias guardadas na nuvem"}</button>
+            {copiasNuvem !== null && (copiasNuvem.length === 0
+              ? <p style={{ color: "#fde68a", fontWeight: 700 }}>Nenhuma cópia guardada na nuvem para este restaurante ainda.</p>
+              : <div style={{ display: "grid", gap: 8, marginTop: 10, maxHeight: 260, overflowY: "auto" }}>
+                  {copiasNuvem.map((copia: any) => <label key={copia.chave} style={{ display: "flex", flexDirection: "row", justifyContent: "flex-start", gap: 10, alignItems: "flex-start", border: "1px solid #374151", borderRadius: 12, padding: "10px 12px", cursor: "pointer" }}>
+                    <input type="radio" name="copia-nuvem" checked={copiaEscolhida === copia.chave} onChange={() => setCopiaEscolhida(copia.chave)} style={{ marginTop: 4, width: 20, height: 20, flex: "0 0 auto", accentColor: "#7c3aed" }} />
+                    <span>
+                      <strong>{copia.criado_em ? new Date(copia.criado_em).toLocaleString("pt-BR") : "Data não registrada"}</strong>
+                      {copia.deste_computador ? " · deste computador" : " · outro computador"}
+                      <br /><small style={{ color: "#9ca3af" }}>Instalação {String(copia.instalacao || "").slice(0, 8) || "não registrada"} · {tamanhoCopia(Number(copia.tamanho_bytes) || 0)}{copia.destino ? ` · guardada no ${copia.destino === "dedicado" ? "banco dedicado" : "master"}` : ""}</small>
+                    </span>
+                  </label>)}
+                </div>)}
+          </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar</button>
             <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); setSenhaMestre(""); setNovaSenhaMestre(""); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
             {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia da nuvem</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
               <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
             </>}
-            {estado.sincronia?.restauracao_disponivel && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
+            {(estado.sincronia?.restauracao_disponivel || estado.sincronia?.restauracao_aguardando) && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Começar do zero? A cópia deste computador substitui a guardada na nuvem.</span>
               <button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button>
               <button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button>
@@ -827,7 +864,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginTop: 12 }}>
             <label>Pasta dos backups, vazio para a pasta do sistema<input placeholder="Ex.: D:\\Backups ou /home/caixa/backups" value={config.backup_pasta || ""} onChange={(e) => setConfig({ ...config, backup_pasta: e.target.value })} /></label>
-            <label>Guardar por quantos dias?<input inputMode="numeric" value={config.backup_retencao_dias || "14"} onChange={(e) => setConfig({ ...config, backup_retencao_dias: e.target.value.replace(/\D/g, "") })} /></label>
+            <p style={{ color: "#9ca3af", margin: 0, alignSelf: "center" }}>Backup antigo nunca é apagado automaticamente.</p>
           </div>
           <p style={{ color: "#9ca3af" }}>Dica: pasta em outro disco ou pendrive protege mais que a mesma pasta do sistema.</p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

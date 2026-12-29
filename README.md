@@ -279,6 +279,10 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 
 A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
 
+## Avisos legíveis
+
+Todo aviso do sistema (erro, sem conexão, pedido aguardando, assinatura, atualização, login e app do garçom) usa fundo escuro sólido da cor do aviso com texto claro e borda forte, no desktop e no celular. Nada de texto claro sobre fundo claro: o aviso tem que dar para ler de longe, no meio do serviço.
+
 ## Tela cheia e tamanho da interface
 
 No topo da tela do computador ficam os botões **−**, **%**, **+** e **Tela cheia**: o zoom ajusta o tamanho da interface (em monitor grande, 1920×1080, o padrão já abre maior que no notebook 1366×768) e a escolha fica guardada neste computador para as próximas aberturas. **Tela cheia** alterna entrar e sair; se o navegador não deixar, a tecla F11 faz o mesmo.
@@ -289,9 +293,9 @@ A versão atual do sistema aparece discreta no topo da tela do caixa e do garço
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.9), para instalação limpa:
+Build completo de teste (0.3.10), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/4801708806821067/j962pnw179m7bdv7srngf2m1/codariafood-completo-0.3.9.zip
+https://muse.ai/files/1467864823082948/1176136371996600/yynalrzpx7umfonstv5ow396/codariafood-completo-0.3.10.zip
 
 Link temporário de teste, válido até 31/12/2026 às 09h49 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
@@ -304,3 +308,5 @@ Se a instalação antiga estiver travando a atualização, com arquivo em uso ou
 No desktop do dono, **Configurações** abre um submenu na barra lateral: **Meu restaurante**, **Dinheiro**, **Equipe e avisos** e **Só a Codaria** (assinatura, cópia na nuvem e backup, com o sensível separado). Cada assunto mostra só os cartões dele, um em cima do outro, com o estado atual no selo.
 
 Em **Configurações → Meu restaurante → Mesas e áreas**, cada área tem **Usar esta área?**: restaurante só com mesas internas ou só externas desliga a outra. Área desligada some da operação e do garçom, mas mesas e histórico ficam guardados e dá para religar. Com mesa aberta na área, o sistema avisa quais são e não desliga; pelo menos uma área precisa ficar ligada. No primeiro uso guiado, quantidade zero numa área também desliga aquela área.
+
+> **Restaurar escolhendo a cópia e preservação:** em Configurações → Só a Codaria → Cópia na nuvem, **Ver cópias guardadas na nuvem** lista data, instalação e tamanho de cada cópia; a restauração baixa a escolhida, inclusive de outro computador/versão. Caixa recém-vinculado com decisão pendente não mostra o primeiro uso antes de restaurar ou começar do zero: o aviso **Este computador é novo** abre direto a lista de cópias já carregada, com a cópia mais recente de outro computador pré-selecionada. Backup local e cópia na nuvem antigos nunca são apagados automaticamente; retenção só com decisão explícita do Lucas.

@@ -17,8 +17,9 @@ function afirmar(condicao, mensagem) {
   console.log("ok -", mensagem);
 }
 
-// Nuvem simulada: guarda a ultima copia, como o CRM.
+// Nuvem simulada: guarda todas as copias, como o CRM (PR leads-crm#50).
 let copiaGuardada = null;
+const copiasGuardadas = [];
 const envios = [];
 const consultasUltimo = [];
 const nuvem = createServer((req, res) => {
@@ -27,7 +28,7 @@ const nuvem = createServer((req, res) => {
   req.on("end", () => {
     res.setHeader("Content-Type", "application/json");
     const chave = String(req.headers.authorization || "").replace("Bearer ", "");
-    if (!["chave-pc-antigo", "chave-pc-novo", "chave-pc-zero"].includes(chave)) {
+    if (!["chave-pc-antigo", "chave-pc-novo", "chave-pc-zero", "chave-pc-sem-copia"].includes(chave)) {
       res.statusCode = 401;
       return res.end(JSON.stringify({ erro: "chave de acesso invalida" }));
     }
@@ -36,14 +37,30 @@ const nuvem = createServer((req, res) => {
       envios.push({ chave, instalacao: dados.instalacao, itens: (dados.itens || []).map((i) => i.chave) });
       const aceitos = [];
       for (const item of dados.itens || []) {
-        if (item.tipo === "snapshot") copiaGuardada = { chave: item.chave, criado_em: item.criado_em, conteudo_base64: item.conteudo.conteudo_base64 };
+        if (item.tipo === "snapshot") {
+          const datas = ["2026-12-20T12:00:00.000Z", "2026-12-28T12:00:00.000Z"];
+          copiaGuardada = { chave: item.chave, criado_em: datas[copiasGuardadas.length] || item.criado_em, recebido_em: item.criado_em, instalacao: dados.instalacao, tamanho_bytes: Buffer.from(item.conteudo.conteudo_base64, "base64").length, destino: "dedicado", conteudo_base64: item.conteudo.conteudo_base64 };
+          copiasGuardadas.push(copiaGuardada);
+        }
         aceitos.push(item.chave);
       }
       return res.end(JSON.stringify({ aceitos, destino: "dedicado" }));
     }
+    if (req.url.startsWith("/sincronia/copias")) {
+      if (chave === "chave-pc-sem-copia") { res.statusCode = 404; return res.end(JSON.stringify({ erro: "rota desconhecida" })); }
+      const instalacaoPedinte = new URL(req.url, "http://x").searchParams.get("instalacao") || "";
+      consultasUltimo.push({ chave, instalacao: instalacaoPedinte, copia: "" });
+      const lista = copiasGuardadas.slice().reverse().map(({ conteudo_base64, ...resto }) => resto);
+      if (chave === "chave-pc-novo" && lista.length) lista.unshift({ chave: `snapshot:${instalacaoPedinte}:deste-computador`, criado_em: "2026-12-29T12:00:00.000Z", recebido_em: "2026-12-29T12:00:00.000Z", instalacao: instalacaoPedinte, tamanho_bytes: 123456, destino: "dedicado" });
+      return res.end(JSON.stringify({ copias: lista }));
+    }
     if (req.url.startsWith("/sincronia/ultimo")) {
-      consultasUltimo.push({ chave, instalacao: new URL(req.url, "http://x").searchParams.get("instalacao") });
-      return res.end(JSON.stringify({ snapshot: copiaGuardada }));
+      const params = new URL(req.url, "http://x").searchParams;
+      consultasUltimo.push({ chave, instalacao: params.get("instalacao"), copia: params.get("chave") || "" });
+      if (chave === "chave-pc-sem-copia" || !copiasGuardadas.length) { res.statusCode = 404; return res.end(JSON.stringify({ erro: "Ainda nao ha copia guardada na nuvem para este restaurante." })); }
+      const escolhida = params.get("chave") ? copiasGuardadas.find((c) => c.chave === params.get("chave")) : copiaGuardada;
+      if (!escolhida) { res.statusCode = 404; return res.end(JSON.stringify({ erro: "A copia escolhida nao foi encontrada na nuvem." })); }
+      return res.end(JSON.stringify({ snapshot: escolhida }));
     }
     if (req.url === "/sincronia/versao") return res.end(JSON.stringify({ versao: "" }));
     if (req.url.startsWith("/assinatura")) return res.end(JSON.stringify({ assinatura: null }));
@@ -114,11 +131,15 @@ try {
   const pcAntigo = await subir("pc-antigo", 3211);
   const donoAntigo = await entrar(3211);
   const estadoAntigo = await estado(3211, donoAntigo);
-  await agir(3211, donoAntigo, { acao: "salvar_item", id: 0, categoria_id: estadoAntigo.categorias[0].id, nome: "Prato do PC antigo", preco_centavos: 4321, opcionais: "", retiradas: "" });
+  await agir(3211, donoAntigo, { acao: "salvar_item", id: 0, categoria_id: estadoAntigo.categorias[0].id, nome: "Prato da copia escolhida", preco_centavos: 4321, opcionais: "", retiradas: "" });
   await vincular(3211, donoAntigo, "chave-pc-antigo", "mestre-pc-antigo");
   const envioAntigo = await agir(3211, donoAntigo, { acao: "sincronizar_agora" });
-  afirmar(envioAntigo.sincronia_resultado.estado === "sincronizado" && copiaGuardada, "PC antigo guardou a copia na nuvem");
-  const chaveCopiaAntiga = copiaGuardada.chave;
+  afirmar(envioAntigo.sincronia_resultado.estado === "sincronizado" && copiaGuardada, "PC antigo guardou a primeira copia na nuvem");
+  const chaveCopiaEscolhida = copiaGuardada.chave;
+  await agir(3211, donoAntigo, { acao: "salvar_item", id: 0, categoria_id: estadoAntigo.categorias[0].id, nome: "Prato da copia recente", preco_centavos: 8765, opcionais: "", retiradas: "" });
+  await agir(3211, donoAntigo, { acao: "sincronizar_agora" });
+  const chaveCopiaRecente = copiaGuardada.chave;
+  afirmar(chaveCopiaRecente !== chaveCopiaEscolhida && copiasGuardadas.length === 2, "PC antigo guardou uma segunda copia, mais recente");
   const instalacaoAntiga = envios.at(-1).instalacao;
   await parar(pcAntigo);
 
@@ -129,19 +150,26 @@ try {
   const enviosAntes = envios.length;
   const segurado = await agir(3212, donoNovo, { acao: "sincronizar_agora" });
   afirmar(segurado.sincronia_resultado.estado === "restauracao_disponivel", "caixa novo segura o envio e oferece a restauracao");
-  afirmar(envios.length === enviosAntes && copiaGuardada.chave === chaveCopiaAntiga, "snapshot vazio nao sobrescreveu a ultima copia guardada");
+  afirmar(envios.length === enviosAntes && copiaGuardada.chave === chaveCopiaRecente, "snapshot vazio nao sobrescreveu a ultima copia guardada");
   const estadoNovo = await estado(3212, donoNovo);
-  afirmar(estadoNovo.sincronia.restauracao_disponivel === true, "tela do dono mostra a copia esperando decisao");
+  afirmar(estadoNovo.sincronia.restauracao_disponivel === true && estadoNovo.sincronia.restauracao_aguardando === true, "tela do dono mostra a copia esperando decisao");
+  const lista = await agir(3212, donoNovo, { acao: "listar_copias_nuvem" });
+  const copias = lista.copias_nuvem;
+  afirmar(copias.length === 3 && copias[0].deste_computador === true, "lista traz a copia deste computador e as de outro");
+  afirmar(copias.every((c) => c.criado_em && c.instalacao && c.tamanho_bytes > 0), "cada copia lista data, instalacao e tamanho");
+  const preSelecionada = copias.find((c) => !c.deste_computador);
+  afirmar(preSelecionada.chave === chaveCopiaRecente, "pre-selecao e a copia mais recente de outro computador, nao a deste");
   const instalacaoNova = consultasUltimo.at(-1).instalacao;
   afirmar(instalacaoNova && instalacaoNova !== instalacaoAntiga, "instalacao do PC novo e outra, como numa troca de verdade");
 
-  // Restaura e reinicia: dados do antigo, chave e instalacao do novo.
-  await agir(3212, donoNovo, { acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: "mestre-pc-novo" });
+  // Restaura a copia ESCOLHIDA (a antiga, nao a recente) e reinicia.
+  const restauracao = await agir(3212, donoNovo, { acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: "mestre-pc-novo", copia_chave: chaveCopiaEscolhida });
+  afirmar(restauracao.restauracao.chave === chaveCopiaEscolhida, "restauracao baixou a copia escolhida, nao a mais recente");
   await parar(pcNovo);
   pcNovo = await subir("pc-novo", 3212);
   donoNovo = await entrar(3212);
   const estadoRestaurado = await estado(3212, donoNovo);
-  afirmar(estadoRestaurado.itens.some((i) => i.nome === "Prato do PC antigo"), "restauracao trouxe os dados do PC antigo");
+  afirmar(estadoRestaurado.itens.some((i) => i.nome === "Prato da copia escolhida") && !estadoRestaurado.itens.some((i) => i.nome === "Prato da copia recente"), "restauracao trouxe os dados da copia escolhida, sem o prato da copia recente");
   afirmar(!estadoRestaurado.sincronia.restauracao_disponivel, "depois de restaurar nao fica decisao pendente");
   const envioRestaurado = await agir(3212, donoNovo, { acao: "sincronizar_agora" });
   afirmar(envioRestaurado.sincronia_resultado.estado === "sincronizado", "caixa restaurado volta a sincronizar");
@@ -158,8 +186,18 @@ try {
   await agir(3213, donoZero, { acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: "errada" }, 403);
   await agir(3213, donoZero, { acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: "mestre-pc-zero" });
   const envioZero = await agir(3213, donoZero, { acao: "sincronizar_agora" });
-  afirmar(envioZero.sincronia_resultado.estado === "sincronizado" && copiaGuardada.chave !== chaveCopiaAntiga, "comecar do zero confirmado libera a copia deste caixa");
+  afirmar(envioZero.sincronia_resultado.estado === "sincronizado" && copiaGuardada.chave !== chaveCopiaRecente, "comecar do zero confirmado libera a copia deste caixa");
   await parar(pcZero);
+
+  // Sem copia nenhuma e CRM antigo sem rota de copias: decide sozinho.
+  const pcSemCopia = await subir("pc-sem-copia", 3214);
+  const donoSemCopia = await entrar(3214);
+  await vincular(3214, donoSemCopia, "chave-pc-sem-copia", "mestre-pc-sem-copia");
+  const envioSemCopia = await agir(3214, donoSemCopia, { acao: "sincronizar_agora" });
+  afirmar(envioSemCopia.sincronia_resultado.estado === "sincronizado", "caixa novo sem copia guardada nao fica preso aguardando restauracao");
+  const estadoSemCopia = await estado(3214, donoSemCopia);
+  afirmar(!estadoSemCopia.sincronia.restauracao_aguardando, "sem copia, a decisao fica decidida e o primeiro uso pode aparecer");
+  await parar(pcSemCopia);
 
   console.log("Troca de PC aprovada: snapshot vazio segurado, restauracao preserva chave/instalacao novas e comecar do zero e decisao explicita");
 } finally {
