@@ -130,7 +130,7 @@ async function chamar(caminho: string, opcoes: RequestInit = {}) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${chaveSincronia()}`, ...(opcoes.headers || {}) },
   });
   const dados = await resposta.json().catch(() => ({}));
-  if (!resposta.ok) throw new Error(dados.erro || `O serviço de sincronia respondeu ${resposta.status}`);
+  if (!resposta.ok) throw Object.assign(new Error(dados.erro || `O serviço de sincronia respondeu ${resposta.status}`), { status: resposta.status });
   return dados;
 }
 function versaoMaisNova(nova: string, atual: string) {
@@ -177,7 +177,13 @@ export async function sincronizarAgora(forcar = false) {
       marcarAguardandoRestauracaoSeCaixaNovo();
       if (configValor("sincronia_restauracao_decisao", "") === "aguardando") {
         const dadosCopias = await chamar(`/sincronia/copias?instalacao=${encodeURIComponent(instalacao())}&limite=50`).catch(async () => {
-          const dadosUltimo = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
+          // CRM sem a rota de copias (404 da rota): cai para a ultima copia.
+          // Sem copia nenhuma, o ultimo responde 404: nao e erro, caixa novo
+          // decide sozinho e o primeiro uso aparece.
+          const dadosUltimo = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`).catch((falhaUltimo: any) => {
+            if (falhaUltimo?.status === 404) return { snapshot: null };
+            throw falhaUltimo;
+          });
           return { copias: dadosUltimo.snapshot ? [{ chave: dadosUltimo.snapshot.chave, criado_em: dadosUltimo.snapshot.criado_em, instalacao: String(dadosUltimo.snapshot.chave || "").split(":")[1] || "" }] : [] };
         });
         const copiasGuardadas: any[] = Array.isArray(dadosCopias.copias) ? dadosCopias.copias : [];

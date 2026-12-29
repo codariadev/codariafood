@@ -81,9 +81,9 @@ export default function ComandaCliente({ token }: { token: string }) {
         <h1 style={{ fontSize: 36, margin: "8px 0", color: "#0f172a" }}>Sua comanda{dados ? ` · ${nomeComanda(dados.mesa_numero, dados.tipo, dados.cliente_nome)}` : ""}</h1>
         <p style={{ color: "#64748b", margin: 0 }}>{dados ? `${dados.tipo === "mesa" ? `${dados.area} · ` : ""}aberta às ${hora(dados.aberta_em)} · atualiza sozinha` : "Carregando sua comanda..."}</p>
       </header>
-      {erro && <p className="cartao" style={{ color: "#fca5a5", marginTop: 18 }}>{erro}</p>}
+      {erro && <p className="cartao alerta-erro" role="alert" style={{ marginTop: 18, padding: "13px 16px", fontWeight: 700, lineHeight: 1.5 }}>{erro}</p>}
       {dados && <>
-        {dados.checkout_em && <p className="cartao" style={{ color: "#fdba74", fontWeight: 800, marginTop: 18 }}>Checkout feito às {hora(dados.checkout_em)}. Este link fica disponível por mais alguns minutos.</p>}
+        {dados.checkout_em && <p className="cartao alerta-aviso" style={{ fontWeight: 800, marginTop: 18, padding: "13px 16px", lineHeight: 1.5 }}>Checkout feito às {hora(dados.checkout_em)}. Este link fica disponível por mais alguns minutos.</p>}
         <section className="cartao" style={{ marginTop: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <h2 style={{ margin: 0 }}>Total até agora</h2>
@@ -95,7 +95,7 @@ export default function ComandaCliente({ token }: { token: string }) {
           {dados.pedidos.map((pedido: any) => <article key={pedido.id} className="cartao">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <strong style={{ fontSize: 20 }}>Pedido {pedido.id} · {hora(pedido.feito_em)}</strong>
-              <span className="selo" style={{ color: "#c4b5fd", background: "rgba(167,139,250,.16)" }}>{estados[pedido.estado] || pedido.estado}</span>
+              <span className="selo" style={{ color: "#c4b5fd", background: "#2e1065" }}>{estados[pedido.estado] || pedido.estado}</span>
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
               {pedido.itens.map((item: any, indice: number) => <div key={indice} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
