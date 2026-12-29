@@ -184,7 +184,8 @@ summary { list-style: none; }
 .painel-lista { display: grid; gap: 6px; max-height: 38dvh; overflow-y: auto; }
 .painel-linha { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; background: #1e293b; border-radius: 10px; padding: 8px 12px; font-size: 15px; }
 
-.checkout-parciais { flex: 0 1 auto; display: grid; gap: 5px; max-height: 18dvh; overflow-y: auto; }
+.checkout-parciais { flex: 0 0 auto; display: grid; gap: 5px; max-height: 118px; overflow-y: auto; align-content: start; }
+.checkout-parciais .checkout-linha { flex: 0 0 auto; min-height: 36px; }
 .area-impressao { display: none; }
 @page { size: 80mm auto; margin: 4mm; }
 @media print {

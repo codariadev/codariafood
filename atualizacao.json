@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.15",
-  "build_id": "0.3.15-20261229174405-e84bd0d8",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1947629736260990/6tc3k6y7h85c0nga5yxk85a8/codariafood-0.3.15.tar.gz",
-  "sha256": "4bd586521242be657e235f4dc7ad91626fdfad38ca31e6175040029e48f2152f",
-  "notas": "Atualizacao nao fica mais presa por mesa ou pedido aberto: na abertura entra sozinha preservando a operacao guardada e, com o sistema no ar, o dono confirma para atualizar mesmo assim, com copia de seguranca do banco antes da troca. F5 nao desloga (sessao com renovacao deslizante e chave na pasta data). Um cartao por estado, sem loop de banner."
+  "versao": "0.3.16",
+  "build_id": "0.3.16-20261229181245-cc9be26d",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1158147907032607/1a8igk0yc5fq20fmxx045nn0/codariafood-0.3.16.tar.gz",
+  "sha256": "80abac03b7b8cbf508177acfd92d635ccb95a17bbfa14f2cef6ba4988fb96a15",
+  "notas": "Pacote completo autossuficiente corrigido: a 0.3.15 saiu sem node_modules/next (Cannot find module 'next'); a 0.3.16 leva o servidor compilado e as dependencias dentro do pacote, com conferencia na geracao e recusa de pacote incompleto no atualizador e nos instaladores. Na abertura do caixa, antes de qualquer tela, procura atualizacao: havendo, baixa e aplica antes de abrir, e o primeiro inicio pos-atualizacao envia os logs; sem atualizacao ou sem internet, abre direto. Atualizacao surgindo com o sistema aberto nao baixa na hora: agenda para o proximo inicio e avisa que aplica na proxima abertura. Partes do pagamento visiveis no checkout e sincronia das pendencias antes de atualizar pelo botao. App do garcom 1.0.7 dentro do pacote."
 }

@@ -110,7 +110,12 @@ function enfileirarEventos() {
 function enfileirarSnapshot(forcar = false) {
   const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
   if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
-  if (db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get()) return;
+  const snapshotNaFila = db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get();
+  if (snapshotNaFila && !forcar) return;
+  // Enviar agora forca copia nova a cada toque: snapshot velho ainda na
+  // fila nao pode segurar o forcado (era o que fazia o segundo toque nao
+  // gerar copia nova).
+  if (snapshotNaFila && forcar) db.prepare("DELETE FROM sincronia_fila WHERE tipo='snapshot'").run();
   const pasta = pastaDados();
   const temporario = path.join(pasta, `sincronia-${process.pid}-${Date.now()}.db`);
   try {
@@ -260,6 +265,11 @@ export async function sincronizarAgora(forcar = false) {
   }
   if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_sem_vinculo", "Sincronia ligada sem endereço ou chave do caixa", {}, { janelaDedupeMs: 30 * 60000 }); } catch { } return { estado: "erro", pendentes: 0 }; }
   if (!enderecoValido(enderecoSincronia())) { marcarEstado("erro", "O endereço da sincronia precisa ser https"); return { estado: "erro", pendentes: 0 }; }
+  if (sincronizando && forcar) {
+    // Enviar agora durante uma sincronia de fundo espera ela terminar e
+    // roda de verdade, em vez de responder sem forcar a copia nova.
+    for (let espera = 0; espera < 50 && sincronizando; espera++) await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
   sincronizando = true;
   try {
@@ -350,6 +360,32 @@ export async function sincronizarAgora(forcar = false) {
   } finally {
     sincronizando = false;
   }
+}
+// Gatilho do Atualizar: antes de trocar o codigo, verifica a fila e
+// sincroniza o que estiver pendente (eventos, snapshot e espelho em
+// tabelas), para a versao nova voltar de onde parou com a nuvem em dia.
+// Sem sincronia ativa/vinculo nao ha para onde enviar: nao trava a
+// atualizacao, os dados locais ficam guardados no caixa de qualquer forma.
+export async function sincronizarAntesDeAtualizar() {
+  const pendentesNaFila = () => (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
+  const antes = pendentesNaFila();
+  let resultado: any = await sincronizarAgora();
+  // sincronizarAgora enfileira o que mudou e envia; lote cheio do espelho
+  // ou sincronia ja em andamento pede mais uma rodada para drenar.
+  for (let rodada = 0; rodada < 4 && resultado.pendentes > 0 && resultado.estado !== "desligada" && resultado.estado !== "erro"; rodada++) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    resultado = await sincronizarAgora();
+  }
+  const pendentes = pendentesNaFila();
+  const semDestino = resultado.estado === "desligada" || resultado.estado === "erro" || resultado.estado === "restauracao_disponivel";
+  return {
+    estado: resultado.estado,
+    pendentes_antes: antes,
+    pendentes,
+    sincronizado: pendentes === 0 && !semDestino,
+    sem_destino: semDestino,
+    erro: resultado.erro || "",
+  };
 }
 export function comecarDoZeroNaNuvem(usuarioId: number) {
   gravarConfig("sincronia_restauracao_decisao", "decidido");

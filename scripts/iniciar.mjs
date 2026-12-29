@@ -84,7 +84,7 @@ if (pacotePronto && existsSync(path.join(raiz, ".atualizacao", "pendente.json"))
   }
 }
 
-function prepararAtualizacaoEmSegundoPlano() {
+function agendarAtualizacaoSemBaixar() {
   if (!pacotePronto) return;
   try {
     const pastaAtualizador = path.join(pastaDados, "atualizacoes");
@@ -92,7 +92,7 @@ function prepararAtualizacaoEmSegundoPlano() {
     for (const arquivo of ["atualizar-sistema.mjs", "encerrar-servidor-antigo.mjs", "firewall.mjs"]) {
       cpSync(path.join(raiz, "scripts", arquivo), path.join(pastaAtualizador, arquivo));
     }
-    const filho = spawn(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--preparar", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "ignore", detached: true, windowsHide: true, env: process.env });
+    const filho = spawn(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--agendar", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "ignore", detached: true, windowsHide: true, env: process.env });
     filho.unref();
   } catch { }
 }
@@ -152,8 +152,8 @@ async function conferirServidor() {
       registrar(`Servidor respondendo em http://localhost:3100 (build no ar: ${dados.build_id || "sem identificacao"}).`);
       anuncio = iniciarAnuncioCaixa({ id: idCaixa, nome: dados.nome_estabelecimento || "CodariaFood", porta: 3100, versao, registrar });
       setTimeout(() => garantirRegrasFirewall({ dados: pastaDados, registrar }), 500).unref?.();
-      prepararAtualizacaoEmSegundoPlano();
-      setInterval(prepararAtualizacaoEmSegundoPlano, 6 * 60 * 60 * 1000).unref?.();
+      agendarAtualizacaoSemBaixar();
+      setInterval(agendarAtualizacaoSemBaixar, 6 * 60 * 60 * 1000).unref?.();
     } else {
       anuncio.atualizarNome(dados.nome_estabelecimento || "CodariaFood");
     }

@@ -77,8 +77,11 @@ fi
 encerrar_servidor_antigo
 
 echo "Node.js $(node --version) encontrado."
-if [ -f pacote-pronto.json ] && [ -f server.js ]; then
-  echo "Pacote ja compilado: nao precisa baixar dependencias nem preparar o sistema."
+if [ -f pacote-pronto.json ] && [ -f server.js ] && [ -f node_modules/next/package.json ]; then
+  echo "Pacote ja compilado e completo (dependencias dentro do pacote): nao precisa baixar nada nem preparar o sistema."
+elif [ -f pacote-pronto.json ] && [ -f server.js ]; then
+  echo "ERRO: este pacote veio incompleto, sem node_modules/next (defeito da 0.3.15). Baixe o pacote completo mais novo e instale de novo; seus dados na pasta data nao sao apagados." >&2
+  exit 1
 else
   echo "Instalando as dependencias..."
   if [ -f package-lock.json ]; then npm ci; else npm install; fi

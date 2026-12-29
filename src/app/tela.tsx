@@ -56,6 +56,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   // confirma 401. Enquanto confere (ou o servidor esta reiniciando/
   // atualizando), mostra carregando e tenta de novo sozinho.
   const [sessaoConferida, setSessaoConferida] = useState(false);
+  // Abertura do caixa: antes de qualquer tela, procura atualizacao.
+  // Havendo, baixa e aplica antes de abrir; sem atualizacao, abre direto.
+  const [abertura, setAbertura] = useState<"procurando" | "atualizando" | "pronto">(rota === "geral" ? "procurando" : "pronto");
+  const [aberturaDetalhe, setAberturaDetalhe] = useState("Procurando atualização…");
+  const [aberturaErro, setAberturaErro] = useState("");
   const [pin, setPin] = useState("");
   const [loginModo, setLoginModo] = useState<"senha" | "pin">("senha");
   const [loginUsuario, setLoginUsuario] = useState("");
@@ -102,6 +107,39 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const t = setTimeout(() => setErro(""), 6000);
     return () => clearTimeout(t);
   }, [erro]);
+  useEffect(() => {
+    if (rota !== "geral") return;
+    let cancelado = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/atualizacao?abertura=1", { signal: AbortSignal.timeout(30000) });
+        const d = await r.json().catch(() => ({}));
+        if (cancelado) return;
+        if (d?.abertura?.estado !== "atualizando") { setAbertura("pronto"); return; }
+        setAbertura("atualizando");
+        setAberturaDetalhe(d.abertura.detalhe || "Baixando e aplicando a atualização antes de abrir. Mesas, pedidos e login ficam guardados.");
+        const buildNovo = String(d.abertura.build_novo || "");
+        const limite = Date.now() + 5 * 60 * 1000;
+        while (!cancelado && Date.now() < limite) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          try {
+            const login = await fetch("/api/login", { signal: AbortSignal.timeout(3000) });
+            const dadosLogin = await login.json().catch(() => ({}));
+            if (login.ok && buildNovo && String(dadosLogin.build_id || "") === buildNovo) {
+              // Versao nova no ar: recarrega para a abertura enviar os
+              // logs do primeiro inicio e so entao abrir o sistema.
+              location.reload();
+              return;
+            }
+          } catch { }
+        }
+        if (!cancelado) setAberturaErro("A atualização está demorando mais que o normal. O sistema pode abrir na versão atual; a atualização continua e entra na próxima abertura.");
+      } catch {
+        if (!cancelado) setAbertura("pronto");
+      }
+    })();
+    return () => { cancelado = true; };
+  }, []);
   const [areas, setAreas] = useState<any[]>([]);
   const [config, setConfig] = useState<any>({});
   const [item, setItem] = useState<any>({ id: 0, categoria_id: "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" });
@@ -753,6 +791,19 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     window.addEventListener("keydown", tecla);
     return () => { document.body.style.overflow = anterior; window.removeEventListener("keydown", tecla); };
   }, [modalGarcomAberto]);
+
+  if (abertura !== "pronto") return (
+    <main className="login-pagina">
+      <section className="login-cartao">
+        <img src="/api/icone?tamanho=512" alt="" width={72} height={72} className="login-icone" />
+        <p className="login-marca-pequena">CODARIADEV</p>
+        <h1 className="login-nome">Codaria<span>Food</span></h1>
+        <h2>{abertura === "atualizando" ? "Atualizando o sistema…" : "Procurando atualização…"}</h2>
+        <p className="login-ajuda">{aberturaErro || aberturaDetalhe}</p>
+        {aberturaErro && <button onClick={() => setAbertura("pronto")} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Abrir o sistema</button>}
+      </section>
+    </main>
+  );
 
   if (!estado && !sessaoConferida) return (
     <main className="login-pagina">
