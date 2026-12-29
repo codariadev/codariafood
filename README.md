@@ -273,6 +273,10 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 
 **Sair** só desloga o usuário e volta para a tela de login; o servidor continua rodando para a equipe. **Encerrar** (só o dono, só no próprio computador do caixa) fecha tudo: servidor, supervisor e janela. Os dados ficam guardados; para voltar, abra pelo atalho. Fechar só a janela do navegador não encerra o servidor.
 
+## Layout sem corte
+
+A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
+
 ## Download de teste (temporário)
 
 Build completo de teste (0.3.5), para instalação limpa:
