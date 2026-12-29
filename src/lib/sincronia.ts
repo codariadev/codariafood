@@ -44,6 +44,10 @@ export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
   gravarConfig("pagamentos_endereco", endereco);
   gravarConfig("pagamentos_chave", chave);
   registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela e usada na sincronia e na cobrança");
+  import("@/lib/logs-remotos").then(({ registrarLogRemoto, enviarLogsRemotos }) => {
+    registrarLogRemoto("info", "caixa", "caixa_vinculado", "Caixa vinculado ao CRM e logs em tempo real liberados", { versao: versaoAtual, build: buildAtual }, { semDedupe: true });
+    return enviarLogsRemotos();
+  }).catch(() => { });
 }
 export function chaveSincronia() {
   const gravada = configValor("sincronia_chave", "").trim();
