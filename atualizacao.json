@@ -1,8 +1,8 @@
 {
-    "build_id": "1.0.1-20261229194644-7c647ca7",
+    "build_id": "1.0.2-20261229195943-6a809263",
     "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-    "notas": "CodariaFood 1.0.1: corrige a atualizacao do app do garcom (erro nativePromise). Garcom 1.0.9 sem depender da ponte que quebrou; quem esta no erro instala a 1.0.9 uma vez pelo QR do painel do dono, por cima, sem desinstalar.",
-    "pacote_url": "https://github.com/codariadev/codariafood/releases/download/v1.0.1/codariafood-1.0.1.tar.gz",
-    "sha256": "7f88511298f99b899a7c4f94c488128865ebd47ad6880f6e479f517e32ebda14",
-    "versao": "1.0.1"
+    "notas": "CodariaFood 1.0.2: login do garcom guardado no aparelho por 30 dias, icone transparente desktop/Android, cardapio do garcom compacto. Garcom 1.1.0 pelo caixa sem escanear, teste da atualizacao automatica.",
+    "pacote_url": "https://github.com/codariadev/codariafood/releases/download/v1.0.2/codariafood-1.0.2.tar.gz",
+    "sha256": "cbaa9785e30c72e2929fcab634058ab835a9098d27da3635963eff1ade657cef",
+    "versao": "1.0.2"
 }

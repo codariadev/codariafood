@@ -79,14 +79,14 @@ export async function POST(req: NextRequest) {
   if (usuario.papel === "garcom" && usuario.ponto_fixo === 1 && configValor("acesso_garcom", "texto_senha") === "pin_fixo") {
     registrar("painel_garcom_aberto", usuario.id, `Ponto fixo aberto com o login de ${usuario.nome}; cada garçom se identifica ao confirmar`);
     const tokenPainel = criarSessaoPainelGarcom();
-    const resPainel = NextResponse.json({ usuario: { id: 0, nome: "Ponto fixo", papel: "garcom", metodo: "ponto_fixo" }, token: rota === "geral" ? undefined : tokenPainel, rota });
-    if (rota === "geral") resPainel.cookies.set("codariafood_sessao", tokenPainel, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 12 * 60 * 60 });
+    const resPainel = NextResponse.json({ usuario: { id: 0, nome: "Ponto fixo", papel: "garcom", metodo: "ponto_fixo" }, token: tokenPainel, rota });
+    if (rota === "geral") resPainel.cookies.set("codariafood_sessao", tokenPainel, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 30 * 24 * 60 * 60 });
     return resPainel;
   }
   registrar("login", usuario.id, `${usuario.nome} entrou${rota !== "geral" ? ` pela rota de teste /${rota}` : ""}`);
   const token = criarSessao(usuario, login || senha || corpo.trocar_senha_dono ? "senha" : "pin");
-  const res = NextResponse.json({ usuario: { id: usuario.id, nome: usuario.nome, papel: usuario.papel }, token: rota === "geral" ? undefined : token, rota });
-  if (rota === "geral") res.cookies.set("codariafood_sessao", token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 12 * 60 * 60 });
+  const res = NextResponse.json({ usuario: { id: usuario.id, nome: usuario.nome, papel: usuario.papel }, token, rota });
+  if (rota === "geral") res.cookies.set("codariafood_sessao", token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 30 * 24 * 60 * 60 });
   return res;
 }
 export async function DELETE(req: NextRequest) {

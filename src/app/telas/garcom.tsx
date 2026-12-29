@@ -64,10 +64,10 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
           <h2 style={{ marginTop: 0 }}>Cardápio</h2>
           {estado.categorias.map((cat: any) => <div key={cat.id}>
             <h3 style={{ color: "#9ca3af" }}>{cat.nome}</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
-              {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1e293b", borderRadius: 16, padding: 16, minHeight: 132 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 10 }}>
+              {estado.itens.filter((i: any) => i.categoria_id === cat.id).map((i: any) => <article key={i.id} style={{ background: "#1e293b", borderRadius: 16, padding: "12px 14px", height: 92, display: "flex", flexDirection: "column", justifyContent: "center", overflow: "hidden" }}>
                 <strong style={{ fontSize: 19 }}>{i.nome}</strong>
-                <p style={{ color: "#a78bfa", fontWeight: 800 }}>{reais(i.preco_centavos)}</p>
+                <p style={{ color: "#a78bfa", fontWeight: 800, margin: "4px 0 0" }}>{reais(i.preco_centavos)}</p>
                 {i.opcionais && <p style={{ color: "#9ca3af" }}>Adicionais: {i.opcionais}</p>}
                 {i.retiradas && <p style={{ color: "#fca5a5", fontWeight: 700 }}>Pode tirar: {i.retiradas}</p>}
                 {dono && <div style={{ display: "flex", gap: 8 }}>

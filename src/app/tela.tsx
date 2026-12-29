@@ -309,7 +309,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     return () => window.removeEventListener("beforeunload", encerrar);
   }, [rota]);
   function cabecalhos() {
-    const token = rota === "geral" ? "" : sessionStorage.getItem(chaveSessao) || "";
+    const token = localStorage.getItem(chaveSessao) || sessionStorage.getItem(chaveSessao) || "";
     return { "x-codariafood-rota": rota, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   }
   function ehCaixaLocal() {
@@ -401,6 +401,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 700 * (tentativa + 1))));
       }
     })();
+    setLoginUsuario(localStorage.getItem("codariafood_usuario_login") || "");
     fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {});
     return () => { cancelado = true; };
   }, []);
@@ -422,7 +423,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }, []);
   useEffect(() => {
     if (!estado) return;
-    const fonte = new EventSource(rota === "geral" ? "/api/eventos" : `/api/eventos?rota=${rota}&token=${encodeURIComponent(sessionStorage.getItem(chaveSessao) || "")}`);
+    const fonte = new EventSource(`/api/eventos?rota=${rota}&token=${encodeURIComponent(localStorage.getItem(chaveSessao) || sessionStorage.getItem(chaveSessao) || "")}`);
     fonte.onopen = () => {
       if (confirmacaoConexaoRef.current) clearTimeout(confirmacaoConexaoRef.current);
       confirmacaoConexaoRef.current = null;
@@ -493,7 +494,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     setPin("");
     setLoginSenha("");
-    if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
+    if (dados.token) localStorage.setItem(chaveSessao, dados.token);
+    if (loginUsuario) localStorage.setItem("codariafood_usuario_login", loginUsuario);
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => { });
     (window as any).Capacitor?.Plugins?.LocalNotifications?.requestPermissions?.().catch(() => { });
     carregar();
@@ -509,7 +511,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setLoginSenha("");
     setNovaSenhaDono("");
     setConfirmaSenhaDono("");
-    if (rota !== "geral" && dados.token) sessionStorage.setItem(chaveSessao, dados.token);
+    if (dados.token) localStorage.setItem(chaveSessao, dados.token);
+    if (loginUsuario) localStorage.setItem("codariafood_usuario_login", loginUsuario);
     carregar();
   }
   function pedirPin(titulo: string, descricao: string, executar: (identificacao: any) => Promise<any>) {
@@ -537,12 +540,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (resolve) resolve(null);
   }
   async function sair() {
-    if (rota === "geral") await fetch("/api/login", { method: "DELETE" });
-    else {
-      const token = sessionStorage.getItem(chaveSessao);
-      if (token) await fetch("/api/login", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => { });
-      sessionStorage.removeItem(chaveSessao);
-    }
+    const token = localStorage.getItem(chaveSessao) || sessionStorage.getItem(chaveSessao);
+    await fetch("/api/login", { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => { });
+    localStorage.removeItem(chaveSessao);
+    sessionStorage.removeItem(chaveSessao);
     setEstado(null);
     setAba("operacao");
     setCheckoutPdv(null);

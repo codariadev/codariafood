@@ -294,8 +294,10 @@ function segredoDaSessao() {
 }
 const segredo = segredoDaSessao();
 export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000;
+export const DURACAO_SESSAO_GARCOM_MS = 30 * 24 * 60 * 60 * 1000;
 export function criarSessao(usuario: Usuario, metodo = "pin") {
-  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
+  const duracao = usuario.papel === "garcom" ? DURACAO_SESSAO_GARCOM_MS : DURACAO_SESSAO_MS;
+  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + duracao })).toString("base64url");
   const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
   return `${corpo}.${assinatura}`;
 }
@@ -361,8 +363,9 @@ export function renovarSessaoSePreciso(cookie: string | undefined): string | nul
   try {
     const dados = JSON.parse(Buffer.from(cookie.split(".")[0], "base64url").toString());
     if (dados.metodo === "cozinha_derivada") return null;
-    if (Number(dados.exp || 0) - Date.now() > DURACAO_SESSAO_MS / 2) return null;
-    const corpo = Buffer.from(JSON.stringify({ ...dados, exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
+    const duracao = usuarioDaSessao(cookie)?.papel === "garcom" ? DURACAO_SESSAO_GARCOM_MS : DURACAO_SESSAO_MS;
+    if (Number(dados.exp || 0) - Date.now() > duracao / 2) return null;
+    const corpo = Buffer.from(JSON.stringify({ ...dados, exp: Date.now() + duracao })).toString("base64url");
     return `${corpo}.${createHmac("sha256", segredo).update(corpo).digest("base64url")}`;
   } catch {
     return null;
