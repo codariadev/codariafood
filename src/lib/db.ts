@@ -445,6 +445,7 @@ export function estado(usuario: Usuario) {
     if (chave.startsWith("sincronia_") && chave !== "sincronia_ativa" && chave !== "sincronia_endereco") continue;
     if (chave.startsWith("pagamentos_") && chave !== "pagamentos_endereco") continue;
     if (chave.startsWith("assinatura_")) continue;
+    if (chave.startsWith("logs_")) continue;
     if (chave === "senha_mestre_hash") continue;
     config[chave] = valor;
   }

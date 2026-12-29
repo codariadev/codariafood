@@ -231,6 +231,9 @@ export async function POST(req: NextRequest) {
           continue;
         }
         if (["sincronia_tem_chave", "pagamentos_tem_chave", "pagamentos_configurada", "senha_mestre_definida"].includes(chave)) continue;
+        if (chave.startsWith("logs_") || chave.startsWith("assinatura_")) continue;
+        if (chave.startsWith("sincronia_") && !["sincronia_ativa", "sincronia_endereco", "sincronia_chave"].includes(chave)) continue;
+        if (chave.startsWith("pagamentos_") && !["pagamentos_endereco", "pagamentos_chave"].includes(chave)) continue;
         if (chave === "pagamentos_endereco") {
           const endereco = texto(valor, 500).replace(/\/+$/, "");
           if (endereco && !enderecoValido(endereco)) return erro("Informe o endereço da cobrança da Codaria começando com https://");
