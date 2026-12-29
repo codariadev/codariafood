@@ -1,8 +1,8 @@
 {
-    "build_id": "0.3.19-20261229191758-bcf4b287",
+    "build_id": "1.0.0-20261229193055-76b8765b",
     "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-    "notas": "Cozinha: Espaco silencia o aviso de pedido novo e bloco da direita so com Proximos. Conferencia do recebimento do garcom autopreenchida com forma e valor lancados pelo garcom; caixa so confere e confirma, dinheiro pede o valor entregue. App do garcom 1.0.7 dentro do pacote.",
-    "pacote_url": "https://muse.ai/files/1467864823082948/1231384749840299/pha81l0ti4meus66b39ytesl/codariafood-0.3.19.tar.gz",
-    "sha256": "a2dc269f0580f87ad373c719804e89f128396a3c0b3f63bb9c841160b19e51fb",
-    "versao": "0.3.19"
+    "notas": "CodariaFood 1.0.0: instaladores Windows e Linux no pacote completo, icone no atalho (area de trabalho e menu Iniciar no Windows) e app do garcom 1.0.8 que baixa a atualizacao automaticamente do caixa ao abrir, sem escanear QR de novo (Android pede confirmar a instalacao).",
+    "pacote_url": "https://muse.ai/files/1467864823082948/4479407312276444/gv3fyi1xxli6kgjpdhjjjvxm/codariafood-1.0.0.tar.gz",
+    "sha256": "b690b32503e798a0c4e33a1ad911e27a11dec58fe3230aa668a2d58d0b1be5d4",
+    "versao": "1.0.0"
 }

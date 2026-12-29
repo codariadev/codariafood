@@ -1,4 +1,6 @@
-# CodariaFood
+# CodariaFood 1.0.0
+
+Versão 1.0: instaladores Windows (`instalar-windows.bat`) e Linux (`instalar-linux.sh`) no pacote completo, atalho na área de trabalho (e menu Iniciar no Windows) com o ícone do CodariaFood, e app do garçom 1.0.8 que baixa a atualização automaticamente do caixa ao abrir, sem escanear QR de novo (o Android só pede confirmar a instalação). Quem já está na 1.0.7 recebe a 1.0.8 pelo próprio caixa quando ele atualizar para a 1.0.0.
 
 Sistema local para restaurante e padaria, feito para rodar no computador do caixa e funcionar na rede do estabelecimento sem internet.
 

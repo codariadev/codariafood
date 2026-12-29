@@ -63,6 +63,22 @@ for (const lixo of ["src", "app-garcom", "data", "dist-pacote", "AGENTS.md", "ne
 mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
+// Icone do atalho gerado do mesmo icone oficial embutido no sistema
+// (src/lib/icone-food.ts), sem binario solto no repo: PNG para o Linux
+// e ICO (PNG dentro) para o atalho do Windows.
+try {
+  const fonteIcone = readFileSync(path.join(raiz, "src", "lib", "icone-food.ts"), "utf8");
+  const base64 = fonteIcone.match(/ICONE_FOOD_512 = "([^"]+)"/)?.[1];
+  if (base64) {
+    const png = Buffer.from(base64, "base64");
+    writeFileSync(path.join(destino, "public", "icon.png"), png);
+    const cabecalho = Buffer.alloc(22);
+    cabecalho.writeUInt16LE(0, 0); cabecalho.writeUInt16LE(1, 2); cabecalho.writeUInt16LE(1, 4);
+    cabecalho.writeUInt16LE(1, 10); cabecalho.writeUInt16LE(32, 12);
+    cabecalho.writeUInt32LE(png.length, 14); cabecalho.writeUInt32LE(22, 18);
+    writeFileSync(path.join(destino, "public", "icon.ico"), Buffer.concat([cabecalho, png]));
+  }
+} catch { }
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
 for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs", "firewall.mjs", "redefinir-senha-mestre.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
@@ -141,6 +157,11 @@ for (const essencial of [
   path.join("node_modules", "react-dom", "package.json"),
   path.join(".next", "static"),
   path.join("scripts", "iniciar.mjs"),
+  path.join("public", "icon.png"),
+  path.join("public", "icon.ico"),
+  "instalar-linux.sh",
+  "instalar-windows.ps1",
+  path.join("public", "downloads", "codariafood-garcom.apk"),
 ]) {
   if (!existsSync(path.join(destino, essencial)) || ehLink(path.join(destino, essencial))) {
     console.error(`Pacote incompleto: falta ${essencial} de verdade no destino. Geracao interrompida, nada foi publicado.`);
