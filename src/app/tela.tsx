@@ -141,7 +141,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     return () => { cancelado = true; };
   }, []);
   const [areas, setAreas] = useState<any[]>([]);
-  const [config, setConfig] = useState<any>({});
+  const [config, setConfigEstado] = useState<any>({});
+  const configRef = useRef<any>({});
+  const configServidorRef = useRef<any>({});
+  function setConfig(valor: any) {
+    configRef.current = typeof valor === "function" ? valor(configRef.current) : valor;
+    setConfigEstado(configRef.current);
+  }
   const [item, setItem] = useState<any>({ id: 0, categoria_id: "", nome: "", preco: "", opcionais: "", retiradas: "", estoque_quantidade: "", estoque_minimo: "" });
   const [categoria, setCategoria] = useState("");
   const [pessoa, setPessoa] = useState<any>({ id: 0, nome: "", papel: "garcom", pin: "", login: "", senha: "", ativo: true });
@@ -376,9 +382,19 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
   }
   function aplicar(dados: Estado) {
+    if (dados?.sessao_token) {
+      if (sessionStorage.getItem(chaveSessao)) sessionStorage.setItem(chaveSessao, dados.sessao_token);
+      else localStorage.setItem(chaveSessao, dados.sessao_token);
+    }
     setEstado(dados);
     setAreas(dados.areas);
-    setConfig(dados.config);
+    const configServidor = dados.config || {};
+    const mesclada = { ...configServidor };
+    for (const [chave, valor] of Object.entries(configRef.current || {})) {
+      if (String(valor ?? "") !== String(configServidorRef.current?.[chave] ?? "")) mesclada[chave] = valor;
+    }
+    configServidorRef.current = configServidor;
+    setConfig(mesclada);
     if (!item.categoria_id && dados.categorias[0]) setItem((atual: any) => ({ ...atual, categoria_id: dados.categorias[0].id }));
   }
   useEffect(() => {
@@ -565,6 +581,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
   async function agirResultado(corpo: any, mensagem: string, silencioso = false) {
     if (!silencioso) setErro("");
+    if (corpo?.acao === "salvar_config" && corpo.config && typeof corpo.config === "object") {
+      const base = configServidorRef.current || {};
+      const alterada: Record<string, unknown> = {};
+      for (const [chave, valor] of Object.entries(corpo.config)) {
+        if (!(chave in base) ? String(valor ?? "") !== "" : String(valor ?? "") !== String(base[chave] ?? "")) alterada[chave] = valor;
+      }
+      corpo = { ...corpo, config: alterada };
+    }
     const usuariosAntes = new Set<number>((estadoRef.current?.usuarios || []).map((u: any) => u.id));
     let r: Response;
     try {
@@ -1304,7 +1328,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setPrimeiroUsoAberto(true);
     if (primeiroUsoPasso === 0) {
       if (!primeiroUso.nome.trim()) return setErro("Informe o nome do estabelecimento");
-      const dados = await agir({ acao: "salvar_config", config: { nome_estabelecimento: primeiroUso.nome.trim(), primeiro_uso_concluido: "sim" } }, "Nome do estabelecimento salvo");
+      const dados = await agir({ acao: "salvar_config", config: { nome_estabelecimento: primeiroUso.nome.trim() } }, "Nome do estabelecimento salvo");
       if (dados) setPrimeiroUsoPasso(1);
     } else if (primeiroUsoPasso === 1) {
       const internas = Math.max(0, Math.min(500, Number(primeiroUso.internas) || 0));
@@ -1313,8 +1337,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       const areaExterna = estado.areas.find((a: any) => a.nome === "Externa");
       if (areaInterna) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: Math.max(1, internas), ativa: internas > 0 }, internas > 0 ? "Mesas internas configuradas" : "Área interna desligada"); if (!dados) return; }
       if (areaExterna) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: externas, ativa: externas > 0 }, externas > 0 ? "Mesas externas configuradas" : "Área externa desligada"); if (!dados) return; }
-      const concluido = await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Mesas configuradas");
-      if (!concluido) return;
+      setAviso("Mesas configuradas");
       setPrimeiroUsoPasso(2);
     } else if (primeiroUsoPasso === 2) {
       setPrimeiroUsoPasso(3);

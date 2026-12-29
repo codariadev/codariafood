@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { gerarIco } from "./gerar-icone.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,12 @@ if (ehLink(path.join(raiz, "node_modules"))) {
   process.exit(1);
 }
 
+const envExemplo = readFileSync(path.join(raiz, ".env.example"), "utf8");
+for (const linha of envExemplo.split(/\r?\n/)) {
+  const achado = linha.match(/^([A-Za-z0-9_]+)=(.*)$/);
+  if (achado && achado[2].trim() !== "") { console.error(`.env.example com valor preenchido em ${achado[1]}: exemplo nunca leva segredo. Esvazie e gere de novo.`); process.exit(1); }
+}
+if (existsSync(path.join(raiz, "scripts", "remover-codariafood.ps1"))) { console.error("scripts/remover-codariafood.ps1 voltou: apaga dados sem conferir, nao entra no pacote."); process.exit(1); }
 if (!process.argv.includes("--sem-build")) {
   const nextBin = createRequire(import.meta.url).resolve("next/dist/bin/next");
   rodar(process.execPath, [nextBin, "build"]);
@@ -72,11 +79,7 @@ try {
   if (base64) {
     const png = Buffer.from(base64, "base64");
     writeFileSync(path.join(destino, "public", "icon.png"), png);
-    const cabecalho = Buffer.alloc(22);
-    cabecalho.writeUInt16LE(0, 0); cabecalho.writeUInt16LE(1, 2); cabecalho.writeUInt16LE(1, 4);
-    cabecalho.writeUInt16LE(1, 10); cabecalho.writeUInt16LE(32, 12);
-    cabecalho.writeUInt32LE(png.length, 14); cabecalho.writeUInt32LE(22, 18);
-    writeFileSync(path.join(destino, "public", "icon.ico"), Buffer.concat([cabecalho, png]));
+    writeFileSync(path.join(destino, "public", "icon.ico"), gerarIco(png));
   }
 } catch { }
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
@@ -91,6 +94,9 @@ for (const arquivo of [
   "README.md", ".env.example", "atualizacao.json",
 ]) {
   cpSync(path.join(raiz, arquivo), path.join(destino, arquivo));
+}
+for (const executavel of ["instalar-linux.sh", "atualizar-linux.sh", "desinstalar-linux.sh"]) {
+  chmodSync(path.join(destino, executavel), 0o755);
 }
 const apkOrigem = ["app-garcom/dist/codariafood-garcom.apk", "app-garcom/dist/codariafood-garcom-debug.apk", "public/downloads/codariafood-garcom.apk"]
   .map((c) => path.join(raiz, c)).find((c) => existsSync(c) && statSync(c).size > 0);
@@ -170,6 +176,18 @@ for (const essencial of [
 }
 console.log("Pacote conferido: server.js, node_modules/next, react e react-dom dentro do pacote (autossuficiente, sem npm install no cliente).");
 
+for (const executavel of ["instalar-linux.sh", "atualizar-linux.sh", "desinstalar-linux.sh"]) {
+  const modo = statSync(path.join(destino, executavel)).mode;
+  if ((modo & 0o111) === 0) {
+    console.error(`Pacote incompleto: ${executavel} sem bit executavel no destino. Geracao interrompida, nada foi publicado.`);
+    process.exit(1);
+  }
+}
+const icoDestino = readFileSync(path.join(destino, "public", "icon.ico"));
+if (icoDestino.length < 6 || icoDestino.readUInt16LE(2) !== 1 || icoDestino.readUInt16LE(4) < 7) {
+  console.error("Pacote incompleto: public/icon.ico nao e ICO multi-tamanho (16 a 256). Geracao interrompida, nada foi publicado.");
+  process.exit(1);
+}
 const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
 rmSync(arquivo, { force: true });
 const tar = spawnSync("tar", ["-czf", arquivo, "-C", destinoBase, nome], { stdio: "inherit" });
@@ -182,6 +200,16 @@ if (tar.status === 0) {
     rmSync(arquivo, { force: true });
     process.exit(1);
   }
+  const detalhe = spawnSync("tar", ["-tvzf", arquivo], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  for (const executavel of ["instalar-linux.sh", "atualizar-linux.sh", "desinstalar-linux.sh"]) {
+    const linha = String(detalhe.stdout || "").split(/\r?\n/).find((l) => l.endsWith(`${nome}/${executavel}`));
+    if (!linha || !/^[-d][rwx-]{2}x/.test(linha)) {
+      console.error(`O tar.gz gerado leva ${executavel} sem bit executavel (${linha || "ausente"}): arquivo descartado, nao entregar nem publicar.`);
+      rmSync(arquivo, { force: true });
+      process.exit(1);
+    }
+  }
+  console.log("Tar conferido: instalar/atualizar/desinstalar .sh executaveis dentro do arquivo entregue.");
   console.log(`Arquivo para entregar: dist-pacote/${nome}.tar.gz (${mb(statSync(arquivo).size)} MB)`);
 }
 else console.log("Nao consegui compactar com tar. Entregue a pasta do pacote compactada em zip.");

@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
@@ -117,6 +117,45 @@ function gravarPendente(raiz, pendente) {
 }
 function apagarPendente(raiz) { rmSync(arquivoPendente(raiz), { force: true }); }
 
+export function carimboAgora() {
+  return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + "-" + Math.random().toString(16).slice(2, 8);
+}
+
+function arquivoJournal(raiz) { return path.join(raiz, ".atualizacao", "journal.json"); }
+
+export function lerJournal(raiz) {
+  try { return JSON.parse(readFileSync(arquivoJournal(raiz), "utf8")); } catch { return null; }
+}
+
+export function gravarJournal(raiz, journal) {
+  const pasta = path.join(raiz, ".atualizacao");
+  mkdirSync(pasta, { recursive: true });
+  const temporario = path.join(pasta, `journal.json.tmp-${process.pid}`);
+  const conteudo = JSON.stringify({ ...journal, atualizado_em: new Date().toISOString() }, null, 2) + "\n";
+  const descritor = openSync(temporario, "w");
+  try { writeFileSync(descritor, conteudo); fsyncSync(descritor); } finally { closeSync(descritor); }
+  renameSync(temporario, arquivoJournal(raiz));
+  try { const pastaDescritor = openSync(pasta, "r"); try { fsyncSync(pastaDescritor); } finally { closeSync(pastaDescritor); } } catch { }
+  return journal;
+}
+
+function buildDaRaiz(raiz) {
+  try { return String(JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8")).build_id || ""); } catch { return ""; }
+}
+
+export function raizCompleta(raiz) {
+  return existsSync(path.join(raiz, "server.js"))
+    && existsSync(path.join(raiz, "pacote-pronto.json"))
+    && existsSync(path.join(raiz, "scripts", "iniciar.mjs"))
+    && existsSync(path.join(raiz, "node_modules", "next", "package.json"));
+}
+
+function garantirExecutaveis(raiz) {
+  for (const nome of ["instalar-linux.sh", "atualizar-linux.sh", "desinstalar-linux.sh"]) {
+    try { chmodSync(path.join(raiz, nome), 0o755); } catch { }
+  }
+}
+
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function motivoSimples(erro) {
@@ -132,11 +171,16 @@ export function motivoSimples(erro) {
   return "Não consegui atualizar agora. O sistema segue na versão atual, sem perder dados, e tento de novo na próxima abertura.";
 }
 
+export function portaSistema() {
+  const porta = Number(process.env.CODARIAFOOD_PORTA || 3100);
+  return Number.isInteger(porta) && porta > 0 && porta < 65536 ? porta : 3100;
+}
+
 async function aguardarBuild(buildEsperado, limiteMs = 90000) {
   const limite = Date.now() + limiteMs;
   while (Date.now() < limite) {
     try {
-      const r = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(2000) });
+      const r = await fetch(`http://127.0.0.1:${portaSistema()}/api/login`, { signal: AbortSignal.timeout(2000) });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.sistema === "codariafood" && String(d.build_id || "") === buildEsperado) return true;
     } catch { }
@@ -161,7 +205,7 @@ export function planoSubidaServidor({ plataforma = process.platform, raiz, unida
 }
 
 function subirServidor(raiz, dados, registrar = (m) => registrarEm(dados, m)) {
-  if (process.platform === "linux") {
+  if (process.platform === "linux" && process.env.CODARIAFOOD_SEM_SYSTEMD !== "1") {
     let unidadeServico = "";
     try {
       const cat = spawnSync("systemctl", ["--user", "cat", "codariafood.service"], { encoding: "utf8", timeout: 10000 });
@@ -185,7 +229,7 @@ function subirServidor(raiz, dados, registrar = (m) => registrarEm(dados, m)) {
   }
   const filho = spawn(process.execPath, [path.join(raiz, "scripts", "iniciar.mjs")], {
     cwd: raiz, stdio: "ignore", detached: true, windowsHide: true,
-    env: { ...process.env, CODARIAFOOD_DATA_DIR: dados },
+    env: { ...process.env, CODARIAFOOD_DATA_DIR: dados, CODARIAFOOD_PORTA: String(portaSistema()) },
   });
   filho.unref();
 }
@@ -193,10 +237,10 @@ function subirServidor(raiz, dados, registrar = (m) => registrarEm(dados, m)) {
 function moverEntradas(origem, destino, { preservar = false } = {}) {
   mkdirSync(destino, { recursive: true });
   for (const nome of readdirSync(origem)) {
-    if (preservar && PRESERVAR.has(nome)) continue;
+    if (PRESERVAR.has(nome)) continue;
     const de = path.join(origem, nome);
     const para = path.join(destino, nome);
-    rmSync(para, { recursive: true, force: true });
+    if (existsSync(para)) renameSync(para, `${para}.conflito-${carimboAgora()}`);
     try { renameSync(de, para); }
     catch { cpSync(de, para, { recursive: true }); rmSync(de, { recursive: true, force: true }); }
   }
@@ -215,8 +259,121 @@ function extrair(arquivo, destino) {
 // defeito da 0.3.15. Sem as dependencias dentro, nao troca nada.
 export function pacoteCompleto(pasta) {
   return existsSync(path.join(pasta, "server.js"))
+    && existsSync(path.join(pasta, "pacote-pronto.json"))
+    && existsSync(path.join(pasta, "scripts", "iniciar.mjs"))
     && existsSync(path.join(pasta, "node_modules", "next", "package.json"))
     && existsSync(path.join(pasta, "node_modules", "react", "package.json"));
+}
+
+export function validarPacoteNovo(pasta, buildEsperado = "") {
+  if (!pacoteCompleto(pasta)) return { ok: false, motivo: "pacote incompleto (falta server.js, pacote-pronto.json, scripts/iniciar.mjs ou node_modules/next/react)" };
+  let pacote = {};
+  try { pacote = JSON.parse(readFileSync(path.join(pasta, "pacote-pronto.json"), "utf8")); } catch { return { ok: false, motivo: "pacote-pronto.json ilegivel" }; }
+  if (!pacote.build_id || !pacote.versao) return { ok: false, motivo: "pacote-pronto.json sem versao/build_id" };
+  if (buildEsperado && String(pacote.build_id) !== String(buildEsperado)) return { ok: false, motivo: `build do pacote (${pacote.build_id}) diferente do anunciado (${buildEsperado})` };
+  return { ok: true, versao: String(pacote.versao), build_id: String(pacote.build_id) };
+}
+
+export function restaurarAnterior({ raiz, anterior, registrar = () => {}, permitirAnteriorParcial = false }) {
+  if (!anterior || !existsSync(anterior) || (!permitirAnteriorParcial && !raizCompleta(anterior))) {
+    throw new Error(`Versao anterior guardada nao esta completa em ${anterior || "(sem caminho)"}; nada foi restaurado por cima`);
+  }
+  const falhou = path.join(raiz, ".atualizacao", `falhou-${carimboAgora()}`);
+  mkdirSync(falhou, { recursive: true });
+  let moveuAlgo = false;
+  if (!permitirAnteriorParcial) {
+    for (const nome of readdirSync(raiz)) {
+      if (PRESERVAR.has(nome)) continue;
+      renameSync(path.join(raiz, nome), path.join(falhou, nome));
+      moveuAlgo = true;
+    }
+  }
+  moverEntradas(anterior, raiz);
+  garantirExecutaveis(raiz);
+  if (!raizCompleta(raiz)) throw new Error("Raiz continuou incompleta depois de restaurar a versao anterior");
+  registrar(`Rollback: versao anterior restaurada de ${anterior}; codigo que falhou guardado em ${moveuAlgo ? falhou : "(raiz ja estava vazia)"}, dados intactos.`);
+  return { falhou: moveuAlgo ? falhou : "" };
+}
+
+export function rollbackJournal({ raiz, dados, registrar = (m) => registrarEm(dados, m), motivo = "health falhou" }) {
+  const journal = lerJournal(raiz);
+  if (!journal?.anterior) throw new Error("Sem journal de atualizacao com versao anterior para voltar");
+  registrar(`Atualizacao: voltando para a versao anterior (${motivo}).`);
+  const resultado = restaurarAnterior({ raiz, anterior: journal.anterior, registrar, permitirAnteriorParcial: journal.fase === "movendo-anterior" });
+  const tentativas = Number(journal.tentativas || 0) + 1;
+  gravarJournal(raiz, { ...journal, fase: "revertida", motivo_rollback: motivo, tentativas, falhou: resultado.falhou });
+  if (journal.para_versao && journal.para_build) {
+    gravarPendente(raiz, { versao: journal.para_versao, build_id: journal.para_build, preparada_em: new Date().toISOString(), tentativas });
+  }
+  gravarStatus(dados, { estado: "erro", detalhe: "A versao nova nao subiu neste computador, entao voltei para a anterior, sem perder dados.", versao_atual: journal.de_versao || "", versao_nova: journal.para_versao || "", rollback: true, tentativas });
+  return { revertido: true, tentativas, ...resultado };
+}
+
+export function confirmarHealthJournal({ raiz, dados, registrar = (m) => registrarEm(dados, m) }) {
+  const journal = lerJournal(raiz);
+  if (!journal || journal.fase !== "aguardando-health") return { confirmado: false };
+  if (buildDaRaiz(raiz) !== String(journal.para_build || "")) return { confirmado: false };
+  gravarJournal(raiz, { ...journal, fase: "concluida", confirmado_em: new Date().toISOString() });
+  apagarPendente(raiz);
+  gravarStatus(dados, { estado: "concluida", detalhe: `Atualizado para a versao ${journal.para_versao}`, versao_atual: journal.para_versao, versao_nova: journal.para_versao, build_id: journal.para_build });
+  registrar(`Atualizacao confirmada pelo health: CodariaFood ${journal.para_versao} respondendo. Versao anterior guardada em ${journal.anterior} para emergencia.`);
+  return { confirmado: true };
+}
+
+function anteriorLegadoCompleto(raiz) {
+  const pasta = path.join(raiz, ".atualizacao");
+  if (!existsSync(pasta)) return "";
+  const candidatos = readdirSync(pasta)
+    .filter((nome) => nome === "anterior" || nome.startsWith("anterior-"))
+    .map((nome) => path.join(pasta, nome))
+    .filter((caminho) => raizCompleta(caminho))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  return candidatos[0] || "";
+}
+
+export function recuperarRaizParcial({ raiz, dados, registrar = (m) => registrarEm(dados, m) }) {
+  const journal = lerJournal(raiz);
+  if (!journal) {
+    if (!raizCompleta(raiz)) {
+      const anterior = anteriorLegadoCompleto(raiz);
+      if (anterior) {
+        registrar(`Recuperacao na abertura: raiz incompleta sem journal; restaurando a versao anterior guardada em ${anterior}.`);
+        restaurarAnterior({ raiz, anterior, registrar });
+        gravarJournal(raiz, { fase: "revertida", anterior, motivo_rollback: "raiz parcial sem journal", tentativas: 1 });
+        return { recuperado: true, anterior };
+      }
+      registrar("Recuperacao na abertura: raiz incompleta e nenhuma versao anterior completa guardada; seguindo para o iniciador reportar o erro.");
+      return { recuperado: false, raizParcial: true };
+    }
+    return { recuperado: false };
+  }
+  const fasesDeTroca = ["preparada", "backup-feito", "movendo-anterior", "movendo-nova", "trocando"];
+  if (fasesDeTroca.includes(journal.fase) && journal.anterior && existsSync(journal.anterior)) {
+    if (journal.fase === "preparada" || journal.fase === "backup-feito") {
+      if (raizCompleta(raiz) && buildDaRaiz(raiz) === String(journal.de_build || "")) {
+        gravarJournal(raiz, { ...journal, fase: "revertida", motivo_rollback: "interrompida antes da troca" });
+        registrar("Recuperacao na abertura: atualizacao interrompida antes da troca; versao atual intacta.");
+        return { recuperado: false, interrompidaAntesDaTroca: true };
+      }
+    }
+    registrar(`Recuperacao na abertura: troca interrompida na fase ${journal.fase} (queda de energia ou fechamento no meio); restaurando a versao anterior.`);
+    return { recuperado: true, ...rollbackJournal({ raiz, dados, registrar, motivo: `troca interrompida na fase ${journal.fase}` }) };
+  }
+  if (journal.fase === "aguardando-health") {
+    if (!raizCompleta(raiz) || buildDaRaiz(raiz) !== String(journal.para_build || "")) {
+      registrar("Recuperacao na abertura: versao nova incompleta ou build divergente do journal; restaurando a anterior.");
+      return { recuperado: true, ...rollbackJournal({ raiz, dados, registrar, motivo: "raiz parcial apos a troca" }) };
+    }
+    const tentativasHealth = Number(journal.tentativas_health || 0) + 1;
+    if (tentativasHealth > 2) {
+      registrar(`Recuperacao na abertura: versao nova ja abriu ${tentativasHealth - 1} vez(es) sem confirmar health; voltando para a anterior.`);
+      return { recuperado: true, ...rollbackJournal({ raiz, dados, registrar, motivo: "health nunca confirmado" }) };
+    }
+    gravarJournal(raiz, { ...journal, tentativas_health: tentativasHealth });
+    registrar(`Atualizacao aguardando health (tentativa de abertura ${tentativasHealth}); o iniciador confirma ou volta para a anterior.`);
+    return { recuperado: false, aguardandoHealth: true, tentativasHealth };
+  }
+  return { recuperado: false };
 }
 
 function stagingPreparado(raiz, buildEsperado) {
@@ -255,7 +412,7 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
   const pasta = path.join(raiz, ".atualizacao");
   const arquivo = path.join(pasta, `codariafood-${manifesto.versao}.tar.gz`);
   const staging = path.join(pasta, "nova");
-  const anterior = path.join(pasta, "anterior");
+  const anterior = path.join(pasta, `anterior-${carimboAgora()}`);
   const reaproveitar = pendenteInicial && String(pendenteInicial.build_id) === String(manifesto.build_id) ? stagingPreparado(raiz, manifesto.build_id) : "";
   if (!reaproveitar) rmSync(staging, { recursive: true, force: true });
   mkdirSync(pasta, { recursive: true });
@@ -314,16 +471,33 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     return { atualizado: false, preparada: true, aguardandoFechar: true, operacao, manifesto };
   }
   if (operacao.aberta) registrar(`Atualização com operação aberta confirmada pelo dono: ${textoOperacaoAberta(operacao)}. Trocando só o código; banco, mesas, pedidos e sessão ficam na pasta data.`);
+  const validacao = validarPacoteNovo(novaRaiz, manifesto.build_id);
+  if (!validacao.ok) throw new Error(`Pacote novo recusado antes de encerrar o servidor: ${validacao.motivo}; nada foi alterado`);
+  registrar(`Atualização: pacote novo validado antes de encerrar o servidor (versão ${validacao.versao}, build ${validacao.build_id}, completo).`);
   status("trocando", "Encerrando o servidor antigo e trocando os arquivos. Os dados do restaurante ficam intactos.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
   let trocaComecou = false;
+  const journalBase = {
+    de_versao: versaoAtual, de_build: buildAtual,
+    para_versao: String(manifesto.versao), para_build: String(manifesto.build_id),
+    anterior, tentativas: tentativasAnteriores, tentativas_health: 0,
+    iniciado_em: new Date().toISOString(),
+  };
   try {
+    gravarJournal(raiz, { ...journalBase, fase: "preparada" });
     backupAntesDaTroca(dados, manifesto.versao, registrar);
+    gravarJournal(raiz, { ...journalBase, fase: "backup-feito" });
     await encerrarServidorAntigo({ raiz, motivo: "atualizacao pelo sistema", registrar });
-    rmSync(anterior, { recursive: true, force: true });
     mkdirSync(anterior, { recursive: true });
     trocaComecou = true;
+    gravarJournal(raiz, { ...journalBase, fase: "movendo-anterior" });
     moverEntradas(raiz, anterior, { preservar: true });
+    gravarJournal(raiz, { ...journalBase, fase: "movendo-nova" });
     moverEntradas(novaRaiz, raiz);
+    garantirExecutaveis(raiz);
+    if (!raizCompleta(raiz) || buildDaRaiz(raiz) !== String(manifesto.build_id)) {
+      throw new Error("Raiz ficou incompleta ou com build divergente depois da troca");
+    }
+    gravarJournal(raiz, { ...journalBase, fase: "aguardando-health" });
     if (forcarFalhaAposTroca) throw new Error("Falha simulada depois da troca (teste de rollback)");
     registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Reaplicando as regras de firewall TCP 3100/UDP 3101 e subindo a versão nova.");
     garantirRegrasFirewall({ dados, registrar });
@@ -338,10 +512,8 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     if (trocaComecou) {
       status("voltando", "A versão nova não subiu. Voltando para a anterior, sem perder dados.", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
       try { await encerrarServidorAntigo({ raiz, motivo: "rollback da atualizacao", registrar }); } catch { }
-      for (const nome of readdirSync(raiz)) {
-        if (!PRESERVAR.has(nome)) rmSync(path.join(raiz, nome), { recursive: true, force: true });
-      }
-      moverEntradas(anterior, raiz);
+      restaurarAnterior({ raiz, anterior, registrar });
+      gravarJournal(raiz, { ...journalBase, fase: "revertida", motivo_rollback: erro.message, tentativas: Number(lerPendente(raiz)?.tentativas || 0) + 1 });
       if (!naoSubir) { subirServidor(raiz, dados, registrar); voltou = buildAtual ? await aguardarBuild(buildAtual, 60000) : false; }
     } else if (!naoSubir) {
       // Falhou antes de trocar (ex.: nao encerrou o servidor antigo): a
@@ -360,6 +532,12 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     throw erro;
   }
   apagarPendente(raiz);
+  if (naoSubir) {
+    status("aguardando-health", `Versão ${manifesto.versao} trocada; o iniciador confirma o health ou volta para a anterior.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao, build_id: manifesto.build_id });
+    registrar("Atualização trocada na abertura, aguardando health do iniciador: se a versão nova não subir, ele volta para a anterior sozinho.");
+    return { atualizado: true, aguardandoHealth: true, manifesto };
+  }
+  confirmarHealthJournal({ raiz, dados, registrar });
   rmSync(path.join(dados, "atualizacao-agendada.json"), { force: true });
   // Primeiro inicio pos-atualizacao: a abertura da versao nova le esta
   // marca, envia os logs desse primeiro inicio para o Admin Food e apaga
@@ -368,7 +546,7 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     writeFileSync(path.join(dados, "primeiro-inicio-pos-atualizacao.json"), JSON.stringify({ versao: manifesto.versao, build_id: manifesto.build_id, de_versao: versaoAtual, de_build_id: buildAtual, atualizado_em: new Date().toISOString() }, null, 2) + "\n");
   } catch { }
   status("concluida", `Atualizado para a versão ${manifesto.versao}`, { versao_atual: manifesto.versao, versao_nova: manifesto.versao, build_id: manifesto.build_id });
-  registrar(`Atualização concluída: CodariaFood ${manifesto.versao} respondendo. Versão anterior guardada em .atualizacao/anterior para emergência.`);
+  registrar(`Atualização concluída: CodariaFood ${manifesto.versao} respondendo. Versão anterior guardada em ${anterior} para emergência.`);
   return { atualizado: true, manifesto };
 }
 
@@ -402,6 +580,8 @@ export async function agendarAtualizacao({ raiz, dados, url, registrar = (m) => 
 }
 
 export async function aplicarPendenteNaAbertura({ raiz, dados, url, registrar = (m) => registrarEm(dados, m) }) {
+  const recuperacao = recuperarRaizParcial({ raiz, dados, registrar });
+  if (recuperacao.recuperado) return { atualizado: false, recuperado: true };
   const pendente = lerPendente(raiz);
   if (!pendente) return { atualizado: false };
   if (Number(pendente.tentativas || 0) >= 3) {
@@ -416,7 +596,7 @@ export async function aplicarPendenteNaAbertura({ raiz, dados, url, registrar = 
   // sistema no ar) — trocar arquivo debaixo de servidor vivo e o que
   // gerava loop/corrupcao; nesse caso quem aplica e o Atualizar agora.
   try {
-    const r = await fetch("http://127.0.0.1:3100/api/login", { signal: AbortSignal.timeout(1500) });
+    const r = await fetch(`http://127.0.0.1:${portaSistema()}/api/login`, { signal: AbortSignal.timeout(1500) });
     const d = await r.json().catch(() => ({}));
     if (r.ok && d.sistema === "codariafood") {
       registrar(`Atualização ${pendente.versao} pronta, mas já há um CodariaFood respondendo na porta 3100 (build ${d.build_id || "?"}); não troco arquivos com o servidor no ar. Aplica no Atualizar agora ou ao encerrar e reabrir pelo atalho.`);
@@ -433,7 +613,13 @@ if (executadoDireto) {
   const raiz = path.resolve(arg("--raiz") || path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   const dados = path.resolve(arg("--dados") || process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data"));
   const url = arg("--url") || manifestoUrl(raiz, dados);
-  const tarefa = process.argv.includes("--agendar")
+  const tarefa = process.argv.includes("--recuperar")
+    ? Promise.resolve(recuperarRaizParcial({ raiz, dados }))
+    : process.argv.includes("--rollback-journal")
+    ? Promise.resolve(rollbackJournal({ raiz, dados, motivo: arg("--motivo") || "health falhou na abertura" }))
+    : process.argv.includes("--confirmar-health")
+    ? Promise.resolve(confirmarHealthJournal({ raiz, dados }))
+    : process.argv.includes("--agendar")
     ? agendarAtualizacao({ raiz, dados, url })
     : process.argv.includes("--preparar")
     ? prepararAtualizacao({ raiz, dados, url })

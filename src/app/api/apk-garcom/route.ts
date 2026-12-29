@@ -1,11 +1,22 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { comCorsApp, respostaPreflightApp } from "@/lib/cors-app";
 import { enderecoCaixaRedeLocal } from "@/lib/rede-local";
 
 export const dynamic = "force-dynamic";
+
+function anterioresApk(raiz: string) {
+  const pasta = path.join(raiz, ".atualizacao");
+  try {
+    return readdirSync(pasta)
+      .filter((nome) => nome === "anterior" || nome.startsWith("anterior-"))
+      .map((nome) => path.join(pasta, nome))
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+      .map((anterior) => path.join(anterior, "public", "downloads", "codariafood-garcom.apk"));
+  } catch { return []; }
+}
 
 function candidatos() {
   const raiz = process.cwd();
@@ -15,7 +26,7 @@ function candidatos() {
     path.join(raiz, "downloads", "codariafood-garcom.apk"),
     path.join(raiz, "app-garcom", "dist", "codariafood-garcom.apk"),
     path.join(raiz, "app-garcom", "dist", "codariafood-garcom-debug.apk"),
-    path.join(raiz, ".atualizacao", "anterior", "public", "downloads", "codariafood-garcom.apk"),
+    ...anterioresApk(raiz),
   ].filter(Boolean);
 }
 

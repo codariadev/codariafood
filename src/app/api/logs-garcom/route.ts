@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { dentroDoLimitePublico } from "@/lib/db";
+import { dentroDoLimitePublico, origemRequisicao } from "@/lib/db";
 import { registrarLogRemoto } from "@/lib/logs-remotos";
 import { comCorsApp, respostaPreflightApp } from "@/lib/cors-app";
 
@@ -10,8 +10,7 @@ export async function OPTIONS(req: NextRequest) {
   return respostaPreflightApp(req);
 }
 export async function POST(req: NextRequest) {
-  const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (!dentroDoLimitePublico(`logs-garcom:${origem}`, 30, 60000)) {
+  if (!dentroDoLimitePublico(`logs-garcom:${origemRequisicao(req)}`, 30, 60000)) {
     return comCorsApp(req, NextResponse.json({ erro: "Muitos envios de diagnóstico. Espere um minuto e tente de novo." }, { status: 429 }));
   }
   const declarado = Number(req.headers.get("content-length") || 0);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { conferirSenha, configValor, criarComanda, db, dentroDoLimitePublico, registrar, selfServiceLiberado, usuarioSelfService } from "@/lib/db";
+import { conferirSenha, configValor, criarComanda, db, dentroDoLimitePublico, origemRequisicao, registrar, selfServiceLiberado, usuarioSelfService } from "@/lib/db";
 import { avisar } from "@/lib/eventos";
 import { somenteDigitos } from "@/lib/telefone";
 import { bloqueioAssinatura } from "@/lib/assinatura";
@@ -66,8 +66,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));
   const acao = texto(corpo.acao, 40);
-  const origem = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (!dentroDoLimitePublico(`tablet:${origem}`, 120, 60000)) return erro("Muitas tentativas. Espere um minuto e tente de novo.", 429);
+  const tabletChave = createHash("sha256").update(req.headers.get("x-tablet-token") || "").digest("hex").slice(0, 16);
+  if (!dentroDoLimitePublico(`tablet:${origemRequisicao(req)}:${tabletChave}`, 120, 60000)) return erro("Muitas tentativas. Espere um minuto e tente de novo.", 429);
 
   if (acao === "sair_modo") {
     const login = texto(corpo.login, 80).toLowerCase();

@@ -83,6 +83,20 @@ adicionarColuna("turnos_caixa", "couvert_centavos", "INTEGER NOT NULL DEFAULT 0"
 adicionarColuna("mesas", "couvert_pessoas", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("mesas", "couvert_valor_centavos", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("pagamentos", "couvert_centavos", "INTEGER NOT NULL DEFAULT 0");
+adicionarColuna("usuarios", "pin_padrao", "INTEGER");
+adicionarColuna("usuarios", "sessao_versao", "INTEGER NOT NULL DEFAULT 0");
+db.exec(`
+CREATE TABLE IF NOT EXISTS sessoes_revogadas (jti TEXT PRIMARY KEY, expira_em INTEGER NOT NULL, revogado_em TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS pedidos_mesa_feito ON pedidos(mesa_numero, feito_em);
+CREATE INDEX IF NOT EXISTS pedidos_estado_entregue ON pedidos(estado, entregue_em);
+CREATE INDEX IF NOT EXISTS pedido_itens_pedido ON pedido_itens(pedido_id);
+CREATE INDEX IF NOT EXISTS pagamentos_criado ON pagamentos(criado_em);
+CREATE INDEX IF NOT EXISTS pagamentos_turno ON pagamentos(turno_id);
+CREATE INDEX IF NOT EXISTS pagamentos_comanda ON pagamentos(comanda_id);
+CREATE INDEX IF NOT EXISTS pagamentos_formas_pagamento ON pagamentos_formas(pagamento_id);
+CREATE INDEX IF NOT EXISTS comandas_mesa_aberta ON comandas(mesa_numero, aberta_em);
+CREATE INDEX IF NOT EXISTS mesas_estado ON mesas(estado);
+`);
 
 export function hashPin(pin: string) {
   const salt = randomBytes(16).toString("hex");
@@ -127,7 +141,7 @@ function semear() {
       ] as [string, Papel, string][]
     : [["Dono", "dono", randomBytes(24).toString("hex")]] as [string, Papel, string][]);
   for (const [nome, papel, pin] of usuarios) {
-    db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,criado_em) VALUES(?,?,?,?)").run(nome, papel, hashPin(pin), agora());
+    db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,criado_em,pin_padrao) VALUES(?,?,?,?,?)").run(nome, papel, hashPin(pin), agora(), demo ? 1 : 0);
   }
   const areas: [string, number, number][] = [["Interna", 1, 20], ["Externa", 21, 15]];
   for (const [nome, inicial, quantidade] of areas) {
@@ -258,15 +272,21 @@ function agendarBackupAutomatico() {
 }
 agendarBackupAutomatico();
 
-const pinsDeFabrica = ["1000", "2000", "3000", "4001", "4002"];
+export const pinsDeFabrica = ["1000", "2000", "3000", "4001", "4002"];
+function marcaPinPadrao(usuario: { id: number; pin_hash: string; pin_padrao: number | null }) {
+  if (usuario.pin_padrao !== null && usuario.pin_padrao !== undefined) return usuario.pin_padrao === 1;
+  const padrao = pinsDeFabrica.some((pin) => conferirPin(pin, usuario.pin_hash)) ? 1 : 0;
+  db.prepare("UPDATE usuarios SET pin_padrao=? WHERE id=?").run(padrao, usuario.id);
+  return padrao === 1;
+}
 export function pinsPadraoAtivos() {
-  const usuarios = db.prepare("SELECT id,nome,papel,pin_hash FROM usuarios WHERE ativo=1 ORDER BY papel,nome").all() as any[];
-  return usuarios.filter((u) => pinsDeFabrica.some((pin) => conferirPin(pin, u.pin_hash))).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel }));
+  const usuarios = db.prepare("SELECT id,nome,papel,pin_hash,pin_padrao FROM usuarios WHERE ativo=1 ORDER BY papel,nome").all() as any[];
+  return usuarios.filter((u) => marcaPinPadrao(u)).map((u) => ({ id: u.id, nome: u.nome, papel: u.papel }));
 }
 export function donoUsaPinPadrao() {
-  const donos = db.prepare("SELECT pin_hash,senha_hash FROM usuarios WHERE ativo=1 AND papel='dono'").all() as any[];
+  const donos = db.prepare("SELECT id,pin_hash,pin_padrao,senha_hash FROM usuarios WHERE ativo=1 AND papel='dono'").all() as any[];
   if (donos.some((u) => u.senha_hash)) return false;
-  return donos.some((u) => conferirPin("1000", u.pin_hash));
+  return donos.some((u) => marcaPinPadrao(u));
 }
 
 // Segredo da sessao mora na pasta data (fora da troca da atualizacao) e e
@@ -293,37 +313,52 @@ function segredoDaSessao() {
   }
 }
 const segredo = segredoDaSessao();
-export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000;
-export const DURACAO_SESSAO_GARCOM_MS = 30 * 24 * 60 * 60 * 1000;
+function duracaoSessaoTeste(variavel: string, padrao: number) {
+  if (process.env.CODARIAFOOD_ROTAS_TESTE !== "1") return padrao;
+  const valor = Number(process.env[variavel]);
+  return Number.isFinite(valor) && valor >= 1000 ? valor : padrao;
+}
+export const DURACAO_SESSAO_MS = duracaoSessaoTeste("CODARIAFOOD_SESSAO_MS", 12 * 60 * 60 * 1000);
+export const DURACAO_SESSAO_GARCOM_MS = duracaoSessaoTeste("CODARIAFOOD_SESSAO_GARCOM_MS", 30 * 24 * 60 * 60 * 1000);
+function assinarSessao(dados: Record<string, unknown>) {
+  const corpo = Buffer.from(JSON.stringify(dados)).toString("base64url");
+  return `${corpo}.${createHmac("sha256", segredo).update(corpo).digest("base64url")}`;
+}
+function versaoSessaoUsuario(id: number) {
+  const linha = db.prepare("SELECT sessao_versao FROM usuarios WHERE id=?").get(id) as { sessao_versao: number } | undefined;
+  return linha?.sessao_versao ?? 0;
+}
+export function derrubarSessoesDoUsuario(id: number) {
+  db.prepare("UPDATE usuarios SET sessao_versao=sessao_versao+1 WHERE id=?").run(id);
+}
 export function criarSessao(usuario: Usuario, metodo = "pin") {
   const duracao = usuario.papel === "garcom" ? DURACAO_SESSAO_GARCOM_MS : DURACAO_SESSAO_MS;
-  const corpo = Buffer.from(JSON.stringify({ id: usuario.id, metodo, exp: Date.now() + duracao })).toString("base64url");
-  const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
-  return `${corpo}.${assinatura}`;
+  return assinarSessao({ id: usuario.id, metodo, jti: randomBytes(16).toString("hex"), sv: versaoSessaoUsuario(usuario.id), exp: Date.now() + duracao });
 }
 export function criarSessaoPainelGarcom() {
-  const corpo = Buffer.from(JSON.stringify({ id: 0, metodo: "ponto_fixo", exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
-  const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
-  return `${corpo}.${assinatura}`;
+  return assinarSessao({ id: 0, metodo: "ponto_fixo", jti: randomBytes(16).toString("hex"), sv: Number(configValor("sessao_versao_painel", "0")) || 0, exp: Date.now() + DURACAO_SESSAO_MS });
 }
-const sessoesRevogadas = new Set<string>();
 export function criarSessaoCozinhaDerivada(origem: Usuario) {
   const cozinha = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE ativo=1 AND papel='cozinha' ORDER BY id LIMIT 1").get() as Usuario | undefined;
   if (!cozinha) return null;
-  const corpo = Buffer.from(JSON.stringify({ id: cozinha.id, metodo: "cozinha_derivada", origem_id: origem.id, jti: randomBytes(16).toString("hex"), exp: Date.now() + DURACAO_SESSAO_MS })).toString("base64url");
-  const assinatura = createHmac("sha256", segredo).update(corpo).digest("base64url");
-  return `${corpo}.${assinatura}`;
+  return assinarSessao({ id: cozinha.id, metodo: "cozinha_derivada", origem_id: origem.id, jti: randomBytes(16).toString("hex"), sv: versaoSessaoUsuario(cozinha.id), exp: Date.now() + DURACAO_SESSAO_MS });
+}
+function dadosSessaoValida(token: string | undefined) {
+  if (!token) return null;
+  const [corpo, assinatura] = token.split(".");
+  if (!corpo || !assinatura) return null;
+  const esperada = createHmac("sha256", segredo).update(corpo).digest("base64url");
+  if (assinatura.length !== esperada.length || !timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return null;
+  try { return JSON.parse(Buffer.from(corpo, "base64url").toString()); } catch { return null; }
+}
+function chaveRevogacao(token: string, dados: any) {
+  return dados?.jti ? `jti:${String(dados.jti)}` : `token:${createHash("sha256").update(token).digest("hex")}`;
 }
 export function revogarSessao(token: string | undefined) {
-  if (!token) return;
-  const [corpo, assinatura] = token.split(".");
-  if (!corpo || !assinatura) return;
-  const esperada = createHmac("sha256", segredo).update(corpo).digest("base64url");
-  if (assinatura.length !== esperada.length || !timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return;
-  try {
-    const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
-    if (dados.jti) sessoesRevogadas.add(String(dados.jti));
-  } catch { }
+  const dados = dadosSessaoValida(token);
+  if (!token || !dados) return;
+  db.prepare("INSERT OR IGNORE INTO sessoes_revogadas(jti,expira_em,revogado_em) VALUES(?,?,?)")
+    .run(chaveRevogacao(token, dados), Number(dados.exp) || Date.now(), new Date().toISOString());
 }
 export function garcomPorPin(pin: string): Usuario | null {
   if (!/^\d{4,8}$/.test(pin)) return null;
@@ -332,44 +367,38 @@ export function garcomPorPin(pin: string): Usuario | null {
   return garcom ? { id: garcom.id, nome: garcom.nome, papel: garcom.papel, ativo: garcom.ativo, metodo: "ponto_fixo" } : null;
 }
 export function usuarioDaSessao(cookie: string | undefined): Usuario | null {
-  if (!cookie) return null;
-  const [corpo, assinatura] = cookie.split(".");
-  if (!corpo || !assinatura) return null;
-  const esperada = createHmac("sha256", segredo).update(corpo).digest("base64url");
-  if (assinatura.length !== esperada.length || !timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return null;
-  try {
-    const dados = JSON.parse(Buffer.from(corpo, "base64url").toString());
-    if (dados.exp < Date.now()) return null;
-    if (dados.jti && sessoesRevogadas.has(String(dados.jti))) return null;
-    if (dados.metodo === "cozinha_derivada") {
-      const origem = db.prepare("SELECT id FROM usuarios WHERE id=? AND ativo=1 AND papel IN ('dono','recepcionista')").get(dados.origem_id);
-      if (!origem) return null;
-      const cozinha = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1 AND papel='cozinha'").get(dados.id) as Usuario | undefined;
-      return cozinha ? { ...cozinha, metodo: "cozinha_derivada" } : null;
-    }
-    if (dados.metodo === "ponto_fixo" && dados.id === 0) {
-      if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
-      return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
-    }
-    const usuario = db.prepare("SELECT id,nome,papel,ativo FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as Usuario | undefined;
-    return usuario ? { ...usuario, metodo: dados.metodo || "pin" } : null;
-  } catch { return null; }
-}
-// Renovacao deslizante: sessao em uso nao vence no meio do turno nem no F5.
-// Token valido com menos de metade da vida ganha um novo de 12h; sessao
-// parada continua vencendo em 12h e Sair continua deslogando na hora.
-export function renovarSessaoSePreciso(cookie: string | undefined): string | null {
-  if (!cookie || !usuarioDaSessao(cookie)) return null;
-  try {
-    const dados = JSON.parse(Buffer.from(cookie.split(".")[0], "base64url").toString());
-    if (dados.metodo === "cozinha_derivada") return null;
-    const duracao = usuarioDaSessao(cookie)?.papel === "garcom" ? DURACAO_SESSAO_GARCOM_MS : DURACAO_SESSAO_MS;
-    if (Number(dados.exp || 0) - Date.now() > duracao / 2) return null;
-    const corpo = Buffer.from(JSON.stringify({ ...dados, exp: Date.now() + duracao })).toString("base64url");
-    return `${corpo}.${createHmac("sha256", segredo).update(corpo).digest("base64url")}`;
-  } catch {
-    return null;
+  const dados = dadosSessaoValida(cookie);
+  if (!cookie || !dados) return null;
+  if (Number(dados.exp) < Date.now()) return null;
+  if (db.prepare("SELECT jti FROM sessoes_revogadas WHERE jti=?").get(chaveRevogacao(cookie, dados))) return null;
+  if (dados.metodo === "cozinha_derivada") {
+    const origem = db.prepare("SELECT id FROM usuarios WHERE id=? AND ativo=1 AND papel IN ('dono','recepcionista')").get(dados.origem_id);
+    if (!origem) return null;
+    const cozinha = db.prepare("SELECT id,nome,papel,ativo,sessao_versao FROM usuarios WHERE id=? AND ativo=1 AND papel='cozinha'").get(dados.id) as any;
+    if (!cozinha || (dados.sv ?? 0) !== cozinha.sessao_versao) return null;
+    return { id: cozinha.id, nome: cozinha.nome, papel: cozinha.papel, ativo: cozinha.ativo, metodo: "cozinha_derivada" };
   }
+  if (dados.metodo === "ponto_fixo" && dados.id === 0) {
+    if (configValor("acesso_garcom", "texto_senha") !== "pin_fixo") return null;
+    if ((dados.sv ?? 0) !== (Number(configValor("sessao_versao_painel", "0")) || 0)) return null;
+    return { id: 0, nome: "Ponto fixo", papel: "garcom", ativo: 1, metodo: "ponto_fixo" };
+  }
+  const usuario = db.prepare("SELECT id,nome,papel,ativo,sessao_versao FROM usuarios WHERE id=? AND ativo=1").get(dados.id) as any;
+  if (!usuario || (dados.sv ?? 0) !== usuario.sessao_versao) return null;
+  return { id: usuario.id, nome: usuario.nome, papel: usuario.papel, ativo: usuario.ativo, metodo: dados.metodo || "pin" };
+}
+export function renovarSessaoSePreciso(token: string | undefined): string | null {
+  const usuario = usuarioDaSessao(token);
+  const dados = dadosSessaoValida(token);
+  if (!token || !usuario || !dados) return null;
+  if (dados.metodo === "cozinha_derivada") return null;
+  const duracao = usuario.papel === "garcom" && dados.metodo !== "ponto_fixo" ? DURACAO_SESSAO_GARCOM_MS : DURACAO_SESSAO_MS;
+  if (Number(dados.exp || 0) - Date.now() > duracao / 2) return null;
+  return assinarSessao({ ...dados, jti: randomBytes(16).toString("hex"), exp: Date.now() + duracao });
+}
+export function tokenDaRequisicao(req: { headers: Headers; cookies: { get(nome: string): { value: string } | undefined }; nextUrl?: URL }) {
+  const autorizacao = req.headers.get("authorization") || "";
+  return autorizacao.startsWith("Bearer ") ? autorizacao.slice(7) : req.nextUrl?.searchParams.get("token") || req.cookies.get("codariafood_sessao")?.value;
 }
 export const rotasTesteAtivas = () => process.env.CODARIAFOOD_ROTAS_TESTE === "1";
 export const papeisDaRota: Record<string, Papel[]> = {
@@ -380,9 +409,7 @@ export const papeisDaRota: Record<string, Papel[]> = {
 };
 export function usuarioDaRequisicao(req: { headers: Headers; cookies: { get(nome: string): { value: string } | undefined }; nextUrl?: URL }) {
   const rota = req.headers.get("x-codariafood-rota") || req.nextUrl?.searchParams.get("rota") || "";
-  const autorizacao = req.headers.get("authorization") || "";
-  const token = autorizacao.startsWith("Bearer ") ? autorizacao.slice(7) : req.nextUrl?.searchParams.get("token") || undefined;
-  const usuario = usuarioDaSessao(token || req.cookies.get("codariafood_sessao")?.value);
+  const usuario = usuarioDaSessao(tokenDaRequisicao(req));
   if (!usuario) return null;
   if (rota === "cozinha-monitor") {
     if (usuario.papel !== "cozinha") return null;
@@ -398,8 +425,13 @@ export function tokenDaComanda(comanda: Pick<Comanda, "id" | "versao">) {
   const assinatura = createHmac("sha256", segredo).update(`comanda:${comanda.id}:${comanda.versao}`).digest("base64url");
   return `${comanda.id}.${comanda.versao}.${assinatura}`;
 }
+function validadeComandaIso(deIso: string) {
+  const segundos = Number(process.env.CODARIAFOOD_COMANDA_VALIDADE_SEGUNDOS || 86400);
+  const base = new Date(deIso).getTime();
+  return new Date((Number.isFinite(base) ? base : Date.now()) + (Number.isFinite(segundos) && segundos > 0 ? segundos : 86400) * 1000).toISOString();
+}
 export function criarComanda(mesaNumero: number, usuarioId: number | null, abertaEm: string) {
-  const r = db.prepare("INSERT INTO comandas(mesa_numero,aberta_por,aberta_em) VALUES(?,?,?)").run(mesaNumero, usuarioId, abertaEm);
+  const r = db.prepare("INSERT INTO comandas(mesa_numero,aberta_por,aberta_em,expira_em) VALUES(?,?,?,?)").run(mesaNumero, usuarioId, abertaEm, validadeComandaIso(abertaEm));
   const id = Number(r.lastInsertRowid);
   const token = tokenDaComanda({ id, versao: 1 });
   db.prepare("UPDATE comandas SET token_hash=? WHERE id=?").run(hashToken(token), id);
@@ -407,7 +439,7 @@ export function criarComanda(mesaNumero: number, usuarioId: number | null, abert
   return token;
 }
 export function regenerarComanda(comandaId: number) {
-  db.prepare("UPDATE comandas SET versao=versao+1 WHERE id=?").run(comandaId);
+  db.prepare("UPDATE comandas SET versao=versao+1,expira_em=CASE WHEN checkout_em IS NULL THEN ? ELSE expira_em END WHERE id=?").run(validadeComandaIso(new Date().toISOString()), comandaId);
   const comanda = db.prepare("SELECT * FROM comandas WHERE id=?").get(comandaId) as Comanda;
   const token = tokenDaComanda(comanda);
   db.prepare("UPDATE comandas SET token_hash=? WHERE id=?").run(hashToken(token), comandaId);
@@ -456,28 +488,29 @@ export function dadosComandaPublica(comanda: Comanda) {
     pedidos,
   };
 }
-const acessosPublicos = new Map<string, { inicio: number; total: number }>();
+const acessosPublicos = new Map<string, { inicio: number; total: number; janelaMs: number }>();
 export function dentroDoLimitePublico(chave: string, maximo: number, janelaMs = 60000) {
   const agoraMs = Date.now();
+  if (acessosPublicos.size > 500) {
+    for (const [nome, acesso] of acessosPublicos) if (agoraMs - acesso.inicio >= acesso.janelaMs) acessosPublicos.delete(nome);
+  }
   const atual = acessosPublicos.get(chave);
   if (!atual || agoraMs - atual.inicio >= janelaMs) {
-    acessosPublicos.set(chave, { inicio: agoraMs, total: 1 });
+    acessosPublicos.set(chave, { inicio: agoraMs, total: 1, janelaMs });
     return true;
   }
   atual.total += 1;
   return atual.total <= maximo;
 }
+export function origemRequisicao(req: { headers: Headers }) {
+  if (process.env.CODARIAFOOD_PROXY_CONFIAVEL === "1") {
+    const encaminhado = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    if (encaminhado) return encaminhado.slice(0, 64);
+  }
+  return "local";
+}
 export function estado(usuario: Usuario) {
   const configBruta = Object.fromEntries((db.prepare("SELECT chave,valor FROM configuracoes").all() as { chave: string; valor: string }[]).map((r) => [r.chave, r.valor]));
-  if (configBruta.primeiro_uso_concluido !== "sim") {
-    const nomeCustomizado = Boolean(configBruta.nome_estabelecimento?.trim()) && configBruta.nome_estabelecimento.trim() !== "CodariaFood";
-    const itensCadastrados = (db.prepare("SELECT COUNT(*) AS n FROM itens WHERE ativo=1").get() as { n: number }).n;
-    if (nomeCustomizado || itensCadastrados > 0) {
-      db.prepare("INSERT INTO configuracoes(chave,valor) VALUES('primeiro_uso_concluido','sim') ON CONFLICT(chave) DO UPDATE SET valor='sim'").run();
-      configBruta.primeiro_uso_concluido = "sim";
-      registrar("primeiro_uso_concluido", null, "Primeiro uso marcado como concluído: estabelecimento já configurado, sem repetir os passos iniciais");
-    }
-  }
   if (configBruta.sincronia_vinculo_automatico === "sim" && configBruta.sincronia_chave && (!configBruta.pagamentos_chave || !configBruta.pagamentos_endereco)) {
     const gravar = db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
     if (!configBruta.pagamentos_endereco && configBruta.sincronia_endereco) { gravar.run("pagamentos_endereco", configBruta.sincronia_endereco); configBruta.pagamentos_endereco = configBruta.sincronia_endereco; }
@@ -490,7 +523,7 @@ export function estado(usuario: Usuario) {
     if (chave.startsWith("pagamentos_") && chave !== "pagamentos_endereco") continue;
     if (chave.startsWith("assinatura_")) continue;
     if (chave.startsWith("logs_")) continue;
-    if (chave === "senha_mestre_hash") continue;
+    if (chave === "senha_mestre_hash" || chave === "sessao_versao_painel") continue;
     config[chave] = valor;
   }
   config.sincronia_ativa = configBruta.sincronia_ativa || "nao";
@@ -501,7 +534,9 @@ export function estado(usuario: Usuario) {
   config.pagamentos_tem_chave = process.env.CODARIA_PAGAMENTOS_CHAVE || configBruta.pagamentos_chave ? "sim" : "nao";
   config.pagamentos_configurada = config.pagamentos_endereco && config.pagamentos_tem_chave === "sim" ? "sim" : "nao";
   const pedidosBrutos = db.prepare(`SELECT p.*, g.nome AS garcom_nome, pp.nome AS preparo_por_nome, fp.nome AS finalizado_por_nome, ep.nome AS entregue_por_nome FROM pedidos p JOIN usuarios g ON g.id=p.garcom_id LEFT JOIN usuarios pp ON pp.id=p.preparo_por LEFT JOIN usuarios fp ON fp.id=p.finalizado_por LEFT JOIN usuarios ep ON ep.id=p.entregue_por WHERE p.estado<>'entregue' OR p.entregue_em >= datetime('now','-1 day') ORDER BY p.id`).all() as any[];
-  const itensPedido = db.prepare("SELECT * FROM pedido_itens ORDER BY id").all() as any[];
+  const itensPedido = pedidosBrutos.length
+    ? db.prepare(`SELECT * FROM pedido_itens WHERE pedido_id IN (${pedidosBrutos.map(() => "?").join(",")}) ORDER BY id`).all(...pedidosBrutos.map((p) => p.id)) as any[]
+    : [];
   const pedidos = pedidosBrutos.map((p) => ({ ...p, itens: itensPedido.filter((i) => i.pedido_id === p.id) }));
   if (usuario.papel === "cozinha") {
     const daCozinha = pedidos.filter((p) => (p.estado === "feito" || p.estado === "preparo" || p.estado === "finalizado") && p.itens.some((i: any) => i.vai_cozinha !== 0)).map((p) => ({ ...p, itens: p.itens.filter((i: any) => i.vai_cozinha !== 0) }));
@@ -615,7 +650,9 @@ function resumoPagamentos(linhas: any[]) {
 }
 export function pagamentosComFormas(desdeIso: string) {
   const linhas = db.prepare("SELECT p.id,p.mesa_numero,p.subtotal_centavos,p.desconto_centavos,p.acrescimo_centavos,p.total_centavos,p.forma,p.recebido_centavos,p.troco_centavos,p.criado_em,p.turno_id,u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.criado_em>=? ORDER BY p.id DESC").all(desdeIso) as any[];
-  const formas = db.prepare("SELECT pagamento_id,forma,valor_centavos,recebido_centavos FROM pagamentos_formas ORDER BY id").all() as any[];
+  const formas = linhas.length
+    ? db.prepare(`SELECT pagamento_id,forma,valor_centavos,recebido_centavos FROM pagamentos_formas WHERE pagamento_id IN (${linhas.map(() => "?").join(",")}) ORDER BY id`).all(...linhas.map((l) => l.id)) as any[]
+    : [];
   for (const linha of linhas) {
     const partes = formas.filter((f) => f.pagamento_id === linha.id);
     linha.formas = partes.length ? partes.map((f) => ({ forma: f.forma, valor_centavos: f.valor_centavos, recebido_centavos: f.recebido_centavos })) : [{ forma: linha.forma, valor_centavos: linha.total_centavos, recebido_centavos: linha.recebido_centavos }];
@@ -693,7 +730,9 @@ export function turnoAberto() {
 export function resumoTurno(turno: any) {
   const pagamentosTurno = db.prepare("SELECT id,forma,total_centavos FROM pagamentos WHERE turno_id=?").all(turno.id) as any[];
   const formasTurno = db.prepare("SELECT pf.forma,pf.valor_centavos FROM pagamentos_formas pf JOIN pagamentos p ON p.id=pf.pagamento_id WHERE p.turno_id=?").all(turno.id) as any[];
-  const comFormas = new Set((db.prepare("SELECT DISTINCT pagamento_id FROM pagamentos_formas").all() as any[]).map((f) => f.pagamento_id));
+  const comFormas = new Set(formasTurno.length || pagamentosTurno.length
+    ? (db.prepare(`SELECT DISTINCT pagamento_id FROM pagamentos_formas WHERE pagamento_id IN (${pagamentosTurno.map(() => "?").join(",") || "NULL"})`).all(...pagamentosTurno.map((p) => p.id)) as any[]).map((f) => f.pagamento_id)
+    : []);
   const porForma: Record<string, { total_centavos: number; quantidade: number }> = { dinheiro: { total_centavos: 0, quantidade: 0 }, cartao: { total_centavos: 0, quantidade: 0 }, cartao_credito: { total_centavos: 0, quantidade: 0 }, cartao_debito: { total_centavos: 0, quantidade: 0 }, pix: { total_centavos: 0, quantidade: 0 } };
   for (const parte of formasTurno) { if (!porForma[parte.forma]) porForma[parte.forma] = { total_centavos: 0, quantidade: 0 }; porForma[parte.forma].total_centavos += parte.valor_centavos; porForma[parte.forma].quantidade += 1; }
   for (const pagamento of pagamentosTurno) if (!comFormas.has(pagamento.id)) { if (!porForma[pagamento.forma]) porForma[pagamento.forma] = { total_centavos: 0, quantidade: 0 }; porForma[pagamento.forma].total_centavos += pagamento.total_centavos; porForma[pagamento.forma].quantidade += 1; }
@@ -740,7 +779,7 @@ function repassePeriodo(desde: string, config: Record<string, string>, periodo =
   const somar = (id: number | null, valor: number) => { if (id && nomes.has(id) && valor > 0) pesos.set(id, (pesos.get(id) || 0) + valor); };
   const pagamentos = db.prepare("SELECT * FROM pagamentos WHERE criado_em>=? ORDER BY id").all(desde) as any[];
   const pedidosEntregues = db.prepare("SELECT * FROM pedidos WHERE estado='entregue' AND entregue_em>=? ORDER BY id").all(desde) as any[];
-  const comandas = db.prepare("SELECT * FROM comandas ORDER BY aberta_em,id").all() as any[];
+  const comandas = db.prepare("SELECT id,mesa_numero,aberta_por,aberta_em,checkout_em FROM comandas ORDER BY aberta_em,id").all() as any[];
   const comandaDoPagamento = (pagamento: any) => comandas.find((c) => c.id === pagamento.comanda_id) || comandas.filter((c) => c.mesa_numero === pagamento.mesa_numero && c.aberta_em <= pagamento.criado_em).pop();
   const comandaDoPedido = (pedido: any) => comandas.filter((c) => c.mesa_numero === pedido.mesa_numero && c.aberta_em <= pedido.feito_em).pop();
   let mesasForaDaRegra = 0;
@@ -811,7 +850,7 @@ function repasseGarcons() {
 export function usuarioSelfService() {
   const existente = db.prepare("SELECT id,nome,papel FROM usuarios WHERE nome='Self-service' AND papel='garcom' ORDER BY id LIMIT 1").get() as Usuario | undefined;
   if (existente) return existente;
-  const r = db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em) VALUES('Self-service','garcom',?,1,?)").run(hashPin(String(Math.floor(100000 + Math.random() * 900000))), new Date().toISOString());
+  const r = db.prepare("INSERT INTO usuarios(nome,papel,pin_hash,ativo,criado_em,pin_padrao) VALUES('Self-service','garcom',?,1,?,0)").run(hashPin(String(Math.floor(100000 + Math.random() * 900000))), new Date().toISOString());
   return db.prepare("SELECT id,nome,papel FROM usuarios WHERE id=?").get(Number(r.lastInsertRowid)) as Usuario;
 }
 export function selfServiceLiberado() {

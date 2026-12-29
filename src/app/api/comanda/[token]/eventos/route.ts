@@ -1,13 +1,13 @@
 import { NextRequest } from "next/server";
 
-import { comandaPorToken, dadosComandaPublica, dentroDoLimitePublico } from "@/lib/db";
+import { comandaPorToken, dadosComandaPublica, dentroDoLimitePublico, origemRequisicao } from "@/lib/db";
 import { assinar } from "@/lib/eventos";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
     const { token } = await params;
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const ip = `${origemRequisicao(req)}:${String(token).split(".")[0] || "sem-id"}`;
     if(!dentroDoLimitePublico(`comanda-eventos:${ip}`, 30)) {
         return new Response("Muitas conexões. Aguarde um minuto.", { status: 429 });
     }
