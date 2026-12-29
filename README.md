@@ -287,6 +287,14 @@ A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair*
 
 Todo aviso do sistema (erro, sem conexão, pedido aguardando, assinatura, atualização, login e app do garçom) usa fundo escuro sólido da cor do aviso com texto claro e borda forte, no desktop e no celular. Nada de texto claro sobre fundo claro: o aviso tem que dar para ler de longe, no meio do serviço.
 
+## Atualização pelo sistema
+
+A versão nova baixa em segundo plano e fica pronta sem interromper o serviço. Com mesa ou pedido aberto, ela não troca no meio da operação: a tela avisa o motivo e a troca acontece ao fechar a operação e reabrir pelo atalho. No Linux, o botão **Atualizar agora** roda o atualizador fora do serviço do CodariaFood, para ele não ser encerrado junto com o servidor antigo durante a troca. Se a troca não entrar, a tela para de tentar em loop e mostra o aviso na versão anterior, sem perder dados.
+
+## Menu lateral
+
+No computador, todos os botões do menu lateral (Operação, Financeiro, Relatórios, Cardápio, Equipe e Configurações) têm a mesma largura e altura, ocupando toda a largura do menu; o botão da seção aberta aparece destacado no mesmo tamanho dos demais.
+
 ## Tela cheia e tamanho da interface
 
 No topo da tela do computador ficam os botões **−**, **%**, **+** e **Tela cheia**: o zoom ajusta o tamanho da interface (em monitor grande, 1920×1080, o padrão já abre maior que no notebook 1366×768) e a escolha fica guardada neste computador para as próximas aberturas. **Tela cheia** alterna entrar e sair; se o navegador não deixar, a tecla F11 faz o mesmo.

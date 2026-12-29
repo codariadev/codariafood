@@ -208,7 +208,7 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     : pendenteAnterior?.build_id === manifesto.build_id ? Number(pendenteAnterior.tentativas || 0) : 0;
   gravarPendente(raiz, { versao: manifesto.versao, build_id: manifesto.build_id, preparada_em: new Date().toISOString(), tentativas: tentativasAnteriores });
   if (somentePreparar) {
-    status("pronta", `Atualização ${manifesto.versao} baixada e conferida. Ela entra sozinha na próxima abertura do sistema.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
+    status("pronta", operacaoAberta(dados) ? `Atualização ${manifesto.versao} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` : `Atualização ${manifesto.versao} baixada e conferida. Ela entra sozinha na próxima abertura do sistema pelo atalho.`, { versao_atual: versaoAtual, versao_nova: manifesto.versao });
     registrar(`Atualização ${manifesto.versao} preparada em segundo plano; aplica na próxima abertura, sem interromper a operação.`);
     return { atualizado: false, preparada: true, manifesto };
   }

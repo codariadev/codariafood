@@ -102,14 +102,14 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         const r = await fetch("/api/login", { cache: "no-store", signal: AbortSignal.timeout(2000) });
         const d = await r.json().catch(() => ({}));
         if (r.ok && d?.build_id && buildAntes && String(d.build_id) !== buildAntes) { encerrado = true; window.location.reload(); return; }
-        if (caiu && r.ok && d?.sistema === "codariafood") { encerrado = true; window.location.reload(); return; }
+        if (caiu && r.ok && d?.sistema === "codariafood" && String(d.build_id || "") === buildAntes) { encerrado = true; setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), disponivel: true, status: { estado: "erro", detalhe: "A atualização não entrou desta vez e o sistema voltou na versão anterior, sem perder dados. Feche a operação, reabra pelo atalho e, se repetir, toque em Atualizar agora de novo." } })); return; }
       } catch { caiu = true; }
       try {
         const r = await fetch("/api/atualizacao?status=1", { cache: "no-store", signal: AbortSignal.timeout(2000) });
         const d = await r.json().catch(() => ({}));
         if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual }));
         if (d?.status?.estado === "concluida") { encerrado = true; window.location.reload(); }
-        if (d?.status?.estado === "erro") { encerrado = true; setAtualizando(false); }
+        if (d?.status?.estado === "erro" || d?.status?.estado === "pronta") { encerrado = true; setAtualizando(false); }
       } catch { caiu = true; }
     };
     conferir();
