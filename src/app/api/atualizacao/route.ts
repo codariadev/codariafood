@@ -4,6 +4,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { db, usuarioDaRequisicao } from "@/lib/db";
 import { buildAtual, versaoAtual } from "@/lib/sincronia";
+import { registrarLogRemoto } from "@/lib/logs-remotos";
 
 const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
 
@@ -52,6 +53,7 @@ function somenteDono(req: NextRequest) {
 export async function GET(req: NextRequest) {
   if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode ver atualização do sistema" }, { status: 403 });
   const base = { versao_atual: versaoAtual, build_atual: buildAtual, status: statusGravado() };
+  if (base.status?.estado === "erro") registrarLogRemoto("erro", "caixa", "atualizacao_falhou", String(base.status.detalhe_tecnico || base.status.detalhe || "Atualização falhou"), { versao_atual: versaoAtual, versao_nova: String(base.status.versao || "") }, { janelaDedupeMs: 30 * 60000 });
   if (req.nextUrl.searchParams.get("status") === "1") return NextResponse.json(base);
   try {
     let resposta = await fetch(manifestoUrl(), { signal: AbortSignal.timeout(12000), headers: { "cache-control": "no-cache" } });
@@ -72,7 +74,8 @@ export async function GET(req: NextRequest) {
       silenciosa: true,
       pronta: base.status?.estado === "pronta",
     });
-  } catch {
+  } catch (erro) {
+    registrarLogRemoto("aviso", "caixa", "atualizacao_verificacao_falhou", erro instanceof Error ? erro.message : "Não consegui verificar atualização", { versao_atual: versaoAtual }, { janelaDedupeMs: 30 * 60000 });
     return NextResponse.json({
       ...base,
       verificou: false,
@@ -95,6 +98,7 @@ export async function POST(req: NextRequest) {
   const origemAtualizador = path.join(raiz, "scripts", "atualizar-sistema.mjs");
   const origemEncerrar = path.join(raiz, "scripts", "encerrar-servidor-antigo.mjs");
   if (!existsSync(origemAtualizador) || !existsSync(origemEncerrar)) {
+    registrarLogRemoto("erro", "caixa", "atualizacao_sem_atualizador", "Atualização pedida em instalação sem o atualizador interno", { versao_atual: versaoAtual });
     return NextResponse.json({ erro: "Esta instalação ainda não tem o atualizador interno. Instale a versão com atualização pelo sistema uma única vez." }, { status: 400 });
   }
   const pasta = path.join(dados, "atualizacoes");

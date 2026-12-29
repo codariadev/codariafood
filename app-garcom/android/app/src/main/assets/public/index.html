@@ -35,15 +35,83 @@
   <button id="entrar" class="secundario">Entrar pelo endereço manual</button>
   <p class="reserva">Reserva manual: exemplo 192.168.0.10:3100. O QR do painel do dono continua servindo para baixar o app e conferir o endereço do caixa.</p>
   <button id="trocar" class="secundario" hidden>Usar outro endereço</button>
+  <button id="copiar-diagnostico" class="secundario">Copiar diagnóstico</button>
+  <button id="compartilhar-diagnostico" class="secundario" hidden>Compartilhar diagnóstico</button>
 </main>
 <script>
   const chave = "codariafood_endereco_caixa";
+  const chaveDiagnostico = "codariafood_diagnostico_conexao";
+  const versaoApp = "1.0.4";
   const campo = document.getElementById("endereco");
   const erro = document.getElementById("erro");
   const status = document.getElementById("status");
   const lista = document.getElementById("caixas");
   const salvo = localStorage.getItem(chave) || "";
   campo.value = salvo;
+  function lerDiagnostico() {
+    try {
+      const listaSalva = JSON.parse(localStorage.getItem(chaveDiagnostico) || "[]");
+      return Array.isArray(listaSalva) ? listaSalva : [];
+    } catch {
+      return [];
+    }
+  }
+  function registrarDiagnostico(nivel, tipo, mensagem, contexto) {
+    try {
+      const eventos = lerDiagnostico();
+      eventos.push({
+        id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = Math.random() * 16 | 0;
+          return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+        }),
+        criado_em: new Date().toISOString(),
+        nivel: nivel,
+        tipo: tipo,
+        mensagem: String(mensagem || "").slice(0, 500),
+        contexto: Object.assign({ versao_app: versaoApp }, contexto || {}),
+        enviado: false
+      });
+      localStorage.setItem(chaveDiagnostico, JSON.stringify(eventos.slice(-50)));
+    } catch { }
+  }
+  function textoDiagnostico() {
+    const eventos = lerDiagnostico();
+    const linhas = ["Diagnóstico de conexão CodariaFood Garçom", "Versão do app: " + versaoApp, "Gerado em: " + new Date().toLocaleString("pt-BR"), ""];
+    if (!eventos.length) linhas.push("Nenhuma tentativa registrada ainda neste aparelho.");
+    for (const evento of eventos) {
+      linhas.push("[" + evento.criado_em + "] " + evento.nivel + " " + evento.tipo + ": " + evento.mensagem);
+      const contexto = evento.contexto || {};
+      const detalhes = Object.keys(contexto).map((nome) => nome + "=" + contexto[nome]).join(", ");
+      if (detalhes) linhas.push("  " + detalhes);
+    }
+    return linhas.join("\n");
+  }
+  async function copiarDiagnostico() {
+    const texto = textoDiagnostico();
+    try {
+      await navigator.clipboard.writeText(texto);
+      status.textContent = "Diagnóstico copiado. Cole na conversa com o suporte.";
+      erro.textContent = "";
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = texto;
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+        status.textContent = "Diagnóstico copiado. Cole na conversa com o suporte.";
+        erro.textContent = "";
+      } catch {
+        erro.textContent = "Não consegui copiar neste aparelho. Use o botão Compartilhar diagnóstico, se aparecer.";
+      }
+      area.remove();
+    }
+  }
+  async function compartilharDiagnostico() {
+    try {
+      await navigator.share({ title: "Diagnóstico CodariaFood Garçom", text: textoDiagnostico() });
+    } catch { }
+  }
   function normalizar(valor) {
     let texto = String(valor || "").trim();
     if (!texto) return "";
@@ -56,31 +124,87 @@
       return "";
     }
   }
-  async function responde(endereco) {
+  function hostPorta(endereco) {
     try {
-      const resposta = await fetch(endereco + "/api/login", { cache: "no-store" });
-      return resposta.ok;
+      return new URL(endereco).host;
     } catch {
-      return false;
+      return String(endereco || "").replace(/^https?:\/\//i, "").split("/")[0].slice(0, 80);
     }
   }
-  async function entrar(enderecoInformado) {
+  async function conferirCaixa(endereco) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), 4000);
+    try {
+      const resposta = await fetch(endereco + "/api/login", { cache: "no-store", signal: controle.signal });
+      if (!resposta.ok) return { ok: false, motivo: "http_" + resposta.status, statusHttp: resposta.status, versaoCaixa: "" };
+      const dados = await resposta.json().catch(() => null);
+      if (!dados || dados.sistema !== "codariafood") return { ok: false, motivo: "resposta_nao_e_codariafood", statusHttp: resposta.status, versaoCaixa: "" };
+      return { ok: true, motivo: "conectado", statusHttp: resposta.status, versaoCaixa: String(dados.versao || dados.versao_sistema || "") };
+    } catch (falha) {
+      if (falha && falha.name === "AbortError") return { ok: false, motivo: "timeout", statusHttp: 0, versaoCaixa: "" };
+      return { ok: false, motivo: "sem_resposta", statusHttp: 0, versaoCaixa: "" };
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+  function mensagemMotivo(motivo, statusHttp) {
+    if (motivo === "timeout") return "O caixa não respondeu em 4 segundos (timeout). Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+    if (motivo === "sem_resposta") return "Sem resposta desse endereço. Confira o IP do caixa, o Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+    if (motivo && motivo.indexOf("http_") === 0) return "O endereço respondeu com erro HTTP " + statusHttp + ". Confira se esse é mesmo o computador do caixa.";
+    if (motivo === "resposta_nao_e_codariafood") return "Esse endereço respondeu, mas não é um CodariaFood. Confira o IP e a porta do caixa (exemplo 192.168.0.10:3100).";
+    return "Não achei o caixa nesse endereço. Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+  }
+  async function enviarDiagnosticoPendente(endereco) {
+    try {
+      const eventos = lerDiagnostico();
+      const pendentes = eventos.filter((evento) => !evento.enviado).slice(-50);
+      if (!pendentes.length) return;
+      const controle = new AbortController();
+      const relogio = setTimeout(() => controle.abort(), 3000);
+      try {
+        const resposta = await fetch(endereco + "/api/logs-garcom", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controle.signal,
+          body: JSON.stringify({ eventos: pendentes.map((evento) => ({ id: evento.id, criado_em: evento.criado_em, nivel: evento.nivel, tipo: evento.tipo, mensagem: evento.mensagem, contexto: evento.contexto })) })
+        });
+        if (!resposta.ok) return;
+        const dados = await resposta.json().catch(() => ({}));
+        const aceitos = Array.isArray(dados.aceitos) ? dados.aceitos : [];
+        for (const evento of eventos) if (aceitos.indexOf(evento.id) >= 0) evento.enviado = true;
+        localStorage.setItem(chaveDiagnostico, JSON.stringify(eventos.slice(-50)));
+      } finally {
+        clearTimeout(relogio);
+      }
+    } catch { }
+  }
+  async function entrar(enderecoInformado, origemTentativa) {
     const endereco = normalizar(enderecoInformado || campo.value);
+    const origem = origemTentativa || "manual";
     if (!endereco) {
+      registrarDiagnostico("aviso", "conexao_" + origem, "Endereço do caixa inválido ou vazio", { endereco: hostPorta(enderecoInformado || campo.value), motivo: "endereco_invalido" });
       erro.textContent = "Confira o endereço do caixa e tente de novo.";
       return false;
     }
     erro.textContent = "";
     status.textContent = "Conferindo o caixa...";
-    if (await responde(endereco)) {
+    const conferencia = await conferirCaixa(endereco);
+    registrarDiagnostico(conferencia.ok ? "info" : "aviso", "conexao_" + origem, conferencia.ok ? "Caixa conferido e conexão aceita" : "Falha ao conferir o caixa: " + conferencia.motivo, {
+      endereco: hostPorta(endereco),
+      motivo: conferencia.motivo,
+      status_http: conferencia.statusHttp || 0,
+      versao_caixa: conferencia.versaoCaixa || ""
+    });
+    if (conferencia.ok) {
       localStorage.setItem(chave, endereco);
       campo.value = endereco.replace(/^https?:\/\//, "");
       status.textContent = "Caixa encontrado. Entrando...";
+      await enviarDiagnosticoPendente(endereco);
       location.href = endereco + "/";
       return true;
     }
     status.textContent = "";
-    erro.textContent = "Não achei o caixa nesse endereço. Confira se o celular está no Wi-Fi do restaurante e se o sistema está aberto no caixa.";
+    erro.textContent = mensagemMotivo(conferencia.motivo, conferencia.statusHttp);
     return false;
   }
   async function procurar() {
@@ -89,6 +213,7 @@
     status.textContent = "Procurando o caixa na rede...";
     const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DescobertaCaixa;
     if (!plugin) {
+      registrarDiagnostico("aviso", "descoberta", "Procura automática indisponível fora do app instalado", { caixas_encontrados: 0, motivo: "plugin_indisponivel" });
       status.textContent = "";
       erro.textContent = "A procura automática só funciona dentro do app instalado. Use o endereço manual.";
       return [];
@@ -96,25 +221,33 @@
     try {
       const resultado = await plugin.procurar({ tempoMs: 4500 });
       const caixas = resultado.caixas || [];
+      const diagnostico = resultado.diagnostico || {};
+      registrarDiagnostico(caixas.length ? "info" : "aviso", "descoberta", caixas.length ? "Procura automática encontrou caixa(s)" : "Procura automática não encontrou nenhum caixa", {
+        caixas_encontrados: caixas.length,
+        broadcasts_enviados: Number(diagnostico.broadcastsEnviados || 0),
+        pacotes_recebidos: Number(diagnostico.pacotesRecebidos || 0),
+        erro_plugin: String(diagnostico.erro || "").slice(0, 200)
+      });
       if (caixas.length === 1) {
         campo.value = caixas[0].endereco.replace(/^https?:\/\//, "");
         status.textContent = "Encontrei " + (caixas[0].nome || "o caixa") + ". Entrando...";
-        await entrar(caixas[0].endereco);
+        await entrar(caixas[0].endereco, "automatica");
       } else if (caixas.length > 1) {
         status.textContent = "Encontrei mais de um caixa. Toque no restaurante certo:";
         for (const caixa of caixas) {
           const botao = document.createElement("button");
           botao.type = "button";
           botao.textContent = (caixa.nome || "CodariaFood") + " — " + caixa.endereco.replace(/^https?:\/\//, "");
-          botao.addEventListener("click", () => entrar(caixa.endereco));
+          botao.addEventListener("click", () => entrar(caixa.endereco, "automatica"));
           lista.appendChild(botao);
         }
       } else {
         status.textContent = "";
-        erro.textContent = "Não encontrei nenhum caixa automaticamente. Confira o Wi-Fi ou use o endereço manual/QR do painel do dono.";
+        erro.textContent = "Não encontrei nenhum caixa automaticamente. Confira o Wi-Fi ou use o endereço manual/QR do painel do dono. Se continuar, toque em Copiar diagnóstico e envie para o suporte.";
       }
       return caixas;
-    } catch {
+    } catch (falha) {
+      registrarDiagnostico("erro", "descoberta", "Procura automática falhou no plugin", { caixas_encontrados: 0, erro_plugin: String((falha && falha.message) || falha || "").slice(0, 200) });
       status.textContent = "";
       erro.textContent = "A procura automática falhou nesta rede. Use o endereço manual ou o QR do painel do dono.";
       return [];
@@ -122,13 +255,19 @@
   }
   document.getElementById("procurar").addEventListener("click", procurar);
   document.getElementById("entrar").addEventListener("click", () => entrar());
+  document.getElementById("copiar-diagnostico").addEventListener("click", copiarDiagnostico);
+  const botaoCompartilhar = document.getElementById("compartilhar-diagnostico");
+  if (navigator.share) {
+    botaoCompartilhar.hidden = false;
+    botaoCompartilhar.addEventListener("click", compartilharDiagnostico);
+  }
   campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") entrar(); });
   (async () => {
     if (location.search.includes("configurar")) {
       status.textContent = "Procure automaticamente ou informe outro endereço.";
       return;
     }
-    if (salvo && await entrar(salvo)) return;
+    if (salvo && await entrar(salvo, "salva")) return;
     await procurar();
   })();
 </script>

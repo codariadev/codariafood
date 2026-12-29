@@ -86,6 +86,23 @@ else
   npm run build
 fi
 
+liberar_firewall() {
+  if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -qi "Status: active"; then
+    if sudo -n ufw allow 3100/tcp >/dev/null 2>&1 && sudo -n ufw allow 3101/udp >/dev/null 2>&1; then
+      registrar "Firewall (ufw) liberado: TCP 3100 (sistema) e UDP 3101 (descoberta do caixa)."
+    else
+      echo "Nao consegui liberar 3100/TCP e 3101/UDP no ufw. Se o celular nao alcancar o caixa, rode: sudo ufw allow 3100/tcp && sudo ufw allow 3101/udp"
+    fi
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    if sudo -n firewall-cmd --permanent --add-port=3100/tcp >/dev/null 2>&1 && sudo -n firewall-cmd --permanent --add-port=3101/udp >/dev/null 2>&1 && sudo -n firewall-cmd --reload >/dev/null 2>&1; then
+      registrar "Firewall (firewalld) liberado: TCP 3100 (sistema) e UDP 3101 (descoberta do caixa)."
+    else
+      echo "Nao consegui liberar 3100/TCP e 3101/UDP no firewalld. Se o celular nao alcancar o caixa, libere essas portas na zona da rede local."
+    fi
+  fi
+}
+liberar_firewall
+
 NODE_BIN="$(command -v node)"
 mkdir -p "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/Desktop" 2>/dev/null || true
 

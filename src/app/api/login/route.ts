@@ -5,7 +5,7 @@ import { trocarSenhaDonoNoCrm, validarLoginDonoNoCrm, vincularDonoDoCrm } from "
 import { buildAtual, versaoAtual } from "@/lib/sincronia";
 
 export async function GET() {
-  return NextResponse.json({ sistema: "codariafood", versao_sistema: versaoAtual, build_id: buildAtual, mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
+  return NextResponse.json({ sistema: "codariafood", versao: versaoAtual, versao_sistema: versaoAtual, build_id: buildAtual, mostrar_pins_padrao: donoUsaPinPadrao(), acesso_garcom: configValor("acesso_garcom", "texto_senha"), modo_demo: modoDemo(), nome_estabelecimento: configValor("nome_estabelecimento", "CodariaFood") });
 }
 export async function POST(req: NextRequest) {
   const corpo = await req.json().catch(() => ({}));

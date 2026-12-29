@@ -53,7 +53,7 @@ Na pasta do CodariaFood, rode:
 ./instalar-linux.sh
 ```
 
-O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, ativa o início automático ao ligar o computador, confere o build novo respondendo e cria o atalho CodariaFood na área de trabalho e no menu, abrindo direto em `http://localhost:3100` em tela cheia. Para sair da tela cheia, aperte **Esc**.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar se faltar), prepara o sistema, libera 3100/TCP e 3101/UDP se houver firewall ativo (ufw ou firewalld), ativa o início automático ao ligar o computador, confere o build novo respondendo e cria o atalho CodariaFood na área de trabalho e no menu, abrindo direto em `http://localhost:3100` em tela cheia. Para sair da tela cheia, aperte **Esc**.
 
 Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e rode `./atualizar-linux.sh` de dentro dela. Ele localiza a instalação atual e preserva a pasta `data`.
 Para remover o início automático e os atalhos, sem apagar dados: `./desinstalar-linux.sh`
@@ -66,7 +66,7 @@ Dê dois cliques em `instalar-windows.bat`. Se preferir pelo PowerShell, na past
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
-O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar a porta 3100 no firewall da rede privada, cria a tarefa agendada CodariaFood para subir ao entrar no Windows, confere o build novo respondendo e cria o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé; se houver um servidor de build antigo respondendo, ele encerra esse servidor forçadamente e sobe o novo antes de abrir. O navegador abre direto em `http://localhost:3100`, sem digitar endereço e sem modo kiosk que prende a tela: para sair da tela cheia, aperte **Esc**. Erros de subida e encerramentos ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
+O instalador primeiro encerra forçadamente qualquer servidor antigo do CodariaFood, confere o Node.js 22 ou mais novo (tenta instalar pelo winget se faltar), prepara o sistema, tenta liberar no firewall as portas 3100/TCP (sistema) e 3101/UDP (descoberta automática do caixa pelo app do garçom) nos perfis Private e Public — o Public entra porque rede de restaurante costuma ficar marcada como pública no Windows, e só no Private o celular não alcança o caixa, cria a tarefa agendada CodariaFood para subir ao entrar no Windows, confere o build novo respondendo e cria o atalho na área de trabalho. O atalho também sobe o servidor se ele não estiver de pé; se houver um servidor de build antigo respondendo, ele encerra esse servidor forçadamente e sobe o novo antes de abrir. O navegador abre direto em `http://localhost:3100`, sem digitar endereço e sem modo kiosk que prende a tela: para sair da tela cheia, aperte **Esc**. Erros de subida e encerramentos ficam em `data/codariafood.log`, na pasta do sistema. Em telas de notebook/desktop (acima de 860px), a interface usa escala de 75% em 100% de zoom do navegador; no celular do garçom a escala continua cheia.
 
 Para atualizar sem perder dados: descompacte o pacote novo em outra pasta e dê dois cliques em `atualizar-windows.bat` de dentro dela, como administrador se o Windows pedir. Ele localiza a instalação atual, encerra forçadamente o servidor antigo, copia os arquivos novos preservando a pasta `data`, sobe o build novo, confere a resposta e abre `http://localhost:3100`.
 Para remover o início automático e o atalho, sem apagar dados: dois cliques em `desinstalar-windows.bat`
@@ -77,7 +77,7 @@ Para remover o início automático e o atalho, sem apagar dados: dois cliques em
 - Nos outros aparelhos da mesma rede (garçom, cozinha, celular): `http://IP-DO-CAIXA:3100`
 - O app do garçom encontra o caixa automaticamente na rede local, sem IP fixo e sem mexer no roteador. Endereço manual e QR do painel do dono continuam como reserva.
 - Para descobrir o IP do caixa manualmente: no Linux, `hostname -I`; no Windows, `ipconfig` e procure o endereço IPv4.
-- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere a porta 3100 no firewall do caixa. Se o servidor não subir, veja `data/codariafood.log`.
+- Se outro aparelho não abrir, confira se estão no mesmo Wi-Fi e libere no firewall do caixa a porta 3100/TCP (sistema) e a 3101/UDP (descoberta automática do app do garçom), nos perfis Private e Public do Windows. Se o servidor não subir, veja `data/codariafood.log`.
 - No próprio caixa (`localhost`), demora ao salvar não é Wi-Fi nem internet: é o servidor local ocupado, reiniciando ou atualizando. Ações administrativas (equipe, cardápio, configurações, cobrança) esperam até 30 segundos; se mesmo assim não responder ao salvar uma pessoa, o sistema confere a lista de Equipe antes de dizer que falhou, para não duplicar. Confira se a pessoa já apareceu antes de tentar de novo e, se repetir, veja `data/codariafood.log`. A mensagem de Wi-Fi só aparece em aparelho remoto (celular, tablet, outro computador da rede).
 
 ### Primeiro uso
@@ -177,6 +177,10 @@ O cliente fala com um serviço HTTP simples, com a chave do restaurante no cabe�
 - `GET /sincronia/versao` responde `{ versao: "x.y.z" }` com a versão mais nova publicada.
 
 Para ligar no Neon: falta um serviço pequeno na frente do Neon Object Storage (e, se quiser acompanhamento de fora, do banco Neon) que implemente essas três rotas, valide a chave de cada restaurante e guarde snapshot e eventos por instalação. O cliente já está pronto contra esse contrato e foi testado com servidor simulado local, incluindo offline enfileirando e online enviando sem duplicar.
+
+## Log em tempo real para suporte
+
+Erros de rota do caixa, falhas de sincronia e de atualização e o diagnóstico de conexão do app do garçom são registrados numa fila local e enviados ao CRM quase na hora (`POST /sincronia/logs`, mesma chave do caixa), sem nunca travar a operação. Sem internet, ficam na fila e sobem sozinhos quando a conexão volta; só saem os que o CRM confirmar. Senha, PIN, chave, token, CPF e dados da operação nunca entram no log: a sanitização remove e mascara antes de gravar e de novo antes de enviar. No app do garçom, a tela de conexão guarda as últimas tentativas, mostra o motivo específico da falha (timeout, sem resposta, HTTP, resposta que não é CodariaFood) e tem o botão **Copiar diagnóstico** para enviar ao suporte mesmo sem conseguir conectar. Detalhes, contrato e portas/firewall: [docs/logs-tempo-real.md](docs/logs-tempo-real.md).
 
 ## Assinatura e cobrança pelo painel central
 

@@ -137,7 +137,7 @@ async function conferirAssinatura() {
 let sincronizando = false;
 export async function sincronizarAgora() {
   if (configValor("sincronia_ativa", "nao") !== "sim") return { estado: "desligada", pendentes: 0 };
-  if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); return { estado: "erro", pendentes: 0 }; }
+  if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_sem_vinculo", "Sincronia ligada sem endereço ou chave do caixa", {}, { janelaDedupeMs: 30 * 60000 }); } catch { } return { estado: "erro", pendentes: 0 }; }
   if (!enderecoValido(enderecoSincronia())) { marcarEstado("erro", "O endereço da sincronia precisa ser https"); return { estado: "erro", pendentes: 0 }; }
   if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
   sincronizando = true;
@@ -173,6 +173,7 @@ export async function sincronizarAgora() {
     db.prepare("UPDATE sincronia_fila SET tentativas=tentativas+1,ultimo_erro=?").run(mensagem.slice(0, 300));
     const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
     marcarEstado("aguardando_internet", mensagem);
+    try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_falhou", mensagem, { pendentes }, { janelaDedupeMs: 5 * 60000 }); } catch { }
     return { estado: "aguardando_internet", pendentes, erro: mensagem };
   } finally {
     sincronizando = false;
