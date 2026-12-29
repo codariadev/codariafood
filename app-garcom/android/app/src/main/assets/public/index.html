@@ -19,6 +19,9 @@
   #caixas { display: grid; gap: 10px; margin-top: 14px; }
   #caixas button { margin-top: 0; text-align: left; }
   .reserva { color: #94a3b8; font-size: 14px; }
+  #atualizacao { margin-top: 18px; padding: 16px; border: 1px solid #34d399; border-radius: 14px; background: #052e22; }
+  #atualizacao p { margin: 0; color: #d1fae5; }
+  button:disabled { opacity: .55; }
 </style>
 </head>
 <body>
@@ -29,6 +32,11 @@
   <label for="endereco">Endereço do caixa</label>
   <input id="endereco" inputmode="url" autocomplete="off" placeholder="192.168.0.10:3100">
   <p id="status">Procurando o caixa na rede...</p>
+  <section id="atualizacao" hidden>
+    <p id="atualizacao-texto"></p>
+    <button id="atualizar-agora" type="button">Atualizar agora</button>
+    <button id="atualizar-depois" type="button" class="secundario">Depois, entrar agora</button>
+  </section>
   <div id="caixas"></div>
   <p id="erro"></p>
   <button id="procurar">Procurar caixa automaticamente</button>
@@ -37,16 +45,24 @@
   <button id="trocar" class="secundario" hidden>Usar outro endereço</button>
   <button id="copiar-diagnostico" class="secundario">Copiar diagnóstico</button>
   <button id="compartilhar-diagnostico" class="secundario" hidden>Compartilhar diagnóstico</button>
+  <p class="reserva" id="versao-app"></p>
 </main>
 <script>
   const chave = "codariafood_endereco_caixa";
   const chaveDiagnostico = "codariafood_diagnostico_conexao";
-  const versaoApp = "1.0.5";
+  const versaoApp = "1.0.6";
+  const versionCodeApp = 7;
   const campo = document.getElementById("endereco");
   const erro = document.getElementById("erro");
   const status = document.getElementById("status");
   const lista = document.getElementById("caixas");
+  const caixaAtualizacao = document.getElementById("atualizacao");
+  const textoAtualizacao = document.getElementById("atualizacao-texto");
+  const botaoAtualizar = document.getElementById("atualizar-agora");
+  const botaoDepois = document.getElementById("atualizar-depois");
+  let atualizacaoPendente = null;
   const salvo = localStorage.getItem(chave) || "";
+  document.getElementById("versao-app").textContent = "CodariaFood Garçom · app v" + versaoApp;
   campo.value = salvo;
   function lerDiagnostico() {
     try {
@@ -178,6 +194,75 @@
       }
     } catch { }
   }
+  async function conferirAtualizacao(endereco) {
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AtualizadorApk;
+    if (!plugin) return null;
+    try {
+      const controle = new AbortController();
+      const relogio = setTimeout(() => controle.abort(), 4000);
+      let info;
+      try {
+        const resposta = await fetch(endereco + "/api/apk-garcom?info=1", { cache: "no-store", signal: controle.signal });
+        if (!resposta.ok) return null;
+        info = await resposta.json().catch(() => null);
+      } finally {
+        clearTimeout(relogio);
+      }
+      if (!info || !info.disponivel || Number(info.version_code || 0) <= versionCodeApp) return null;
+      registrarDiagnostico("info", "atualizacao_app", "Versão nova do app disponível no caixa", {
+        endereco: hostPorta(endereco), versao_disponivel: String(info.versao_apk || ""), version_code_disponivel: Number(info.version_code || 0)
+      });
+      return { endereco: endereco, info: info };
+    } catch {
+      return null;
+    }
+  }
+  function mostrarAtualizacao(pendente) {
+    atualizacaoPendente = pendente;
+    textoAtualizacao.textContent = "Tem versão nova do app" + (pendente.info.versao_apk ? " (v" + pendente.info.versao_apk + ")" : "") + ". Atualizar mantém o endereço do caixa e nao apaga nada. O Android vai pedir para confirmar a instalação.";
+    botaoAtualizar.disabled = false;
+    botaoDepois.disabled = false;
+    caixaAtualizacao.hidden = false;
+  }
+  async function continuarEntrada(endereco) {
+    status.textContent = "Caixa encontrado. Entrando...";
+    await enviarDiagnosticoPendente(endereco);
+    location.href = endereco + "/";
+  }
+  async function atualizarAgora() {
+    if (!atualizacaoPendente) return;
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AtualizadorApk;
+    if (!plugin) {
+      erro.textContent = "Atualização automática só funciona dentro do app instalado. Baixe pelo QR do painel do dono.";
+      return;
+    }
+    botaoAtualizar.disabled = true;
+    botaoDepois.disabled = true;
+    erro.textContent = "";
+    status.textContent = "Baixando a versão nova do caixa...";
+    try {
+      const resultado = await plugin.baixarEInstalar({
+        url: atualizacaoPendente.endereco + "/api/apk-garcom",
+        sha256: String(atualizacaoPendente.info.sha256 || "")
+      });
+      registrarDiagnostico("info", "atualizacao_app", resultado && resultado.precisaPermissao ? "App baixado; Android pediu permissão de instalação" : "App baixado e instalador aberto", {
+        endereco: hostPorta(atualizacaoPendente.endereco), versao_disponivel: String(atualizacaoPendente.info.versao_apk || "")
+      });
+      status.textContent = resultado && resultado.precisaPermissao
+        ? "Permita instalar apps do CodariaFood Garçom na tela do Android e toque em Atualizar agora de novo."
+        : "Confirme a instalação na tela do Android. Seus dados e o endereço do caixa ficam guardados.";
+      botaoAtualizar.disabled = false;
+      botaoDepois.disabled = false;
+    } catch (falha) {
+      registrarDiagnostico("aviso", "atualizacao_app", "Falha ao baixar ou instalar a versão nova", {
+        endereco: hostPorta(atualizacaoPendente.endereco), erro_plugin: String((falha && falha.message) || falha || "").slice(0, 200)
+      });
+      status.textContent = "";
+      erro.textContent = String((falha && falha.message) || "Não consegui atualizar agora. Você pode entrar e tentar depois.");
+      botaoAtualizar.disabled = false;
+      botaoDepois.disabled = false;
+    }
+  }
   async function entrar(enderecoInformado, origemTentativa) {
     const endereco = normalizar(enderecoInformado || campo.value);
     const origem = origemTentativa || "manual";
@@ -198,9 +283,13 @@
     if (conferencia.ok) {
       localStorage.setItem(chave, endereco);
       campo.value = endereco.replace(/^https?:\/\//, "");
-      status.textContent = "Caixa encontrado. Entrando...";
-      await enviarDiagnosticoPendente(endereco);
-      location.href = endereco + "/";
+      const pendente = await conferirAtualizacao(endereco);
+      if (pendente) {
+        status.textContent = "Caixa encontrado.";
+        mostrarAtualizacao(pendente);
+        return true;
+      }
+      await continuarEntrada(endereco);
       return true;
     }
     status.textContent = "";
@@ -253,6 +342,14 @@
       return [];
     }
   }
+  botaoAtualizar.addEventListener("click", atualizarAgora);
+  botaoDepois.addEventListener("click", async () => {
+    if (!atualizacaoPendente) return;
+    const endereco = atualizacaoPendente.endereco;
+    caixaAtualizacao.hidden = true;
+    atualizacaoPendente = null;
+    await continuarEntrada(endereco);
+  });
   document.getElementById("procurar").addEventListener("click", procurar);
   document.getElementById("entrar").addEventListener("click", () => entrar());
   document.getElementById("copiar-diagnostico").addEventListener("click", copiarDiagnostico);
