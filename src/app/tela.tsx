@@ -1060,7 +1060,15 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
 
   const donoAtual = estado?.usuarios?.find((u: any) => u.id === estado.usuario.id);
-  const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
+  const aguardandoRestauracao = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel);
+  const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && !aguardandoRestauracao && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
+  const modalRestauracaoPrimeiro = aguardandoRestauracao && papel === "dono" && aba !== "config" ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Cópia guardada na nuvem">
+    <section className="cartao" style={{ width: "min(94vw, 560px)", padding: 24 }}>
+      <h2 style={{ marginTop: 0 }}>Este computador é novo</h2>
+      <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Antes de configurar o estabelecimento, confira a cópia guardada na nuvem{estado.sincronia?.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado deste computador para não sobrescrever a cópia antiga. Restaure a cópia escolhida ou confirme começar do zero; só depois o primeiro uso aparece.</p>
+      <button onClick={() => { setAba("config"); setConfigSecao("codaria"); }}>Ver cópias e restaurar</button>
+    </section>
+  </div> : null;
   function abrirPrimeiroUso() {
     sessionStorage.removeItem("codariafood-primeiro-uso-pulado");
     setPrimeiroUso({ nome: estado.config.nome_estabelecimento === "CodariaFood" ? "" : estado.config.nome_estabelecimento || "", internas: String(estado.areas.find((a: any) => a.nome === "Interna")?.quantidade || 20), externas: String(estado.areas.find((a: any) => a.nome === "Externa")?.quantidade || 15), itemNome: "", itemPreco: "", itemCategoria: estado.categorias[0]?.id || "", itemCategoriaNova: "", donoNome: donoAtual?.nome === "Dono" ? "" : donoAtual?.nome || "", donoLogin: donoAtual?.login || "", donoSenha: "", donoPin: "" });
@@ -1455,6 +1463,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>
       </div>
     </main>
+  {modalRestauracaoPrimeiro}
   {modalPrimeiroUso}
   {pinModal && <div className="modal-fundo" style={{ zIndex: 1000, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={pinModal.titulo} onClick={cancelarPinModal}>
     <section className="cartao" style={{ width: "min(94vw, 420px)", textAlign: "center", padding: 22 }} onClick={(e) => e.stopPropagation()}>

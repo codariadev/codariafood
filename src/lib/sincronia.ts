@@ -176,10 +176,13 @@ export async function sincronizarAgora(forcar = false) {
     if (configValor("sincronia_restauracao_decisao", "") !== "decidido" && !configValor("sincronia_ultimo_snapshot", "")) {
       marcarAguardandoRestauracaoSeCaixaNovo();
       if (configValor("sincronia_restauracao_decisao", "") === "aguardando") {
-        const dadosUltimo = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
-        const copiaGuardada = dadosUltimo.snapshot;
-        const instalacaoDaCopia = String(copiaGuardada?.chave || "").split(":")[1] || "";
-        if (!copiaGuardada?.conteudo_base64 || (instalacaoDaCopia && instalacaoDaCopia === instalacao())) {
+        const dadosCopias = await chamar(`/sincronia/copias?instalacao=${encodeURIComponent(instalacao())}&limite=50`).catch(async () => {
+          const dadosUltimo = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
+          return { copias: dadosUltimo.snapshot ? [{ chave: dadosUltimo.snapshot.chave, criado_em: dadosUltimo.snapshot.criado_em, instalacao: String(dadosUltimo.snapshot.chave || "").split(":")[1] || "" }] : [] };
+        });
+        const copiasGuardadas: any[] = Array.isArray(dadosCopias.copias) ? dadosCopias.copias : [];
+        const copiaGuardada = copiasGuardadas.find((copia) => copia.instalacao && copia.instalacao !== instalacao()) || null;
+        if (!copiaGuardada) {
           gravarConfig("sincronia_restauracao_decisao", "decidido");
           gravarConfig("sincronia_restauracao_de", "");
         } else {
@@ -234,14 +237,32 @@ export function comecarDoZeroNaNuvem(usuarioId: number) {
   registrar("sincronia_comecar_do_zero", usuarioId, "Dono confirmou começar do zero neste computador; a próxima sincronia envia a cópia deste caixa por cima da guardada na nuvem");
   return { comecar_do_zero: true };
 }
-export async function restaurarDaNuvem(usuarioId: number) {
+export type CopiaDaNuvem = { chave: string; criado_em: string; recebido_em: string; instalacao: string; tamanho_bytes: number; destino: string; deste_computador: boolean };
+
+export async function listarCopiasDaNuvem(): Promise<CopiaDaNuvem[]> {
+  if (!enderecoSincronia() || !chaveSincronia()) throw new Error("Configure o endereço e a chave de acesso da sincronia antes de ver as cópias");
+  if (!enderecoValido(enderecoSincronia())) throw new Error("O endereço da sincronia precisa ser https");
+  const dados = await chamar(`/sincronia/copias?instalacao=${encodeURIComponent(instalacao())}&limite=50`);
+  const copias: any[] = Array.isArray(dados.copias) ? dados.copias : [];
+  return copias.map((copia) => ({
+    chave: String(copia.chave || ""),
+    criado_em: String(copia.criado_em || ""),
+    recebido_em: String(copia.recebido_em || copia.criado_em || ""),
+    instalacao: String(copia.instalacao || ""),
+    tamanho_bytes: Number(copia.tamanho_bytes) || 0,
+    destino: String(copia.destino || ""),
+    deste_computador: String(copia.instalacao || "") === instalacao(),
+  })).filter((copia) => copia.chave);
+}
+
+export async function restaurarDaNuvem(usuarioId: number, chaveEscolhida = "") {
   if (!enderecoSincronia() || !chaveSincronia()) throw new Error("Configure o endereço e a chave de acesso da sincronia antes de restaurar");
   if (!enderecoValido(enderecoSincronia())) throw new Error("O endereço da sincronia precisa ser https");
   const emAndamento = (db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado<>'livre'").get() as { n: number }).n;
   if (emAndamento > 0) throw new Error("Há comanda aberta ou aguardando liberação. A nuvem nunca sobrescreve a operação em andamento: encerre tudo e tente de novo.");
-  const dados = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
+  const dados = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}${chaveEscolhida ? `&chave=${encodeURIComponent(chaveEscolhida)}` : ""}`);
   const snapshot = dados.snapshot;
-  if (!snapshot?.conteudo_base64) throw new Error("Ainda não há cópia guardada na nuvem para este restaurante");
+  if (!snapshot?.conteudo_base64) throw new Error(chaveEscolhida ? "A cópia escolhida não foi encontrada na nuvem; nada foi alterado" : "Ainda não há cópia guardada na nuvem para este restaurante");
   const bytes = Buffer.from(String(snapshot.conteudo_base64), "base64");
   if (bytes.length < 100 || bytes.subarray(0, 15).toString() !== "SQLite format 3") throw new Error("A cópia que veio da nuvem não é um banco válido; nada foi alterado");
   const pasta = pastaDados();
@@ -282,7 +303,7 @@ export async function restaurarDaNuvem(usuarioId: number) {
   gravarConfig("sincronia_restauracao_de", "");
   fazerBackup(true);
   registrar("restauracao_nuvem_preparada", usuarioId, `Cópia da nuvem de ${snapshot.criado_em || "data desconhecida"} preparada; vale ao reiniciar o sistema, com os dados atuais guardados em backup`);
-  return { restauracao_pendente: true, de: snapshot.criado_em || "", existe_pendente: existsSync(pendente) };
+  return { restauracao_pendente: true, de: snapshot.criado_em || "", chave: snapshot.chave || chaveEscolhida, instalacao: snapshot.instalacao || "", tamanho_bytes: Number(snapshot.tamanho_bytes) || bytes.length, existe_pendente: existsSync(pendente) };
 }
 let agendado = false;
 export function agendarSincronia() {

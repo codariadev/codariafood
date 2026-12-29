@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "node:crypto";
-import { mkdirSync, readdirSync, statSync, unlinkSync, existsSync, renameSync } from "node:fs";
+import { mkdirSync, unlinkSync, existsSync, renameSync } from "node:fs";
 import path from "node:path";
 
 export type Papel = "dono" | "recepcionista" | "cozinha" | "garcom";
@@ -242,13 +242,7 @@ export function fazerBackup(manual = false) {
   const destino = path.join(pasta, `codariafood-${carimbo}.db`);
   if (!manual && existsSync(destino)) return destino;
   db.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
-  const retencao = Math.max(1, Math.min(365, Number(configValor("backup_retencao_dias", "14")) || 14));
-  const limite = Date.now() - retencao * 24 * 60 * 60 * 1000;
-  for (const nome of readdirSync(pasta)) {
-    if (!/^codariafood-.*\.db$/.test(nome)) continue;
-    const arquivo = path.join(pasta, nome);
-    try { if (statSync(arquivo).mtimeMs < limite) unlinkSync(arquivo); } catch { }
-  }
+  // Regra do Lucas: backup antigo nunca e apagado automaticamente.
   registrar("backup_gerado", null, `Backup ${manual ? "manual" : "automático"} em ${destino}`);
   return destino;
 }
@@ -495,6 +489,7 @@ export function estado(usuario: Usuario) {
     pendentes,
     versao_nova: configBruta.sincronia_versao_nova || "",
     restauracao_disponivel: configBruta.sincronia_restauracao_decisao === "aguardando" && Boolean(configBruta.sincronia_restauracao_de),
+    restauracao_aguardando: configBruta.sincronia_restauracao_decisao === "aguardando",
     restauracao_de: configBruta.sincronia_restauracao_de || "",
     registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
   };

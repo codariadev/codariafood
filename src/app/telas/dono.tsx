@@ -13,6 +13,21 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
+  const [copiasNuvem, setCopiasNuvem] = useState<any[] | null>(null);
+  const [copiaEscolhida, setCopiaEscolhida] = useState("");
+  const [carregandoCopias, setCarregandoCopias] = useState(false);
+  const tamanhoCopia = (bytes: number) => !bytes ? "tamanho não registrado" : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const verCopiasNuvem = async () => {
+    setCarregandoCopias(true);
+    const dados = await agir({ acao: "listar_copias_nuvem" }, "Cópias guardadas conferidas");
+    setCarregandoCopias(false);
+    if (dados) {
+      const copias = Array.isArray(dados.copias_nuvem) ? dados.copias_nuvem : [];
+      setCopiasNuvem(copias);
+      const outra = copias.find((copia: any) => !copia.deste_computador);
+      setCopiaEscolhida((outra || copias[0])?.chave || "");
+    }
+  };
   const [confirmarZero, setConfirmarZero] = useState(false);
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
@@ -522,7 +537,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {configSecao === "equipe" && cartaoAcao("config-avisos", "Avisos e impressão", "Quem é avisado e o que imprime")}
             {configSecao === "dinheiro" && cartaoAcao("config-entrega", "Entrega", "Taxa cobrada nas comandas de delivery", Number(config.taxa_entrega_centavos || 0) > 0 ? reais(Number(config.taxa_entrega_centavos)) : "Sem taxa")}
             {configSecao === "equipe" && cartaoAcao("config-acesso", "Acesso e login", "Como o garçom entra: texto e senha ou PIN em ponto fixo", config.acesso_garcom === "pin_fixo" ? "Garçom no PIN fixo" : "Garçom com senha")}
-            {configSecao === "codaria" && cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : `Guardando ${config.backup_retencao_dias || 14} dias`)}
+            {configSecao === "codaria" && cartaoAcao("config-backup", "Backup automático", "Cópia diária dos dados, sem depender de clique", config.backup_automatico === "nao" ? "Desligado" : "Guardando sem apagar antigos")}
             {configSecao === "equipe" && cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
             {configSecao === "codaria" && cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
             {configSecao === "restaurante" && cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
@@ -799,15 +814,30 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
             <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="new-password" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
           </div>
+          <div style={{ margin: "0 0 12px" }}>
+            <button className="secundario" disabled={carregandoCopias} onClick={verCopiasNuvem}>{carregandoCopias ? "Conferindo cópias..." : "Ver cópias guardadas na nuvem"}</button>
+            {copiasNuvem !== null && (copiasNuvem.length === 0
+              ? <p style={{ color: "#fde68a", fontWeight: 700 }}>Nenhuma cópia guardada na nuvem para este restaurante ainda.</p>
+              : <div style={{ display: "grid", gap: 8, marginTop: 10, maxHeight: 260, overflowY: "auto" }}>
+                  {copiasNuvem.map((copia: any) => <label key={copia.chave} style={{ display: "flex", gap: 10, alignItems: "flex-start", border: "1px solid #374151", borderRadius: 12, padding: "10px 12px", cursor: "pointer" }}>
+                    <input type="radio" name="copia-nuvem" checked={copiaEscolhida === copia.chave} onChange={() => setCopiaEscolhida(copia.chave)} style={{ marginTop: 4 }} />
+                    <span>
+                      <strong>{copia.criado_em ? new Date(copia.criado_em).toLocaleString("pt-BR") : "Data não registrada"}</strong>
+                      {copia.deste_computador ? " · deste computador" : " · outro computador"}
+                      <br /><small style={{ color: "#9ca3af" }}>Instalação {String(copia.instalacao || "").slice(0, 8) || "não registrada"} · {tamanhoCopia(Number(copia.tamanho_bytes) || 0)}{copia.destino ? ` · guardada no ${copia.destino === "dedicado" ? "banco dedicado" : "master"}` : ""}</small>
+                    </span>
+                  </label>)}
+                </div>)}
+          </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); if (dados) { setConfig({ ...dados.config, sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar</button>
             <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Configurações salvas"); setSenhaMestre(""); setNovaSenhaMestre(""); await agir({ acao: "sincronizar_agora" }, "Envio para a nuvem conferido"); }}>Enviar agora</button>
             {!confirmarRestauracao ? <button className="secundario" onClick={() => setConfirmarRestauracao(true)}>Restaurar cópia da nuvem</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Baixar a cópia da nuvem? Os dados atuais ficam em backup e a cópia vale ao reiniciar o sistema.</span>
-              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre, copia_chave: copiaEscolhida }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
               <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
             </>}
-            {estado.sincronia?.restauracao_disponivel && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
+            {(estado.sincronia?.restauracao_disponivel || estado.sincronia?.restauracao_aguardando) && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
               <span style={{ alignSelf: "center", fontWeight: 700 }}>Começar do zero? A cópia deste computador substitui a guardada na nuvem.</span>
               <button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button>
               <button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button>
@@ -827,7 +857,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginTop: 12 }}>
             <label>Pasta dos backups, vazio para a pasta do sistema<input placeholder="Ex.: D:\\Backups ou /home/caixa/backups" value={config.backup_pasta || ""} onChange={(e) => setConfig({ ...config, backup_pasta: e.target.value })} /></label>
-            <label>Guardar por quantos dias?<input inputMode="numeric" value={config.backup_retencao_dias || "14"} onChange={(e) => setConfig({ ...config, backup_retencao_dias: e.target.value.replace(/\D/g, "") })} /></label>
+            <p style={{ color: "#9ca3af", margin: 0, alignSelf: "center" }}>Backup antigo nunca é apagado automaticamente.</p>
           </div>
           <p style={{ color: "#9ca3af" }}>Dica: pasta em outro disco ou pendrive protege mais que a mesma pasta do sistema.</p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
