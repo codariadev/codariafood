@@ -1281,9 +1281,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
 
   const donoAtual = estado?.usuarios?.find((u: any) => u.id === estado.usuario.id);
-  const aguardandoRestauracao = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel);
+  const aguardandoRestauracao = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel || estado?.sincronia?.restauracao_pendente);
   const mostrarPrimeiroUso = Boolean(estado && papel === "dono" && !aguardandoRestauracao && (primeiroUsoAberto === true || (primeiroUsoAberto === null && estado.config.primeiro_uso_concluido !== "sim" && typeof window !== "undefined" && !sessionStorage.getItem("codariafood-primeiro-uso-pulado"))));
-  const modalRestauracaoPrimeiro = aguardandoRestauracao && papel === "dono" && aba !== "config" ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Cópia guardada na nuvem">
+  const modalRestauracaoPrimeiro = Boolean(estado?.sincronia?.restauracao_aguardando || estado?.sincronia?.restauracao_disponivel) && papel === "dono" && aba !== "config" ? <div className="modal-fundo" style={{ zIndex: 1100, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Cópia guardada na nuvem">
     <section className="cartao" style={{ width: "min(94vw, 560px)", padding: 24 }}>
       <h2 style={{ marginTop: 0 }}>Este computador é novo</h2>
       <p style={{ color: "#9ca3af", lineHeight: 1.6 }}>Antes de configurar o estabelecimento, confira a cópia guardada na nuvem{estado.sincronia?.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado deste computador para não sobrescrever a cópia antiga. Restaure a cópia escolhida ou confirme começar do zero; só depois o primeiro uso aparece.</p>

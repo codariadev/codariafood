@@ -2,7 +2,9 @@
 
 Data: 2026-12-29. Pacote: recuperação pós-atualização sem forçar
 fechamento (banner servidor sem resposta + F5 na tela sem conexão) e
-painel de pagamento do garçom cortado no celular (Mesa 10).
+painel de pagamento do garçom cortado no celular (Mesa 10) e primeiro uso
+pedindo nome do estabelecimento logo após restaurar a cópia completa
+(reserva), antes de reiniciar.
 
 ## Causas (5 Porquês resumido)
 
@@ -19,6 +21,18 @@ painel de pagamento do garçom cortado no celular (Mesa 10).
   numa faixa cortada no rodapé.
 
 ## Correções
+
+- Cópia na nuvem sem rolagem, no modelo aprovado: configuração à
+  esquerda, cópias à direita paginadas de 4 em 4, ações no rodapé.
+  Chave de acesso e senha mestre fora da operação normal: só aparecem
+  no Suporte Codaria, liberado conferindo a senha mestre no servidor
+  (sem senha mestre definida, o suporte abre para criar a primeira).
+
+- Restauração não pede primeiro uso: ao baixar a cópia completa
+  (reserva) ou restaurar das tabelas, o banco pendente já nasce com
+  `primeiro_uso_concluido=sim` (nome e configurações vêm da cópia) e,
+  enquanto a restauração espera o reinício, o estado avisa
+  `restauracao_pendente` e a tela não abre o Bem-vindo passo 1.
 
 - Servidor novo sobe pelo `codariafood.service` quando o serviço aponta
   para esta instalação (Restart=on-failure, fora do grupo do
@@ -51,7 +65,15 @@ painel de pagamento do garçom cortado no celular (Mesa 10).
   zerado).
 - `scripts/testar-config-interna.mjs`: 53 OK.
 - `scripts/testar-banco-novo.mjs`: OK.
-- Typecheck limpo; build de produção limpo (`npm run pacote`).
+- `scripts/testar-restauracao-troca-pc.mjs`: OK, incluindo estado
+  avisando restauração pendente antes de reiniciar (sem Bem-vindo) e,
+  depois, nome/configurações da cópia com primeiro uso concluído.
+- `scripts/testar-espelho-tabelas.mjs`: OK, restauração das tabelas e
+  snapshot reserva sem pedir primeiro uso de novo.
+- `scripts/testar-copia-nuvem-layout.mjs`: 9 verificações OK (sem
+  rolagem, 4 cópias por página, chave/senha só no suporte liberado).
+- Typecheck limpo; build de produção limpo (`npm run pacote`),
+  build 0.3.18-20261229190038-d07e0217, APK 1.0.7 dentro.
 
 ## Não provado nesta rodada
 

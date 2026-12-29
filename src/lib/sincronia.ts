@@ -447,6 +447,7 @@ export async function restaurarDaNuvem(usuarioId: number, chaveEscolhida = "") {
     sincronia_auto_ligada: configValor("sincronia_auto_ligada", ""),
     sincronia_restauracao_decisao: "decidido",
     sincronia_restauracao_de: "",
+    primeiro_uso_concluido: "sim",
   };
   const pendenteDb = new DatabaseSync(pendente);
   try {
@@ -535,6 +536,7 @@ export async function restaurarDasTabelas(usuarioId: number) {
     const gravar = pendenteDb.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
     gravar.run("sincronia_restauracao_decisao", "decidido");
     gravar.run("sincronia_restauracao_de", "");
+    gravar.run("primeiro_uso_concluido", "sim");
     const violacoes = pendenteDb.prepare("PRAGMA foreign_key_check").all() as any[];
     if (violacoes.length) throw new Error(`As tabelas guardadas estão incompletas (${violacoes.length} referência(s) sem a linha mãe, ex.: ${violacoes[0].table}); nada foi alterado. Aguarde a sincronia terminar ou use a cópia completa (reserva).`);
     pendenteDb.exec("COMMIT");

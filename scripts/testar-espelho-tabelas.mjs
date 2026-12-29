@@ -233,6 +233,7 @@ try {
   afirmar(mesa7B.estado === "aberta" && mesa7B.pedidos_abertos >= 1, "mesa 7 voltou aberta com pedido em andamento");
   afirmar(estadoB.pedidos.some((p) => p.mesa_numero === 7 && p.itens.length >= 1), "itens do pedido da mesa 7 voltaram");
   afirmar(estadoB.financeiro.recentes.length === 1, "pagamento voltou das tabelas");
+  afirmar(estadoB.config.primeiro_uso_concluido === "sim", "restauracao das tabelas nao pede primeiro uso de novo");
   await entrar(3222, "4321");
   afirmar(true, "garcom restaurado entra com o mesmo PIN, sem o dono redefinir");
   const envioB = await agir(3222, donoB, { acao: "sincronizar_agora" });
@@ -249,6 +250,7 @@ try {
   donoC = await entrar(3223, "1000");
   const estadoC = await estado(3223, donoC);
   afirmar(estadoC.usuarios.some((u) => u.nome === "Garçom Espelho"), "snapshot reserva continua restaurando a equipe");
+  afirmar(estadoC.config.primeiro_uso_concluido === "sim", "snapshot reserva nao pede primeiro uso de novo");
   await parar(caixaC);
 
   console.log("Espelho em tabelas aprovado: emissor incremental, mesa aberta restaurada, equipe completa com a mesma credencial e snapshot reserva funcionando");

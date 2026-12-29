@@ -131,6 +131,7 @@ try {
   const pcAntigo = await subir("pc-antigo", 3211);
   const donoAntigo = await entrar(3211);
   const estadoAntigo = await estado(3211, donoAntigo);
+  await agir(3211, donoAntigo, { acao: "salvar_config", config: { nome_estabelecimento: "Restaurante da copia", primeiro_uso_concluido: "nao", taxa_entrega_centavos: "700" } });
   await agir(3211, donoAntigo, { acao: "salvar_item", id: 0, categoria_id: estadoAntigo.categorias[0].id, nome: "Prato da copia escolhida", preco_centavos: 4321, opcionais: "", retiradas: "" });
   await vincular(3211, donoAntigo, "chave-pc-antigo", "mestre-pc-antigo");
   const envioAntigo = await agir(3211, donoAntigo, { acao: "sincronizar_agora" });
@@ -165,12 +166,16 @@ try {
   // Restaura a copia ESCOLHIDA (a antiga, nao a recente) e reinicia.
   const restauracao = await agir(3212, donoNovo, { acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: "mestre-pc-novo", copia_chave: chaveCopiaEscolhida });
   afirmar(restauracao.restauracao.chave === chaveCopiaEscolhida, "restauracao baixou a copia escolhida, nao a mais recente");
+  const estadoPendente = await estado(3212, donoNovo);
+  afirmar(estadoPendente.sincronia.restauracao_pendente === true, "antes de reiniciar, estado avisa restauracao pendente para nao abrir o primeiro uso");
   await parar(pcNovo);
   pcNovo = await subir("pc-novo", 3212);
   donoNovo = await entrar(3212);
   const estadoRestaurado = await estado(3212, donoNovo);
   afirmar(estadoRestaurado.itens.some((i) => i.nome === "Prato da copia escolhida") && !estadoRestaurado.itens.some((i) => i.nome === "Prato da copia recente"), "restauracao trouxe os dados da copia escolhida, sem o prato da copia recente");
   afirmar(!estadoRestaurado.sincronia.restauracao_disponivel, "depois de restaurar nao fica decisao pendente");
+  afirmar(estadoRestaurado.config.nome_estabelecimento === "Restaurante da copia" && estadoRestaurado.config.taxa_entrega_centavos === "700", "restauracao trouxe nome e configuracoes da copia");
+  afirmar(estadoRestaurado.config.primeiro_uso_concluido === "sim", "restauracao nao pede primeiro uso de novo");
   const envioRestaurado = await agir(3212, donoNovo, { acao: "sincronizar_agora" });
   afirmar(envioRestaurado.sincronia_resultado.estado === "sincronizado", "caixa restaurado volta a sincronizar");
   afirmar(envios.at(-1).chave === "chave-pc-novo", "sincronia usa a chave nova, nao a revogada que veio na copia");
