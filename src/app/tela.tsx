@@ -151,6 +151,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [mesaSelecionada, setMesaSelecionada] = useState<number | null>(null);
   const [pedidoSelecionado, setPedidoSelecionado] = useState<number | null>(null);
   const [numeroDigitado, setNumeroDigitado] = useState("");
+  const [checkoutGarcom, setCheckoutGarcom] = useState<any>(null);
   const [rascunho, setRascunho] = useState<any[]>([]);
   const [itemMontando, setItemMontando] = useState<any>(null);
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<number | null>(null);
@@ -324,10 +325,23 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|restaurar_tabelas_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
     return administrativa ? 30000 : 8000;
   }
-  async function carregar(): Promise<"ok" | "sem-sessao" | "indisponivel"> {
+  function registrarLogSessao(tipo: string, mensagem: string) {
+    fetch("/api/logs-garcom", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventos: [{ nivel: "aviso", tipo, mensagem, contexto: { papel: estadoRef.current?.usuario?.papel || "", rota } }] }) }).catch(() => { });
+  }
+  async function carregar(tentativa401 = 0): Promise<"ok" | "sem-sessao" | "indisponivel"> {
     try {
       const r = await fetch("/api/estado", { headers: cabecalhos(), signal: AbortSignal.timeout(8000) });
       if (r.status === 401) {
+        // Um 401 isolado nao desloga: servidor reiniciando, troca de
+        // instancia ou cookie de outra instalacao derrubava a sessao no
+        // meio das configuracoes/operacao. Reconfere algumas vezes e so
+        // pede senha se continuar 401; o ocorrido vai para os logs.
+        if (estadoRef.current && tentativa401 < 3) {
+          if (tentativa401 === 0) registrarLogSessao("sessao_401_reconferindo", "Servidor respondeu 401 com a sessao em uso; reconferindo antes de pedir senha de novo");
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          return carregar(tentativa401 + 1);
+        }
+        if (estadoRef.current) registrarLogSessao("sessao_caiu", "Sessao caiu de verdade: 401 confirmado apos reconferencias, pedindo senha de novo");
         setEstado(null);
         setSessaoConferida(true);
         return "sem-sessao";
@@ -757,6 +771,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       if (e.key === "Enter" && !numeroDigitado && papel === "cozinha") { silenciarSomCozinha(); return; }
       if (e.key !== "Enter" || !numeroDigitado) return;
       const numero = Number(numeroDigitado);
+      const atualAntes = estadoRef.current;
+      if (atualAntes && atualAntes.usuario.papel !== "cozinha") {
+        const mesaDigitada = atualAntes.mesas.find((m: any) => m.numero === numero);
+        if (!mesaDigitada || (mesaDigitada.tipo === "mesa" && mesaDigitada.area_ativa === 0)) {
+          setErro(mesaDigitada ? `${nomeComanda(numero, mesaDigitada.tipo)} é de área desligada` : `${nomeComanda(numero)} não existe`);
+          return;
+        }
+      }
       setNumeroDigitado("");
       const atual = estadoRef.current;
       if (!atual) return;
@@ -916,7 +938,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
 
   function abrirCheckoutPdv(numero: number) {
     setErro("");
-    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: "dinheiro", recebido: "", valorForma: "", parciais: [], pessoas: "1", avulsoNome: "", avulsoPreco: "" });
+    const mesa = estadoRef.current?.mesas.find((m: any) => m.numero === numero);
+    const formasGarcom = mesa?.estado === "checkout" && Array.isArray(mesa.checkout_formas) ? mesa.checkout_formas : [];
+    const dinheiroGarcom = formasGarcom.find((f: any) => f.forma === "dinheiro");
+    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: "dinheiro", recebido: "", valorForma: "", parciais: formasGarcom, pessoas: "1", avulsoNome: "", avulsoPreco: "", conferenciaGarcom: formasGarcom.length > 0, recebidoGarcom: dinheiroGarcom ? String((dinheiroGarcom.recebido_centavos ?? dinheiroGarcom.valor_centavos) / 100).replace(".", ",") : "" });
   }
   function fecharCheckoutPdv() {
     setCheckoutPdv(null);
@@ -951,6 +976,14 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         if (recebidoParte < valorForma) { setErro("Valor recebido menor que a parte em dinheiro"); return; }
       }
       parciais.push({ forma: checkoutPdv.forma, valor_centavos: valorForma, recebido_centavos: recebidoParte });
+    }
+    if (checkoutPdv.conferenciaGarcom) {
+      const indiceDinheiro = parciais.findIndex((parte: any) => parte.forma === "dinheiro");
+      if (indiceDinheiro >= 0) {
+        const recebidoGarcom = paraCentavos(checkoutPdv.recebidoGarcom);
+        if (recebidoGarcom === null) { setErro("Informe o valor em dinheiro que o garçom entregou no caixa"); return; }
+        parciais[indiceDinheiro] = { ...parciais[indiceDinheiro], recebido_centavos: recebidoGarcom };
+      }
     }
     const itensRecibo = [...pedidosDaMesa.flatMap((pedido: any) => pedido.itens.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))), ...checkoutPdv.itensAdicionados.map((i: any) => ({ nome: i.nome, quantidade: i.quantidade, preco_centavos: i.preco_centavos }))];
     const mesaRecibo = mesaAtual ? nomeMesa(mesaAtual) : nomeComanda(checkoutPdv.numero);
@@ -1085,6 +1118,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   }
 
   function fecharModalGarcom() {
+    setCheckoutGarcom(null);
     setMesaSelecionada(null);
     setRascunho([]);
     setItemMontando(null);
@@ -1161,13 +1195,58 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             <span className="modal-rascunho-valor"><strong>{reais(l.preco_centavos * l.quantidade)}</strong><button className="perigo" aria-label={`Excluir ${l.nome}`} onClick={() => setRascunho(rascunho.filter((_, i) => i !== indice))}>✕</button></span>
           </div>)}
         </div>}
+        {mesaAtual.estado === "aberta" && checkoutGarcom?.numero === mesaAtual.numero && (() => {
+          const parciais: any[] = checkoutGarcom.parciais || [];
+          const pago = parciais.reduce((t: number, parte: any) => t + parte.valor_centavos, 0);
+          const restante = totalMesa - pago;
+          const valorForma = checkoutGarcom.valorForma ? paraCentavos(checkoutGarcom.valorForma) : Math.max(0, restante);
+          const recebido = checkoutGarcom.recebido ? paraCentavos(checkoutGarcom.recebido) : null;
+          const troco = checkoutGarcom.forma === "dinheiro" && recebido !== null && valorForma !== null ? recebido - valorForma : null;
+          const adicionarParte = () => {
+            if (!valorForma || valorForma <= 0 || valorForma > restante) { setErro("Informe um valor válido, sem passar do restante"); return; }
+            if (checkoutGarcom.forma === "dinheiro" && (recebido === null || recebido < valorForma)) { setErro("Informe o valor recebido em dinheiro, sem faltar"); return; }
+            setErro("");
+            setCheckoutGarcom({ ...checkoutGarcom, valorForma: "", recebido: "", parciais: [...parciais, { forma: checkoutGarcom.forma, valor_centavos: valorForma, recebido_centavos: checkoutGarcom.forma === "dinheiro" ? recebido : null }] });
+          };
+          const confirmar = async () => {
+            const formas = [...parciais];
+            if (restante > 0) {
+              if (!valorForma || valorForma !== restante) { setErro(`Ainda faltam ${reais(restante - (valorForma || 0))}: adicione esta parte e complete com outra forma`); return; }
+              if (checkoutGarcom.forma === "dinheiro" && (recebido === null || recebido < valorForma)) { setErro("Informe o valor recebido em dinheiro, sem faltar"); return; }
+              formas.push({ forma: checkoutGarcom.forma, valor_centavos: valorForma, recebido_centavos: checkoutGarcom.forma === "dinheiro" ? recebido : null });
+            }
+            const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero, formas }, garcomFechaMesa ? `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa conferir` : `Pagamento recebido na mesa; o caixa confere e fecha ${estaComanda(mesaAtual.tipo)} depois`, garcomFechaMesa ? `Quem está fechando ${estaComanda(mesaAtual.tipo)}?` : `Quem recebeu o pagamento ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)}?`);
+            if (dados) fecharModalGarcom();
+          };
+          return <div className="modal-pedidos" style={{ display: "grid", gap: 10 }}>
+            <strong style={{ fontSize: 19 }}>Pagamento · total {reais(totalMesa)}{restante !== totalMesa ? ` · restante ${reais(Math.max(0, restante))}` : ""}</strong>
+            {parciais.map((parte: any, indice: number) => <div key={indice} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span><strong>{{ dinheiro: "Dinheiro", cartao_credito: "Crédito", cartao_debito: "Débito", pix: "Pix" }[parte.forma as string] || parte.forma}</strong> · {reais(parte.valor_centavos)}{parte.forma === "dinheiro" && parte.recebido_centavos > parte.valor_centavos ? ` · troco ${reais(parte.recebido_centavos - parte.valor_centavos)}` : ""}</span>
+              <button className="perigo" aria-label="Remover parte" onClick={() => setCheckoutGarcom({ ...checkoutGarcom, parciais: parciais.filter((_: any, i: number) => i !== indice) })}>✕</button>
+            </div>)}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {[["dinheiro", "Dinheiro"], ["cartao_credito", "Crédito"], ["cartao_debito", "Débito"], ["pix", "Pix"]].map(([valor, nome]) => <button key={valor} className={checkoutGarcom.forma === valor ? "" : "secundario"} style={{ flex: 1, minHeight: 48 }} onClick={() => setCheckoutGarcom({ ...checkoutGarcom, forma: valor })}>{nome}</button>)}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <label>Valor nesta forma<input inputMode="decimal" placeholder={reais(Math.max(0, restante)).replace("R$", "").trim()} value={checkoutGarcom.valorForma} onChange={(e) => setCheckoutGarcom({ ...checkoutGarcom, valorForma: e.target.value })} /></label>
+              {checkoutGarcom.forma === "dinheiro" && <label>Recebido em dinheiro<input inputMode="decimal" placeholder="0,00" value={checkoutGarcom.recebido} onChange={(e) => setCheckoutGarcom({ ...checkoutGarcom, recebido: e.target.value })} /></label>}
+            </div>
+            {checkoutGarcom.forma === "dinheiro" && <p style={{ margin: 0, fontWeight: 800, color: troco !== null && troco >= 0 ? "#6ee7b7" : "#fca5a5" }}>{troco === null ? "Informe o valor recebido" : troco >= 0 ? `Troco: ${reais(troco)}` : `Faltam ${reais(-troco)}`}</p>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button className="secundario" style={{ flex: 1, minHeight: 48 }} onClick={adicionarParte}>Adicionar parte</button>
+              <button className="sucesso" style={{ flex: 2, minHeight: 48 }} onClick={confirmar}>{garcomFechaMesa ? "Confirmar checkout" : "Confirmar recebimento"} · {reais(totalMesa)}</button>
+              <button className="secundario" style={{ minHeight: 48 }} onClick={() => setCheckoutGarcom(null)}>Voltar</button>
+            </div>
+            <small style={{ color: "#9ca3af" }}>O caixa só confere: sem dinheiro, confere e confirma; com dinheiro, informa o valor entregue pelo garçom e confirma o troco ou a diferença.</small>
+          </div>;
+        })()}
         <footer className="modal-rodape">
           {mesaAtual.estado === "aberta" && <>
             <button className="sucesso modal-confirmar" disabled={rascunho.length === 0} onClick={async () => {
               const dados = await confirmarPedido(mesaAtual.numero, rascunho);
               if (dados) fecharModalGarcom();
             }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
-            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, garcomFechaMesa ? `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa` : `Pagamento recebido na mesa; o caixa fecha ${estaComanda(mesaAtual.tipo)} depois`, garcomFechaMesa ? `Quem está fechando ${estaComanda(mesaAtual.tipo)}?` : `Quem recebeu o pagamento ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{garcomFechaMesa ? "Checkout" : "Receber na mesa"}</button> : <span className="modal-rodape-nota">Checkout no caixa</span>}
+            {pedidosDaMesa.length === 0 && totalMesa === 0 ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero, formas: [] }, `${nomeMesa(mesaAtual)} fechada sem itens; voltou a ficar livre`, `Quem está fechando ${estaComanda(mesaAtual.tipo)} sem itens?`); if (dados) fecharModalGarcom(); }}>Fechar mesa sem itens</button> : garcomPodeCheckout ? <button className="secundario" onClick={() => setCheckoutGarcom(checkoutGarcom?.numero === mesaAtual.numero ? null : { numero: mesaAtual.numero, forma: "dinheiro", valorForma: "", recebido: "", parciais: [] })}>{garcomFechaMesa ? "Checkout" : "Receber na mesa"}</button> : <span className="modal-rodape-nota">Checkout no caixa</span>}
           </>}
           {mesaAtual.estado === "checkout" && <span style={{ color: "#ffedd5", background: "#431407", border: "2px solid #ea580c", borderRadius: 12, padding: "8px 12px", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando o caixa fechar</span>}
           {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await acaoGarcom({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual), `Quem liberou ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{liberarBotao(mesaAtual.tipo)}</button>}
@@ -1205,7 +1284,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       const areaInterna = estado.areas.find((a: any) => a.nome === "Interna");
       const areaExterna = estado.areas.find((a: any) => a.nome === "Externa");
       if (areaInterna) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: Math.max(1, internas), ativa: internas > 0 }, internas > 0 ? "Mesas internas configuradas" : "Área interna desligada"); if (!dados) return; }
-      if (areaExterna) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: Math.max(1, externas), ativa: externas > 0 }, externas > 0 ? "Mesas externas configuradas" : "Área externa desligada"); if (!dados) return; }
+      if (areaExterna) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: externas, ativa: externas > 0 }, externas > 0 ? "Mesas externas configuradas" : "Área externa desligada"); if (!dados) return; }
       const concluido = await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Mesas configuradas");
       if (!concluido) return;
       setPrimeiroUsoPasso(2);
@@ -1410,13 +1489,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             </div>
           </section>}
 
-          {numeroDigitado && <div style={{ position: "fixed", inset: 0, background: "rgba(3,7,18,.72)", display: "grid", placeItems: "center", zIndex: 50, pointerEvents: "none" }}>
-            <div className="cartao" style={{ textAlign: "center", padding: "34px 54px" }}>
-              <div style={{ color: "#9ca3af", fontWeight: 700 }}>{cozinha ? "Pedido" : "Mesa"}</div>
-              <div style={{ fontSize: 96, fontWeight: 800, lineHeight: 1.1 }}>{numeroDigitado}</div>
-              <div style={{ color: "#9ca3af" }}>Enter para abrir · Esc para cancelar</div>
+          {numeroDigitado && (() => {
+            const numero = Number(numeroDigitado);
+            const mesaDigitada = cozinha ? null : estado.mesas.find((m: any) => m.numero === numero);
+            const inexistente = !cozinha && (!mesaDigitada || (mesaDigitada.tipo === "mesa" && mesaDigitada.area_ativa === 0));
+            return <div style={{ position: "fixed", inset: 0, background: "rgba(3,7,18,.72)", display: "grid", placeItems: "center", zIndex: 50, pointerEvents: "none" }}>
+            <div className="cartao" style={{ textAlign: "center", padding: "34px 54px", border: inexistente ? "3px solid #ef4444" : undefined, background: inexistente ? "#450a0a" : undefined }}>
+              <div style={{ color: inexistente ? "#fca5a5" : "#9ca3af", fontWeight: 700 }}>{cozinha ? "Pedido" : "Mesa"}</div>
+              <div style={{ fontSize: 96, fontWeight: 800, lineHeight: 1.1, color: inexistente ? "#ef4444" : undefined }}>{numeroDigitado}</div>
+              <div style={{ color: inexistente ? "#fca5a5" : "#9ca3af", fontWeight: inexistente ? 800 : undefined }}>{inexistente ? (mesaDigitada ? "Área desligada · Enter não abre · Esc para cancelar" : "Mesa não existe · Enter não abre · Esc para cancelar") : "Enter para abrir · Esc para cancelar"}</div>
             </div>
-          </div>}
+          </div>;
+          })()}
 
           {cozinha ? <TelaCozinha ctx={ctx} /> : garcom ? <TelaGarcom ctx={ctx} /> : <TelaDono ctx={ctx} />}
           {checkoutPdv && mesaAtual && checkoutPdv.numero === mesaAtual.numero && <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label={`Checkout de ${nomeMesa(mesaAtual)}`} onClick={fecharCheckoutPdv}>
@@ -1494,6 +1578,17 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                     <label className="checkout-campo">Desconto em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.desconto} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, desconto: e.target.value })} /></label>
                     <label className="checkout-campo">Acréscimo em reais<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.acrescimo} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, acrescimo: e.target.value })} /></label>
                   </div>
+                  {checkoutPdv.conferenciaGarcom && (() => {
+                    const dinheiro = parciaisCheckout.find((parte: any) => parte.forma === "dinheiro");
+                    const recebidoGarcom = paraCentavos(checkoutPdv.recebidoGarcom);
+                    const diferenca = dinheiro && recebidoGarcom !== null ? recebidoGarcom - dinheiro.valor_centavos : null;
+                    return <div role="alert" style={{ color: "#ffedd5", background: "#431407", border: "1px solid rgba(249,115,22,.6)", borderRadius: 12, padding: "10px 12px", marginBottom: 10 }}>
+                      <strong>Conferência do recebimento do garçom{mesaAtual.checkout_por_nome ? ` (${mesaAtual.checkout_por_nome})` : ""}:</strong> {parciaisCheckout.map((parte: any) => `${{ dinheiro: "Dinheiro", cartao: "Cartão", cartao_credito: "Crédito", cartao_debito: "Débito", pix: "Pix" }[parte.forma as string] || parte.forma} ${reais(parte.valor_centavos)}`).join(" · ")}.
+                      {dinheiro ? <span> Confira o dinheiro entregue, informe o valor recebido e confirme.</span> : <span> Sem dinheiro: só confira e confirme.</span>}
+                      {dinheiro && <label className="checkout-campo" style={{ marginTop: 8 }}>Valor em dinheiro recebido do garçom<input inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebidoGarcom} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebidoGarcom: e.target.value })} /></label>}
+                      {dinheiro && <p style={{ margin: "8px 0 0", fontWeight: 800, color: diferenca === null ? "#fca5a5" : diferenca >= 0 ? "#6ee7b7" : "#fca5a5" }}>{diferenca === null ? "Informe o valor recebido do garçom" : diferenca > 0 ? `Troco/sobra: ${reais(diferenca)}` : diferenca < 0 ? `Diferença: faltam ${reais(-diferenca)} do dinheiro do garçom` : "Dinheiro confere, sem diferença"}</p>}
+                    </div>;
+                  })()}
                   <h3 className="checkout-titulo">Pagamento{parciaisCheckout.length > 0 ? ` · restante ${reais(Math.max(0, restanteCheckout))}` : ""}</h3>
                   {parciaisCheckout.length > 0 && <div className="checkout-parciais">
                     {parciaisCheckout.map((parte: any, indice: number) => <div key={indice} className="checkout-linha" style={{ padding: "5px 10px", fontSize: 14 }}>

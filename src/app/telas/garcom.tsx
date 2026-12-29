@@ -15,7 +15,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             <h2 style={{ marginTop: 0 }}>{garcom ? "Comandas abertas" : "Mesas"}</h2>
             {garcom && <p style={{ color: "#9ca3af" }}>Na correria, aqui aparecem todas as comandas abertas: mesas, balcão e entregas, incluindo checkout e aguardando limpeza ou liberação, indiferente de quem abriu.</p>}
             {mesasVisiveis.length === 0 && <p>Nenhuma comanda aberta no momento.</p>}
-            {estado.areas.map((area: any) => {
+            {estado.areas.filter((area: any) => area.ativa !== 0).map((area: any) => {
               const mesas = mesasVisiveis.filter((m: any) => m.area_id === area.id);
               if (!mesas.length) return null;
               return <div key={area.id} style={{ marginTop: 18 }}>
@@ -35,7 +35,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             {garcom && <details style={{ marginTop: 22 }}>
               <summary style={{ cursor: "pointer", fontSize: 21, fontWeight: 800, color: "#a78bfa" }}>Abrir mesa</summary>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(132px,1fr))", gap: 10, marginTop: 14 }}>
-                {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo !== "balcao" && m.tipo !== "entrega").map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`, "Quem está abrindo esta mesa?"); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
+                {estado.mesas.filter((m: any) => m.estado === "livre" && m.tipo === "mesa" && m.area_ativa !== 0).map((mesa: any) => <button key={mesa.id} className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "abrir_mesa", numero: mesa.numero }, `Mesa ${mesa.numero} aberta`, "Quem está abrindo esta mesa?"); if (dados) setMesaSelecionada(mesa.numero); }} style={{ minHeight: 104, fontSize: 19 }}>Mesa {mesa.numero}<br /><small>{mesa.area}</small></button>)}
               </div>
             </details>}
           </section>

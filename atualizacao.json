@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.16",
-  "build_id": "0.3.16-20261229181245-cc9be26d",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1158147907032607/1a8igk0yc5fq20fmxx045nn0/codariafood-0.3.16.tar.gz",
-  "sha256": "80abac03b7b8cbf508177acfd92d635ccb95a17bbfa14f2cef6ba4988fb96a15",
-  "notas": "Pacote completo autossuficiente corrigido: a 0.3.15 saiu sem node_modules/next (Cannot find module 'next'); a 0.3.16 leva o servidor compilado e as dependencias dentro do pacote, com conferencia na geracao e recusa de pacote incompleto no atualizador e nos instaladores. Na abertura do caixa, antes de qualquer tela, procura atualizacao: havendo, baixa e aplica antes de abrir, e o primeiro inicio pos-atualizacao envia os logs; sem atualizacao ou sem internet, abre direto. Atualizacao surgindo com o sistema aberto nao baixa na hora: agenda para o proximo inicio e avisa que aplica na proxima abertura. Partes do pagamento visiveis no checkout e sincronia das pendencias antes de atualizar pelo botao. App do garcom 1.0.7 dentro do pacote."
+  "versao": "0.3.17",
+  "build_id": "0.3.17-20261229184335-2cb6561b",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1757657489107830/83xe47a9ycaqx16n5z817rr7/codariafood-0.3.17.tar.gz",
+  "sha256": "7f900aa70ea3c5e61fd32d5838a1b3a133ba0f09e111e2f933c6c335630c46ce",
+  "notas": "Mesa sem itens fecha e volta livre no caixa e no garcom, sem pagamento. Sessao nao cai por um 401 isolado: a tela reconfere antes de pedir senha e registra o ocorrido nos logs. Area com quantidade 0 nao gera mesa (sem mesa fantasma 21), area desligada nao aparece no garcom e caixa/garcom contam as mesmas mesas. Numero de mesa inexistente digitado no caixa fica vermelho e Enter nao abre. Pagamento pelo garcom igual ao PDV (dinheiro, credito, debito, Pix, partes e troco); o caixa so confere: sem dinheiro confere e confirma, com dinheiro informa o valor entregue pelo garcom e confirma com troco ou diferenca registrada. App do garcom 1.0.7 dentro do pacote."
 }
