@@ -951,13 +951,13 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     return <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={nomeMesa(mesaAtual)} onClick={fecharModalGarcom}>
       <section className="modal-garcom" onClick={(e) => e.stopPropagation()}>
         <header className="modal-cabecalho">
-          <div>
+          <div className="modal-cabecalho-titulo">
             <strong style={{ fontSize: 26 }}>{nomeMesa(mesaAtual)}</strong>
             {mesaAtual.tipo === "mesa" && <span style={{ color: "#9ca3af", marginLeft: 8 }}>{mesaAtual.area}</span>}
             <div style={{ color: "#a78bfa", fontWeight: 800 }}>{mesaAtual.estado === "aberta" ? rotuloTipo(mesaAtual).total : "Total do checkout"}: {reais(totalMesa)}</div>
             <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, marginTop: 6 }}>{estadoNome(mesaAtual.estado, mesaAtual.tipo)}</span>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div className="modal-cabecalho-acoes">
             <button className="secundario" onClick={() => mostrarComanda(mesaAtual.numero)}>QR comanda</button>
             <button className="secundario modal-fechar" aria-label="Fechar" onClick={fecharModalGarcom}>✕</button>
           </div>
@@ -1022,7 +1022,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               const dados = await confirmarPedido(mesaAtual.numero, rascunho);
               if (dados) fecharModalGarcom();
             }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
-            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa`, `Quem está fechando ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span style={{ color: "#9ca3af", fontWeight: 700, alignSelf: "center" }}>Checkout no caixa</span>}
+            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa`, `Quem está fechando ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span className="modal-rodape-nota">Checkout no caixa</span>}
           </>}
           {mesaAtual.estado === "checkout" && <span style={{ color: "#fdba74", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando confirmação do caixa</span>}
           {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await acaoGarcom({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual), `Quem liberou ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{liberarBotao(mesaAtual.tipo)}</button>}
@@ -1210,10 +1210,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                   : "Pedidos lançados agora ficam guardados neste aparelho e a cozinha ainda não recebeu. Continue atendendo: quando o Wi-Fi voltar, sincroniza sozinho, sem duplicar."}
             </p>
           </section>}
-          {(dono || papel === "recepcionista") && (estado.pedidos_conflito?.length ?? 0) > 0 && <section className="cartao" role="alert" style={{ marginBottom: 12, flex: "0 1 auto", maxHeight: "34dvh", overflowY: "auto", borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.10)" }}>
+          {(dono || papel === "recepcionista") && (estado.pedidos_conflito?.length ?? 0) > 0 && <section className="cartao conflito-offline" role="alert" style={{ borderColor: "rgba(248,113,113,.8)", background: "rgba(248,113,113,.10)" }}>
             <h2 style={{ margin: "0 0 8px", color: "#fca5a5", fontSize: 22 }}>⚠️ {estado.pedidos_conflito.length} pedido(s) offline para decisão do caixa</h2>
             <p style={{ color: "#fecaca", margin: "0 0 12px", fontWeight: 700 }}>Chegaram da fila offline do garçom, mas a comanda mudou no meio-tempo. A cozinha ainda não recebeu. Aprove para lançar (reabre a comanda se precisar) ou descarte com registro.</p>
-            <div style={{ display: "grid", gap: 10 }}>
+            <div className="conflito-offline-lista">
               {estado.pedidos_conflito.map((conflito: any) => <div key={conflito.id} style={{ background: "#1e293b", borderRadius: 14, padding: 14 }}>
                 <strong>{nomeComanda(conflito.mesa_numero)} · lançado às {hora(conflito.feito_em)}{conflito.garcom_nome ? ` por ${conflito.garcom_nome}` : ""}</strong>
                 <div style={{ color: "#d1d5db", marginTop: 6 }}>{(conflito.itens || []).map((linha: any) => `${linha.quantidade}× ${linha.nome}`).join(" · ")}</div>
