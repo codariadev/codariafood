@@ -25,7 +25,7 @@ export function iniciarAnuncioCaixa({ id, nome, porta = 3100, versao = "", regis
   let fechado = false;
   const errosRegistrados = new Set();
 
-  function anunciar(destinoUnico = "") {
+  function anunciar(destinoUnico = "", portaDestino = PORTA_DESCOBERTA) {
     if (!pronto || fechado) return;
     const mensagem = Buffer.from(JSON.stringify({
       marca: MARCA_DESCOBERTA,
@@ -36,7 +36,7 @@ export function iniciarAnuncioCaixa({ id, nome, porta = 3100, versao = "", regis
     }));
     const destinos = destinoUnico ? [destinoUnico] : destinosBroadcast();
     for (const destino of destinos) {
-      socket.send(mensagem, PORTA_DESCOBERTA, destino, (erro) => {
+      socket.send(mensagem, destinoUnico ? portaDestino : PORTA_DESCOBERTA, destino, (erro) => {
         if (erro && !errosRegistrados.has(destino)) { errosRegistrados.add(destino); registrar(`Descoberta: nao consegui anunciar em ${destino}: ${erro.message}`); }
       });
     }
@@ -46,7 +46,7 @@ export function iniciarAnuncioCaixa({ id, nome, porta = 3100, versao = "", regis
   socket.on("message", (mensagem, origem) => {
     try {
       const pedido = JSON.parse(mensagem.toString("utf8"));
-      if (pedido?.marca === "codariafood-procura-v1") anunciar(origem.address);
+      if (pedido?.marca === "codariafood-procura-v1") anunciar(origem.address, origem.port);
     } catch {
       // Pacotes de outros programas na mesma porta nao interessam.
     }

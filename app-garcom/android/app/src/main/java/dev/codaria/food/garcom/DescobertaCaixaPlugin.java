@@ -68,15 +68,25 @@ public class DescobertaCaixaPlugin extends Plugin {
                 Context contexto = getContext().getApplicationContext();
                 WifiManager wifi = (WifiManager) contexto.getSystemService(Context.WIFI_SERVICE);
                 if (wifi != null) {
-                    trava = wifi.createMulticastLock("codariafood-descoberta");
-                    trava.setReferenceCounted(false);
-                    trava.acquire();
+                    try {
+                        trava = wifi.createMulticastLock("codariafood-descoberta");
+                        trava.setReferenceCounted(false);
+                        trava.acquire();
+                    } catch (Exception e) {
+                        trava = null;
+                        if (erroDiagnostico.isEmpty()) erroDiagnostico = "multicast: " + e.getMessage();
+                    }
                 }
 
                 socket = new DatagramSocket(null);
                 socket.setReuseAddress(true);
                 socket.setBroadcast(true);
-                socket.bind(new InetSocketAddress(PORTA_DESCOBERTA));
+                try {
+                    socket.bind(new InetSocketAddress(PORTA_DESCOBERTA));
+                } catch (Exception e) {
+                    socket.bind(new InetSocketAddress(0));
+                    if (erroDiagnostico.isEmpty()) erroDiagnostico = "bind3101: " + e.getMessage();
+                }
 
                 byte[] pedido = "{\"marca\":\"codariafood-procura-v1\"}".getBytes(StandardCharsets.UTF_8);
                 List<InetAddress> destinos = destinosBroadcast(wifi);
