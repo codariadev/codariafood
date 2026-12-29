@@ -230,7 +230,19 @@ $Atalho.TargetPath = $NodeBin
 $Atalho.Arguments = "`"$Raiz\scripts\abrir.mjs`" --tela-cheia"
 $Atalho.WorkingDirectory = $Raiz
 $Atalho.Description = "Abrir o CodariaFood direto em http://localhost:3100 em tela cheia. Esc sai da tela cheia."
+$Icone = Join-Path $Raiz "public\icon.ico"
+if (Test-Path $Icone) { $Atalho.IconLocation = "$Icone,0" }
 $Atalho.Save()
+try {
+  $MenuIniciar = [System.Environment]::GetFolderPath("Programs")
+  $AtalhoMenu = $Shell.CreateShortcut((Join-Path $MenuIniciar "CodariaFood.lnk"))
+  $AtalhoMenu.TargetPath = $NodeBin
+  $AtalhoMenu.Arguments = "`"$Raiz\scripts\abrir.mjs`" --tela-cheia"
+  $AtalhoMenu.WorkingDirectory = $Raiz
+  $AtalhoMenu.Description = $Atalho.Description
+  if (Test-Path $Icone) { $AtalhoMenu.IconLocation = "$Icone,0" }
+  $AtalhoMenu.Save()
+} catch { }
 
 try {
   New-Item -Path "HKCU:\Software\CodariaFood" -Force | Out-Null

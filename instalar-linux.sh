@@ -107,7 +107,8 @@ liberar_firewall() {
 liberar_firewall
 
 NODE_BIN="$(command -v node)"
-mkdir -p "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/Desktop" 2>/dev/null || true
+mkdir -p "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/512x512/apps" "$HOME/Desktop" 2>/dev/null || true
+cp "$RAIZ/public/icon.png" "$HOME/.local/share/icons/hicolor/512x512/apps/codariafood.png" 2>/dev/null || true
 
 cat > "$HOME/.config/systemd/user/codariafood.service" <<UNIT
 [Unit]
@@ -153,7 +154,7 @@ Name=CodariaFood
 Comment=Abrir direto em http://localhost:3100 em tela cheia. Esc sai da tela cheia.
 Exec=$NODE_BIN $RAIZ/scripts/abrir.mjs --tela-cheia
 Path=$RAIZ
-Icon=$RAIZ/public/icon.svg
+Icon=$RAIZ/public/icon.png
 Terminal=false
 Categories=Office;
 DESKTOP
