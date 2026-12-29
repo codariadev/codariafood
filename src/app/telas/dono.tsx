@@ -78,13 +78,20 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [atualizando, setAtualizando] = useState(false);
   const [atualizandoDesde, setAtualizandoDesde] = useState(0);
   const [confirmarOperacao, setConfirmarOperacao] = useState<any>(null);
-  async function pedirAtualizacao(confirmouOperacaoAberta: boolean) {
+  const [confirmarSincronia, setConfirmarSincronia] = useState<any>(null);
+  async function pedirAtualizacao(confirmouOperacaoAberta: boolean, confirmouSemSincronizar = false) {
     setConfirmarOperacao(null);
+    setConfirmarSincronia(null);
     setAtualizandoDesde(Date.now());
     setAtualizando(true);
     try {
-      const r = await fetch("/api/atualizacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmou_operacao_aberta: confirmouOperacaoAberta }) });
+      const r = await fetch("/api/atualizacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmou_operacao_aberta: confirmouOperacaoAberta, confirmou_sem_sincronizar: confirmouSemSincronizar }) });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 409 && d.precisa_sincronizar) {
+        setAtualizando(false);
+        setConfirmarSincronia(d);
+        return;
+      }
       if (r.status === 409 && d.precisa_confirmar) {
         setAtualizando(false);
         setConfirmarOperacao(d);
@@ -524,16 +531,25 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button className="secundario" onClick={() => setConfirmarOperacao(null)}>Agora não</button>
           </div>
         </section>}
-        {!atualizando && !confirmarOperacao && atualizacao?.disponivel && atualizacao?.status?.estado !== "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
+        {!atualizando && confirmarSincronia && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>
+          <strong style={{ fontSize: 18 }}>Sincronizar antes de atualizar?</strong>
+          <p style={{ color: "#fde68a", margin: "6px 0", lineHeight: 1.6 }}>{confirmarSincronia.detalhe}</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button onClick={() => pedirAtualizacao(true)}>Sincronizar e atualizar</button>
+            <button className="secundario" onClick={() => pedirAtualizacao(true, true)}>Atualizar mesmo assim</button>
+            <button className="secundario" onClick={() => setConfirmarSincronia(null)}>Agora não</button>
+          </div>
+        </section>}
+        {!atualizando && !confirmarOperacao && !confirmarSincronia && atualizacao?.disponivel && atualizacao?.status?.estado !== "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
           <strong style={{ fontSize: 18 }}>Atualização a caminho: versão {atualizacao.versao_nova}</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{atualizacao.status?.estado === "pronta" ? atualizacao.status.detalhe : `Ela baixa em segundo plano e entra sozinha ao encerrar e reabrir pelo atalho. Se preferir antecipar, toque no botão${atualizacao.operacao?.aberta ? ": como há mesa/pedido aberto, o sistema pede uma confirmação e guarda tudo antes de trocar" : ""}.`}</p>
           <button onClick={() => pedirAtualizacao(false)}>Atualizar agora</button>
         </section>}
         {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>
           <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar, sem pedir login de novo.</p>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Verificando a sincronização, sincronizando pendências e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar, sem pedir login de novo.</p>
         </section>}
-        {!atualizando && !confirmarOperacao && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #dc2626", background: "#450a0a", color: "#fee2e2" }}>
+        {!atualizando && !confirmarOperacao && !confirmarSincronia && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #dc2626", background: "#450a0a", color: "#fee2e2" }}>
           <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
           <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{atualizacao.status.detalhe}</p>
           {atualizacao.status.detalhe_tecnico && <p style={{ color: "#9ca3af", margin: "6px 0", fontSize: 13 }}>Motivo registrado: {atualizacao.status.detalhe_tecnico} Detalhes em data/codariafood.log neste caixa.</p>}

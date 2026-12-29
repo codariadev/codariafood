@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { db, usuarioDaRequisicao } from "@/lib/db";
-import { buildAtual, versaoAtual } from "@/lib/sincronia";
+import { buildAtual, sincronizarAntesDeAtualizar, versaoAtual } from "@/lib/sincronia";
 import { registrarLogRemoto } from "@/lib/logs-remotos";
 
 const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
@@ -145,6 +145,20 @@ export async function POST(req: NextRequest) {
       precisa_confirmar: true,
       operacao,
       detalhe: `Há ${textoOperacao(operacao)}. A atualização troca só o código: mesas, pedidos e login ficam guardados no banco deste caixa, com cópia de segurança antes da troca. O sistema fica fora do ar por cerca de 1 minuto. Confirme para atualizar mesmo assim, ou ela entra sozinha ao encerrar e reabrir pelo atalho.`,
+    }, { status: 409 });
+  }
+  // Gatilho: sincroniza pendencias antes de trocar o codigo. Se nao
+  // conseguir (sem internet, por exemplo), segura a atualizacao e o dono
+  // decide: tentar de novo ou atualizar mesmo assim, sem perder o local.
+  const confirmouSemSincronizar = corpo?.confirmou_sem_sincronizar === true;
+  const sincronia = await sincronizarAntesDeAtualizar().catch((erro) => ({ estado: "aguardando_internet", pendentes_antes: 0, pendentes: 1, sincronizado: false, sem_destino: false, erro: erro instanceof Error ? erro.message : "Falha ao sincronizar" }));
+  if (!sincronia.sincronizado && !sincronia.sem_destino && sincronia.pendentes > 0 && !confirmouSemSincronizar) {
+    return NextResponse.json({
+      aguardando: true,
+      precisa_sincronizar: true,
+      sincronia,
+      operacao,
+      detalhe: `Antes de atualizar, tentei sincronizar e ainda há ${sincronia.pendentes} item(ns) pendente(s) para a nuvem${sincronia.erro ? ` (${sincronia.erro})` : ""}. Confira a internet e toque em Sincronizar e atualizar, ou atualize mesmo assim: os dados deste caixa ficam guardados e a sincronia continua depois da atualização.`,
     }, { status: 409 });
   }
   const { raiz, dados } = pastas();

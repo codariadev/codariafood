@@ -351,6 +351,32 @@ export async function sincronizarAgora(forcar = false) {
     sincronizando = false;
   }
 }
+// Gatilho do Atualizar: antes de trocar o codigo, verifica a fila e
+// sincroniza o que estiver pendente (eventos, snapshot e espelho em
+// tabelas), para a versao nova voltar de onde parou com a nuvem em dia.
+// Sem sincronia ativa/vinculo nao ha para onde enviar: nao trava a
+// atualizacao, os dados locais ficam guardados no caixa de qualquer forma.
+export async function sincronizarAntesDeAtualizar() {
+  const pendentesNaFila = () => (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n;
+  const antes = pendentesNaFila();
+  let resultado: any = await sincronizarAgora();
+  // sincronizarAgora enfileira o que mudou e envia; lote cheio do espelho
+  // ou sincronia ja em andamento pede mais uma rodada para drenar.
+  for (let rodada = 0; rodada < 4 && resultado.pendentes > 0 && resultado.estado !== "desligada" && resultado.estado !== "erro"; rodada++) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    resultado = await sincronizarAgora();
+  }
+  const pendentes = pendentesNaFila();
+  const semDestino = resultado.estado === "desligada" || resultado.estado === "erro" || resultado.estado === "restauracao_disponivel";
+  return {
+    estado: resultado.estado,
+    pendentes_antes: antes,
+    pendentes,
+    sincronizado: pendentes === 0 && !semDestino,
+    sem_destino: semDestino,
+    erro: resultado.erro || "",
+  };
+}
 export function comecarDoZeroNaNuvem(usuarioId: number) {
   gravarConfig("sincronia_restauracao_decisao", "decidido");
   gravarConfig("sincronia_restauracao_de", "");
