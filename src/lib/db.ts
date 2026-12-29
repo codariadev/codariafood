@@ -54,6 +54,7 @@ adicionarColuna("pedidos", "cliente_uuid", "TEXT");
 adicionarColuna("pedidos", "origem", "TEXT NOT NULL DEFAULT ''");
 adicionarColuna("mesas", "aguardando_pagamento_pdv", "INTEGER NOT NULL DEFAULT 0");
 adicionarColuna("mesas", "chamado_garcom_em", "TEXT");
+adicionarColuna("mesas", "checkout_formas_json", "TEXT NOT NULL DEFAULT '[]'");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS pedidos_cliente_uuid ON pedidos(cliente_uuid) WHERE cliente_uuid IS NOT NULL");
 const colunasPagamentos = new Set((db.prepare("PRAGMA table_info(pagamentos)").all() as { name: string }[]).map((c) => c.name));
 adicionarColuna("pagamentos", "turno_id", "INTEGER REFERENCES turnos_caixa(id)");
@@ -511,6 +512,8 @@ export function estado(usuario: Usuario) {
     mesa.total_centavos = mesa.checkout_total_centavos ?? daMesa.reduce((soma, p) => soma + p.total_centavos, 0) + (mesa.estado === 'livre' ? 0 : (mesa.taxa_entrega_centavos || 0) + mesa.couvert_total_centavos);
     mesa.pedidos_abertos = daMesa.filter((p) => p.estado !== "entregue").length;
     mesa.pedidos_prontos = daMesa.filter((p) => p.estado === "finalizado").length;
+    try { mesa.checkout_formas = JSON.parse(mesa.checkout_formas_json || "[]"); } catch { mesa.checkout_formas = []; }
+    delete mesa.checkout_formas_json;
   }
   const categorias = db.prepare("SELECT * FROM categorias ORDER BY ordem,nome").all();
   const itens = db.prepare("SELECT * FROM itens WHERE ativo=1 ORDER BY nome").all();

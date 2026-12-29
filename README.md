@@ -298,6 +298,13 @@ A versão nova baixa em segundo plano e fica pronta sem interromper o serviço. 
 
 No computador, todos os botões do menu lateral (Operação, Financeiro, Relatórios, Cardápio, Equipe e Configurações) têm a mesma largura e altura, ocupando toda a largura do menu; o botão da seção aberta aparece destacado no mesmo tamanho dos demais.
 
+## Mesa sem itens, sessão, número digitado e pagamento do garçom (0.3.17)
+
+- **Fechar mesa sem itens:** mesa aberta sem pedidos e sem total tem o botão **Fechar mesa sem itens** no caixa e no garçom; ela volta a ficar livre direto, sem pagamento e sem passar pela limpeza. Com couvert ou taxa cobrando, o fechamento segue o checkout normal.
+- **Sessão não cai por um 401 isolado:** se o servidor responder 401 com o sistema em uso (reinício, troca de instância), a tela reconfere algumas vezes antes de pedir senha de novo e registra o ocorrido nos logs (`sessao_401_reconferindo`/`sessao_caiu`) para aparecer no Admin Food.
+- **Número de mesa inexistente:** digitando no caixa, número que não existe (ou é de área desligada) fica vermelho com o aviso na tela e o Enter não abre; Esc cancela e Backspace corrige.
+- **Pagamento pelo garçom igual ao PDV:** ao receber na mesa, o garçom informa o modo de pagamento (dinheiro, crédito, débito, Pix, partes mistas e recebido em dinheiro com troco). O caixa só confere: sem dinheiro, confere e confirma; com dinheiro, informa o valor que o garçom entregou e confirma, com troco ou diferença registrada no pagamento e no histórico.
+
 ## Tela cheia e tamanho da interface
 
 No topo da tela do computador ficam os botões **−**, **%**, **+** e **Tela cheia**: o zoom ajusta o tamanho da interface (em monitor grande, 1920×1080, o padrão já abre maior que no notebook 1366×768) e a escolha fica guardada neste computador para as próximas aberturas. **Tela cheia** alterna entrar e sair; se o navegador não deixar, a tecla F11 faz o mesmo.
@@ -308,13 +315,13 @@ A versão atual do sistema aparece discreta no topo da tela do caixa e do garço
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.16), para instalação limpa, com o app do garçom **1.0.7** dentro do pacote:
+Build completo de teste (0.3.17), para instalação limpa, com o app do garçom **1.0.7** dentro do pacote:
 
 Pacote completo autossuficiente: o servidor já compilado e as dependências (`node_modules/next`, React) vão dentro do arquivo, sem baixar nada nem rodar `npm install` no computador do restaurante. A 0.3.15 saiu incompleta (sem `node_modules/next`, erro `Cannot find module 'next'` no Linux) e não deve ser instalada; a geração do pacote agora confere as dependências dentro do arquivo e para com erro se faltar alguma, e o atualizador recusa pacote incompleto sem trocar nada. Esta versão também traz as partes do pagamento visíveis no checkout e a sincronia das pendências antes de atualizar: no botão **Atualizar agora**, se não conseguir sincronizar, segura a atualização e o dono escolhe sincronizar e atualizar ou atualizar mesmo assim. Na abertura do caixa, antes de qualquer tela aparece **Procurando atualização…**: havendo versão nova, ela baixa e aplica antes de abrir o sistema (mesas, pedidos, login e fila de sincronia ficam guardados na pasta `data`, com cópia de segurança do banco antes da troca); sem atualização ou sem internet, abre direto, sem prender o restaurante. Depois de atualizar, o primeiro início envia os logs desse início para o Admin Food antes de abrir. Atualização que surge com o sistema aberto não baixa na hora: fica agendada para o próximo início e a tela do dono avisa que ela aplica na próxima abertura (o botão **Atualizar agora** continua disponível para o dono antecipar, com a sincronia antes da troca).
 
-https://muse.ai/files/1467864823082948/1458363592725481/qu4s7grvpjhzuhv17ekfhev6/codariafood-completo-0.3.16.zip
+https://muse.ai/files/1467864823082948/1031589296177582/jg85sc9ql8yx1aq4hien4wfj/codariafood-completo-0.3.17.zip
 
-Link temporário de teste, válido até 31/12/2026 às 15h16 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+Link temporário de teste, válido até 31/12/2026 às 15h44 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 
@@ -324,6 +331,6 @@ Se a instalação antiga estiver travando a atualização, com arquivo em uso ou
 
 No desktop do dono, **Configurações** abre um submenu na barra lateral: **Meu restaurante**, **Dinheiro**, **Equipe e avisos** e **Só a Codaria** (assinatura, cópia na nuvem e backup, com o sensível separado). Cada assunto mostra só os cartões dele, um em cima do outro, com o estado atual no selo.
 
-Em **Configurações → Meu restaurante → Mesas e áreas**, cada área tem **Usar esta área?**: restaurante só com mesas internas ou só externas desliga a outra. Área desligada some da operação e do garçom, mas mesas e histórico ficam guardados e dá para religar. Com mesa aberta na área, o sistema avisa quais são e não desliga; pelo menos uma área precisa ficar ligada. No primeiro uso guiado, quantidade zero numa área também desliga aquela área.
+Em **Configurações → Meu restaurante → Mesas e áreas**, cada área tem **Usar esta área?**: restaurante só com mesas internas ou só externas desliga a outra. Área desligada some da operação e do garçom, mas mesas e histórico ficam guardados e dá para religar. Com mesa aberta na área, o sistema avisa quais são e não desliga; pelo menos uma área precisa ficar ligada. No primeiro uso guiado, quantidade zero numa área não gera nenhuma mesa naquela área (área externa com 0 não cria mesa fantasma) e a contagem de mesas do caixa e do garçom é a mesma. Área desligada não aparece no garçom nem abre pelo número digitado.
 
 > **Restaurar escolhendo a cópia e preservação:** em Configurações → Só a Codaria → Cópia na nuvem, **Ver cópias guardadas na nuvem** lista data, instalação e tamanho de cada cópia; a restauração baixa a escolhida, inclusive de outro computador/versão. Caixa recém-vinculado com decisão pendente não mostra o primeiro uso antes de restaurar ou começar do zero: o aviso **Este computador é novo** abre direto a lista de cópias já carregada, com a cópia mais recente de outro computador pré-selecionada. Backup local e cópia na nuvem antigos nunca são apagados automaticamente; retenção só com decisão explícita do Lucas.

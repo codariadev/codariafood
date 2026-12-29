@@ -307,7 +307,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </div>
         </div>
         <div className="modal-dono-rodape">
-          {mesaAtual.estado === "aberta" && <button style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
+          {mesaAtual.estado === "aberta" && pedidosDaMesa.length === 0 && totalMesa === 0 ? <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={async () => { const dados = await agir({ acao: "checkout_mesa", numero: mesaAtual.numero, formas: [] }, `${nomeMesa(mesaAtual)} fechada sem itens; voltou a ficar livre`); if (dados) setMesaSelecionada(null); }}>Fechar mesa sem itens</button> : mesaAtual.estado === "aberta" && <button style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Checkout</button>}
           {mesaAtual.estado === "checkout" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={() => abrirCheckoutPdv(mesaAtual.numero)}>Confirmar checkout no PDV</button>}
           {mesaAtual.estado === "limpeza" && <button className="sucesso" style={{ fontSize: 16, padding: "12px 28px", minWidth: 220 }} onClick={async () => { const dados = await agir({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual)); if (dados) setMesaSelecionada(null); }}>{liberarBotao(mesaAtual.tipo)}</button>}
         </div>
