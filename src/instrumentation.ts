@@ -5,6 +5,12 @@ export async function register() {
   try {
     const { iniciarLogsRemotos } = await import("@/lib/logs-remotos");
     iniciarLogsRemotos();
+    const pidSupervisor = Number(process.env.CODARIAFOOD_SUPERVISOR_PID || 0);
+    if (pidSupervisor > 0) {
+      setInterval(() => {
+        try { process.kill(pidSupervisor, 0); } catch { process.exit(0); }
+      }, 2000).unref?.();
+    }
   } catch { }
 }
 

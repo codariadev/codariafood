@@ -43,6 +43,8 @@ summary { list-style: none; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: #a78bfa; color: #1e1b2e; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: 0 0 auto; }
 .botao-sair { background: transparent; color: #0f172a; display: flex; align-items: center; gap: 7px; padding: 9px 10px; font-size: 15px; }
 .botao-sair:hover { background: #f1f5f9; filter: none; }
+.botao-encerrar { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; padding: 9px 12px; font-size: 15px; }
+.botao-encerrar:hover { background: #fee2e2; filter: none; }
 .conteudo { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 18px 24px; display: flex; flex-direction: column; }
 .conteudo-rolagem { overflow-y: auto; }
 .alerta { flex: 0 0 auto; margin: 0 0 12px; padding: 13px 16px; }

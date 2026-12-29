@@ -27,5 +27,5 @@
     "test:banco-novo": "node scripts/testar-banco-novo.mjs",
     "test:conexao": "node scripts/testar-conexao-selfservice.mjs"
   },
-  "version": "0.3.3"
+  "version": "0.3.4"
 }

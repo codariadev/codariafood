@@ -202,7 +202,7 @@ Set-Content -Path $Lancador -Value $ConteudoLancador -Encoding ASCII
 
 $Acao = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$Lancador`"" -WorkingDirectory $Raiz
 $Gatilho = New-ScheduledTaskTrigger -AtLogOn
-$Config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$Config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 try {
   Register-ScheduledTask -TaskName "CodariaFood" -Action $Acao -Trigger $Gatilho -Settings $Config -Description "Sistema do restaurante CodariaFood" -Force | Out-Null
   $AtalhoInicializarAntigo = Join-Path ([System.Environment]::GetFolderPath("Startup")) "CodariaFood.lnk"

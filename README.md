@@ -268,13 +268,17 @@ O caixa se atualiza sozinho, sem o dono baixar nem executar nada:
 
 Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.json`, merge na `main`, crie a tag `vX.Y.Z` e envie. O GitHub Actions compila o APK do garçom e o pacote completo, publica o asset na release e aponta o manifesto para ele. Passo a passo, permissões de uma vez só, chave definitiva do APK, rollback e a expiração do link temporário da 0.3.1 em 30/12/2026 estão em `docs/publicacao-automatica.md`.
 
+## Sair e Encerrar
+
+**Sair** só desloga o usuário e volta para a tela de login; o servidor continua rodando para a equipe. **Encerrar** (só o dono, só no próprio computador do caixa) fecha tudo: servidor, supervisor e janela. Os dados ficam guardados; para voltar, abra pelo atalho. Fechar só a janela do navegador não encerra o servidor.
+
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.3), para instalação limpa:
+Build completo de teste (0.3.4), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/1832066821354717/hpjcopq7jiyubc9na4xmxwqp/codariafood-completo-0.3.3.zip
+https://muse.ai/files/1467864823082948/4751384168518111/0tb7ecf7pbl9dhtrdpby70hn/codariafood-completo-0.3.4.zip
 
-Link temporário de teste, válido até 30/12/2026 às 20h31 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+Link temporário de teste, válido até 30/12/2026 às 21h30 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 

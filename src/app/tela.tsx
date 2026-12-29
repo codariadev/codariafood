@@ -410,6 +410,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     setPedidoSelecionado(null);
     setRascunho([]);
   }
+  async function encerrarSistema() {
+    const abertas = (estado?.mesas || []).filter((mesa: any) => mesa.estado !== "livre").length;
+    const aviso = abertas > 0 ? `Há ${abertas} mesa(s)/comanda(s) aberta(s). Encerrar fecha o sistema para todos neste computador; os dados ficam guardados e voltam ao abrir pelo atalho. Encerrar mesmo assim?` : "Encerrar o CodariaFood neste computador? Fecha o servidor e a janela para todos. Para voltar, abra pelo atalho.";
+    if (!window.confirm(aviso)) return;
+    try {
+      const resposta = await fetch("/api/encerrar", { method: "POST" });
+      const dados = await resposta.json().catch(() => ({}));
+      if (!resposta.ok) { setErro(dados.erro || "Não consegui encerrar agora."); return; }
+    } catch { }
+    document.body.innerHTML = "<main style=\"display:grid;place-items:center;height:100vh;font-family:system-ui\"><div style=\"text-align:center\"><h1>CodariaFood encerrado</h1><p>Pode fechar esta janela. Para voltar, abra pelo atalho.</p></div></main>";
+    setTimeout(() => window.close(), 700);
+  }
   async function agirResultado(corpo: any, mensagem: string, silencioso = false) {
     if (!silencioso) setErro("");
     const usuariosAntes = new Set<number>((estadoRef.current?.usuarios || []).map((u: any) => u.id));
@@ -1149,6 +1161,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <div className="topbar-usuario">
             <span className="avatar" aria-hidden="true">{(estado.usuario.nome || "?").trim().charAt(0).toUpperCase()}</span>
             <button className="botao-sair" onClick={sair}><Icone nome="sair" />{estado.usuario.metodo === "ponto_fixo" ? "Fechar painel" : "Sair"}</button>
+            {dono && ["localhost", "127.0.0.1"].includes(window.location.hostname) && <button className="botao-encerrar" onClick={encerrarSistema}>Encerrar</button>}
           </div>
         </header>
         <div className={garcom ? "conteudo conteudo-rolagem" : "conteudo"}>

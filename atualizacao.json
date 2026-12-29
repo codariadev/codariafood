@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.3",
-  "build_id": "0.3.3-20261228233036-aa1f1c5d",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1173947712015964/g6o3xors39t274ibsi8tucad/codariafood-0.3.3.tar.gz",
-  "sha256": "8367b145261be1ef32b6682df5f5a80db7e286a58299658d120b87d0d6c9d42d",
-  "notas": "Correcao da atualizacao adiada no Windows: o atualizador encerra o servidor antigo sem exigir administrador, o atalho reinicia o sistema para aplicar a atualizacao preparada ao reabrir, instancia unica na porta 3100, aviso com o motivo em linguagem simples e download do app do garcom sempre como .apk direto, sem virar zip no celular."
+  "versao": "0.3.4",
+  "build_id": "0.3.4-20261229002935-f9523e20",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1732345588437417/afpdhoxbcoslutt9ouowyc0b/codariafood-0.3.4.tar.gz",
+  "sha256": "33816aa6a4223e722e5baa35d40d46def0a0eb53fd0da67c9f38bdf46d51e6ed",
+  "notas": "Log em tempo real do caixa e do garcom para o Admin Food, diagnostico de conexao do app do garcom, firewall da descoberta automatica liberado e botao Encerrar que fecha servidor, supervisor e janela de vez. Sair continua so deslogando."
 }

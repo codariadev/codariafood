@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -92,7 +92,7 @@ function subirFilho() {
   filho = spawn(process.execPath, comando, {
     cwd: raiz,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao },
+    env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao, CODARIAFOOD_SUPERVISOR_PID: String(process.pid) },
   });
   for (const fluxo of [filho.stdout, filho.stderr]) {
     fluxo.setEncoding("utf8");
@@ -160,7 +160,27 @@ const espera = setInterval(conferirServidor, 1000);
 const nomes = setInterval(conferirServidor, 30000);
 conferirServidor();
 
-for (const sinal of ["SIGINT", "SIGTERM"]) {
+const arquivoEncerrar = path.join(pastaDados, ".encerrar-solicitado");
+rmSync(arquivoEncerrar, { force: true });
+const vigiaEncerrar = setInterval(() => {
+  if (!existsSync(arquivoEncerrar)) return;
+  rmSync(arquivoEncerrar, { force: true });
+  registrar("Encerramento solicitado pelo botao Encerrar; fechando servidor e supervisor.");
+  encerrando = true;
+  clearInterval(vigiaEncerrar);
+  clearInterval(espera);
+  clearInterval(nomes);
+  anuncio?.fechar();
+  if (filho && !filho.killed) {
+    filho.once("exit", () => process.exit(0));
+    filho.kill();
+    setTimeout(() => process.exit(0), 3000).unref?.();
+  } else {
+    process.exit(0);
+  }
+}, 500);
+
+for (const sinal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(sinal, () => {
     encerrando = true;
     clearInterval(espera);
