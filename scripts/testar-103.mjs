@@ -1,0 +1,20 @@
+import { readFileSync, statSync } from "node:fs";
+import path from "node:path";
+const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+let ok = 0;
+function confere(n, c) { if (!c) { console.error("FALHOU:", n); process.exit(1); } ok++; console.log("OK", n); }
+const ler = (p) => readFileSync(path.join(raiz, p), "utf8");
+confere("versao 1.0.3", JSON.parse(ler("package.json")).version === "1.0.3");
+confere("sem selo Sem pagar de novo na lista", !ler("src/app/telas/dono.tsx").includes("Sem pagar de novo"));
+confere("assinatura ativa nao mostra acao", ler("src/app/telas/dono.tsx").includes('c.status === "assinatura_ativa" ? null'));
+confere("botao Pagar continua nas pagaveis", ler("src/app/telas/dono.tsx").includes("c.pagavel &&"));
+confere("demo abre no PIN rapido", ler("src/app/tela.tsx").includes('setLoginModo(d.modo_demo ? "pin" : "senha")'));
+confere("garcom 1.1.0 code 11 mantido", JSON.parse(ler("public/downloads/codariafood-garcom.json")).version_code === 11);
+confere("apk dentro", statSync(path.join(raiz, "public/downloads/codariafood-garcom.apk")).size > 1000000);
+confere("assinatura duas colunas 1240", ler("src/app/telas/dono.tsx").includes('className="tela-grade"') && ler("src/app/telas/dono.tsx").includes("</div>, 1240)}"));
+confere("listas assinatura paginadas 3", ler("src/app/telas/dono.tsx").includes("paginaPendentes * 3") && ler("src/app/telas/dono.tsx").includes("paginaHistorico * 3"));
+confere("janela padrao maior 1180", ler("src/app/telas/dono.tsx").includes("largura = 1180"));
+confere("modal sem rolagem desktop", ler("src/app/globals.css").includes(".modal-painel-corpo { flex: 1 1 auto; min-height: 0; overflow: hidden; }"));
+confere("linha cobranca altura igual 64", ler("src/app/globals.css").includes(".linha-cobranca { height: 64px;"));
+confere("linha painel altura igual 52", ler("src/app/globals.css").includes(".painel-linha { height: 52px;"));
+console.log(ok + " verificacoes OK");
