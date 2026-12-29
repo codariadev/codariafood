@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,19 @@ function tamanho(pasta) {
   return total;
 }
 
+// Causa do pacote 0.3.15 quebrado (Cannot find module 'next'): com
+// node_modules sendo um link para outra pasta, o Next gera
+// .next/standalone/node_modules como link, e a copia/compactacao levava
+// so a pasta vazia. Pacote completo tem que ser autossuficiente: sem
+// dependencias reais nesta pasta, a geracao para aqui, nao entrega quebrado.
+function ehLink(caminho) {
+  try { return lstatSync(caminho).isSymbolicLink(); } catch { return false; }
+}
+if (ehLink(path.join(raiz, "node_modules"))) {
+  console.error("node_modules e um link para outra pasta: o standalone sairia sem as dependencias (Cannot find module 'next' no cliente). Apague o link, rode npm ci nesta pasta e gere de novo.");
+  process.exit(1);
+}
+
 if (!process.argv.includes("--sem-build")) {
   const nextBin = createRequire(import.meta.url).resolve("next/dist/bin/next");
   rodar(process.execPath, [nextBin, "build"]);
@@ -36,10 +49,14 @@ if (!existsSync(path.join(standalone, "server.js"))) {
   console.error("Build standalone nao encontrado. Rode npm install e tente de novo.");
   process.exit(1);
 }
+if (ehLink(path.join(standalone, "node_modules")) || !existsSync(path.join(standalone, "node_modules", "next", "package.json"))) {
+  console.error("Standalone sem node_modules/next de verdade (link ou pasta vazia): pacote incompleto, geracao interrompida. Rode npm ci nesta pasta, apague .next e gere de novo.");
+  process.exit(1);
+}
 
 rmSync(destino, { recursive: true, force: true });
 mkdirSync(destino, { recursive: true });
-cpSync(standalone, destino, { recursive: true });
+cpSync(standalone, destino, { recursive: true, dereference: true });
 for (const lixo of ["src", "app-garcom", "data", "dist-pacote", "AGENTS.md", "next.config.ts", "postcss.config.mjs", "tsconfig.json", "tsconfig.tsbuildinfo", "package-lock.json", "next-env.d.ts"]) {
   rmSync(path.join(destino, lixo), { recursive: true, force: true });
 }
@@ -114,10 +131,36 @@ if (existsSync(swDestino)) writeFileSync(swDestino, readFileSync(swDestino, "utf
 writeFileSync(path.join(destino, "pacote-pronto.json"), JSON.stringify({ versao: pacote.version, build_id: buildId, gerado_em: new Date().toISOString(), apk_garcom_incluido: apkIncluido, apk_garcom_versao: versaoApkPacote }, null, 2) + "\n");
 console.log(`Build do pacote: ${buildId}`);
 
+// Folha de verificacao do pacote: sem isto o instalador diz "ja compilado"
+// e o servidor morre no primeiro require. Qualquer falta para a geracao.
+for (const essencial of [
+  "server.js",
+  "pacote-pronto.json",
+  path.join("node_modules", "next", "package.json"),
+  path.join("node_modules", "react", "package.json"),
+  path.join("node_modules", "react-dom", "package.json"),
+  path.join(".next", "static"),
+  path.join("scripts", "iniciar.mjs"),
+]) {
+  if (!existsSync(path.join(destino, essencial)) || ehLink(path.join(destino, essencial))) {
+    console.error(`Pacote incompleto: falta ${essencial} de verdade no destino. Geracao interrompida, nada foi publicado.`);
+    process.exit(1);
+  }
+}
+console.log("Pacote conferido: server.js, node_modules/next, react e react-dom dentro do pacote (autossuficiente, sem npm install no cliente).");
+
 const arquivo = path.join(destinoBase, `${nome}.tar.gz`);
 rmSync(arquivo, { force: true });
 const tar = spawnSync("tar", ["-czf", arquivo, "-C", destinoBase, nome], { stdio: "inherit" });
 const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1).replace(".", ",");
 console.log(`Pacote pronto em dist-pacote/${nome} (${mb(tamanho(destino))} MB descompactado)`);
-if (tar.status === 0) console.log(`Arquivo para entregar: dist-pacote/${nome}.tar.gz (${mb(statSync(arquivo).size)} MB)`);
+if (tar.status === 0) {
+  const lista = spawnSync("tar", ["-tzf", arquivo], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (lista.status !== 0 || !lista.stdout.includes(`${nome}/node_modules/next/package.json`)) {
+    console.error("O tar.gz gerado nao contem node_modules/next/package.json: arquivo descartado, nao entregar nem publicar.");
+    rmSync(arquivo, { force: true });
+    process.exit(1);
+  }
+  console.log(`Arquivo para entregar: dist-pacote/${nome}.tar.gz (${mb(statSync(arquivo).size)} MB)`);
+}
 else console.log("Nao consegui compactar com tar. Entregue a pasta do pacote compactada em zip.");

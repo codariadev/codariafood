@@ -174,6 +174,14 @@ function extrair(arquivo, destino) {
   return destino;
 }
 
+// Pacote completo autossuficiente: server.js sem node_modules/next e o
+// defeito da 0.3.15. Sem as dependencias dentro, nao troca nada.
+export function pacoteCompleto(pasta) {
+  return existsSync(path.join(pasta, "server.js"))
+    && existsSync(path.join(pasta, "node_modules", "next", "package.json"))
+    && existsSync(path.join(pasta, "node_modules", "react", "package.json"));
+}
+
 function stagingPreparado(raiz, buildEsperado) {
   const staging = path.join(raiz, ".atualizacao", "nova");
   if (!existsSync(staging)) return "";
@@ -181,7 +189,7 @@ function stagingPreparado(raiz, buildEsperado) {
   const novaRaiz = entradas.length === 1 && statSync(path.join(staging, entradas[0])).isDirectory() ? path.join(staging, entradas[0]) : staging;
   try {
     const pacote = JSON.parse(readFileSync(path.join(novaRaiz, "pacote-pronto.json"), "utf8"));
-    if (String(pacote.build_id) === String(buildEsperado) && existsSync(path.join(novaRaiz, "server.js"))) return novaRaiz;
+    if (String(pacote.build_id) === String(buildEsperado) && pacoteCompleto(novaRaiz)) return novaRaiz;
   } catch { }
   return "";
 }
@@ -234,8 +242,8 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
   status("preparando", "Preparando a versão nova sem tocar nos dados", { versao_atual: versaoAtual, versao_nova: manifesto.versao });
   novaRaiz = extrair(arquivo, staging);
   const pacoteNovo = JSON.parse(readFileSync(path.join(novaRaiz, "pacote-pronto.json"), "utf8"));
-  if (String(pacoteNovo.build_id) !== String(manifesto.build_id) || !existsSync(path.join(novaRaiz, "server.js"))) {
-    throw new Error("O pacote baixado não é a versão anunciada; nada foi alterado");
+  if (String(pacoteNovo.build_id) !== String(manifesto.build_id) || !pacoteCompleto(novaRaiz)) {
+    throw new Error("O pacote baixado não é a versão anunciada ou veio incompleto (sem node_modules/next); nada foi alterado");
   }
 
   }
@@ -315,6 +323,13 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     throw erro;
   }
   apagarPendente(raiz);
+  rmSync(path.join(dados, "atualizacao-agendada.json"), { force: true });
+  // Primeiro inicio pos-atualizacao: a abertura da versao nova le esta
+  // marca, envia os logs desse primeiro inicio para o Admin Food e apaga
+  // a marca. Fica na pasta data, que a troca de arquivos nunca apaga.
+  try {
+    writeFileSync(path.join(dados, "primeiro-inicio-pos-atualizacao.json"), JSON.stringify({ versao: manifesto.versao, build_id: manifesto.build_id, de_versao: versaoAtual, de_build_id: buildAtual, atualizado_em: new Date().toISOString() }, null, 2) + "\n");
+  } catch { }
   status("concluida", `Atualizado para a versão ${manifesto.versao}`, { versao_atual: manifesto.versao, versao_nova: manifesto.versao, build_id: manifesto.build_id });
   registrar(`Atualização concluída: CodariaFood ${manifesto.versao} respondendo. Versão anterior guardada em .atualizacao/anterior para emergência.`);
   return { atualizado: true, manifesto };
@@ -323,6 +338,30 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
 
 export async function prepararAtualizacao(opcoes) {
   return atualizar({ ...opcoes, somentePreparar: true });
+}
+
+// Atualizacao surgindo com o sistema aberto NAO baixa na hora: so agenda
+// para o proximo inicio e avisa. Quem baixa e aplica e a abertura do
+// caixa, antes de abrir qualquer tela (ou o Atualizar agora do dono).
+export async function agendarAtualizacao({ raiz, dados, url, registrar = (m) => registrarEm(dados, m) }) {
+  const manifesto = await buscarManifesto(url);
+  let atual = {};
+  try { atual = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8")); } catch { }
+  const versaoAtual = String(atual.versao || "");
+  const buildAtual = String(atual.build_id || "");
+  const disponivel = String(manifesto.build_id) !== buildAtual && buildAtual !== ""
+    && compararVersoes(manifesto.versao, versaoAtual) >= 0;
+  if (!disponivel) return { agendada: false, manifesto };
+  const arquivoAgendada = path.join(dados, "atualizacao-agendada.json");
+  let jaAgendada = null;
+  try { jaAgendada = JSON.parse(readFileSync(arquivoAgendada, "utf8")); } catch { }
+  if (String(jaAgendada?.build_id || "") !== String(manifesto.build_id)) {
+    mkdirSync(dados, { recursive: true });
+    writeFileSync(arquivoAgendada, JSON.stringify({ versao: manifesto.versao, build_id: manifesto.build_id, agendada_em: new Date().toISOString() }, null, 2) + "\n");
+    registrar(`Atualização ${manifesto.versao} encontrada com o sistema aberto: agendada para o próximo início, sem baixar agora. Aplica na próxima abertura, antes de abrir o sistema.`);
+  }
+  gravarStatus(dados, { estado: "agendada", detalhe: `Atualização ${manifesto.versao} agendada: ela baixa e aplica na próxima abertura, antes de abrir o sistema. Nada baixa agora, com o sistema aberto.`, versao_atual: versaoAtual, versao_nova: manifesto.versao });
+  return { agendada: true, manifesto };
 }
 
 export async function aplicarPendenteNaAbertura({ raiz, dados, url, registrar = (m) => registrarEm(dados, m) }) {
@@ -357,7 +396,9 @@ if (executadoDireto) {
   const raiz = path.resolve(arg("--raiz") || path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   const dados = path.resolve(arg("--dados") || process.env.CODARIAFOOD_DATA_DIR || path.join(raiz, "data"));
   const url = arg("--url") || manifestoUrl(raiz, dados);
-  const tarefa = process.argv.includes("--preparar")
+  const tarefa = process.argv.includes("--agendar")
+    ? agendarAtualizacao({ raiz, dados, url })
+    : process.argv.includes("--preparar")
     ? prepararAtualizacao({ raiz, dados, url })
     : process.argv.includes("--aplicar-pendente")
       ? aplicarPendenteNaAbertura({ raiz, dados, url })
@@ -367,7 +408,7 @@ if (executadoDireto) {
     const statusArquivo = path.join(dados, "atualizacao-status.json");
     let jaGravado = false;
     try { jaGravado = JSON.parse(readFileSync(statusArquivo, "utf8")).estado === "erro"; } catch { }
-    if (!jaGravado && !process.argv.includes("--preparar")) gravarStatus(dados, { estado: "erro", detalhe: motivoSimples(erro), detalhe_tecnico: erro.message });
+    if (!jaGravado && !process.argv.includes("--preparar") && !process.argv.includes("--agendar")) gravarStatus(dados, { estado: "erro", detalhe: motivoSimples(erro), detalhe_tecnico: erro.message });
     process.exit(1);
   });
 }

@@ -542,7 +542,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         </section>}
         {!atualizando && !confirmarOperacao && !confirmarSincronia && atualizacao?.disponivel && atualizacao?.status?.estado !== "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
           <strong style={{ fontSize: 18 }}>Atualização a caminho: versão {atualizacao.versao_nova}</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{atualizacao.status?.estado === "pronta" ? atualizacao.status.detalhe : `Ela baixa em segundo plano e entra sozinha ao encerrar e reabrir pelo atalho. Se preferir antecipar, toque no botão${atualizacao.operacao?.aberta ? ": como há mesa/pedido aberto, o sistema pede uma confirmação e guarda tudo antes de trocar" : ""}.`}</p>
+          <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{(atualizacao.status?.estado === "pronta" || atualizacao.status?.estado === "agendada") ? atualizacao.status.detalhe : `Ela está agendada para a próxima abertura: nada baixa agora, com o sistema aberto. Ao encerrar e reabrir pelo atalho, ela baixa e aplica antes de abrir o sistema. Se preferir antecipar, toque no botão${atualizacao.operacao?.aberta ? ": como há mesa/pedido aberto, o sistema pede uma confirmação e guarda tudo antes de trocar" : ""}.`}</p>
           <button onClick={() => pedirAtualizacao(false)}>Atualizar agora</button>
         </section>}
         {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>

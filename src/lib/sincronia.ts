@@ -110,7 +110,12 @@ function enfileirarEventos() {
 function enfileirarSnapshot(forcar = false) {
   const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
   if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
-  if (db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get()) return;
+  const snapshotNaFila = db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get();
+  if (snapshotNaFila && !forcar) return;
+  // Enviar agora forca copia nova a cada toque: snapshot velho ainda na
+  // fila nao pode segurar o forcado (era o que fazia o segundo toque nao
+  // gerar copia nova).
+  if (snapshotNaFila && forcar) db.prepare("DELETE FROM sincronia_fila WHERE tipo='snapshot'").run();
   const pasta = pastaDados();
   const temporario = path.join(pasta, `sincronia-${process.pid}-${Date.now()}.db`);
   try {
@@ -260,6 +265,11 @@ export async function sincronizarAgora(forcar = false) {
   }
   if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_sem_vinculo", "Sincronia ligada sem endereço ou chave do caixa", {}, { janelaDedupeMs: 30 * 60000 }); } catch { } return { estado: "erro", pendentes: 0 }; }
   if (!enderecoValido(enderecoSincronia())) { marcarEstado("erro", "O endereço da sincronia precisa ser https"); return { estado: "erro", pendentes: 0 }; }
+  if (sincronizando && forcar) {
+    // Enviar agora durante uma sincronia de fundo espera ela terminar e
+    // roda de verdade, em vez de responder sem forcar a copia nova.
+    for (let espera = 0; espera < 50 && sincronizando; espera++) await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
   sincronizando = true;
   try {

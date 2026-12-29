@@ -164,8 +164,11 @@ if (-not (Test-Node)) {
 }
 
 Write-Host "Node.js $(node --version) encontrado."
-if ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
-  Write-Host "Pacote ja compilado: nao precisa baixar dependencias nem preparar o sistema."
+if ((Test-Path pacote-pronto.json) -and (Test-Path server.js) -and (Test-Path "node_modules/next/package.json")) {
+  Write-Host "Pacote ja compilado e completo (dependencias dentro do pacote): nao precisa baixar nada nem preparar o sistema."
+} elseif ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
+  Write-Host "ERRO: este pacote veio incompleto, sem node_modules/next (defeito da 0.3.15). Baixe o pacote completo mais novo e instale de novo; seus dados na pasta data nao sao apagados."
+  exit 1
 } else {
   Write-Host "Instalando as dependencias..."
   if (Test-Path package-lock.json) { npm ci } else { npm install }

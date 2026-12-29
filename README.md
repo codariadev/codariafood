@@ -308,11 +308,13 @@ A versão atual do sistema aparece discreta no topo da tela do caixa e do garço
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.15), para instalação limpa:
+Build completo de teste (0.3.16), para instalação limpa, com o app do garçom **1.0.7** dentro do pacote:
 
-https://muse.ai/files/1467864823082948/40932650156349995/m5hmpng48c5x6tmmg9gb8vc2/codariafood-completo-0.3.15.zip
+Pacote completo autossuficiente: o servidor já compilado e as dependências (`node_modules/next`, React) vão dentro do arquivo, sem baixar nada nem rodar `npm install` no computador do restaurante. A 0.3.15 saiu incompleta (sem `node_modules/next`, erro `Cannot find module 'next'` no Linux) e não deve ser instalada; a geração do pacote agora confere as dependências dentro do arquivo e para com erro se faltar alguma, e o atualizador recusa pacote incompleto sem trocar nada. Esta versão também traz as partes do pagamento visíveis no checkout e a sincronia das pendências antes de atualizar: no botão **Atualizar agora**, se não conseguir sincronizar, segura a atualização e o dono escolhe sincronizar e atualizar ou atualizar mesmo assim. Na abertura do caixa, antes de qualquer tela aparece **Procurando atualização…**: havendo versão nova, ela baixa e aplica antes de abrir o sistema (mesas, pedidos, login e fila de sincronia ficam guardados na pasta `data`, com cópia de segurança do banco antes da troca); sem atualização ou sem internet, abre direto, sem prender o restaurante. Depois de atualizar, o primeiro início envia os logs desse início para o Admin Food antes de abrir. Atualização que surge com o sistema aberto não baixa na hora: fica agendada para o próximo início e a tela do dono avisa que ela aplica na próxima abertura (o botão **Atualizar agora** continua disponível para o dono antecipar, com a sincronia antes da troca).
 
-Link temporário de teste, válido até 31/12/2026 às 14h46 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+https://muse.ai/files/1467864823082948/1458363592725481/qu4s7grvpjhzuhv17ekfhev6/codariafood-completo-0.3.16.zip
+
+Link temporário de teste, válido até 31/12/2026 às 15h16 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 
