@@ -307,11 +307,11 @@ A versão atual do sistema aparece discreta no topo da tela do caixa e do garço
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.14), para instalação limpa:
+Build completo de teste (0.3.15), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/1943478733483941/ekup98p3cu662ddx2u20sxx1/codariafood-completo-0.3.14.zip
+https://muse.ai/files/1467864823082948/40932650156349995/m5hmpng48c5x6tmmg9gb8vc2/codariafood-completo-0.3.15.zip
 
-Link temporário de teste, válido até 31/12/2026 às 14h35 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+Link temporário de teste, válido até 31/12/2026 às 14h46 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 

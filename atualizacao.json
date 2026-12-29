@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.14",
-  "build_id": "0.3.14-20261229173502-90c971ad",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1874046956969756/4bhxk3qh44veqful37ttibyg/codariafood-0.3.14.tar.gz",
-  "sha256": "9acf06f94cc114be5002a0e3ad4b3de0f184764fca6a403de1db1fc758bab56a",
-  "notas": "Espelho em tabelas no banco dedicado com restauracao por tabelas (snapshot vira reserva), equipe e mesas abertas voltam. Garcom recebe na mesa mesmo com so o caixa fechando. App do garcom 1.0.7 com descoberta automatica reforcada, inclusive primeiro acesso sem endereco salvo."
+  "versao": "0.3.15",
+  "build_id": "0.3.15-20261229174405-e84bd0d8",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1947629736260990/6tc3k6y7h85c0nga5yxk85a8/codariafood-0.3.15.tar.gz",
+  "sha256": "4bd586521242be657e235f4dc7ad91626fdfad38ca31e6175040029e48f2152f",
+  "notas": "Atualizacao nao fica mais presa por mesa ou pedido aberto: na abertura entra sozinha preservando a operacao guardada e, com o sistema no ar, o dono confirma para atualizar mesmo assim, com copia de seguranca do banco antes da troca. F5 nao desloga (sessao com renovacao deslizante e chave na pasta data). Um cartao por estado, sem loop de banner."
 }
