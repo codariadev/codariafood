@@ -63,8 +63,11 @@ export default function TelaDono({ ctx }: { ctx: any }) {
       } catch { }
     };
     conferir();
-    const t = setInterval(conferir, 30 * 60 * 1000);
-    return () => { ativo = false; clearInterval(t); };
+    const t = setInterval(conferir, 5 * 60 * 1000);
+    const aoVoltar = () => { if (!document.hidden) conferir(); };
+    window.addEventListener("focus", aoVoltar);
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => { ativo = false; clearInterval(t); window.removeEventListener("focus", aoVoltar); document.removeEventListener("visibilitychange", aoVoltar); };
   }, [dono]);
   useEffect(() => {
     if (!atualizando) return;

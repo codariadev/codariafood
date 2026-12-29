@@ -56,9 +56,10 @@ export async function GET(req: NextRequest) {
   if (base.status?.estado === "erro") registrarLogRemoto("erro", "caixa", "atualizacao_falhou", String(base.status.detalhe_tecnico || base.status.detalhe || "Atualização falhou"), { versao_atual: versaoAtual, versao_nova: String(base.status.versao || "") }, { janelaDedupeMs: 30 * 60000 });
   if (req.nextUrl.searchParams.get("status") === "1") return NextResponse.json(base);
   try {
-    let resposta = await fetch(manifestoUrl(), { signal: AbortSignal.timeout(12000), headers: { "cache-control": "no-cache" } });
+    const semCache = (url: string) => `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    let resposta = await fetch(semCache(manifestoUrl()), { signal: AbortSignal.timeout(12000), cache: "no-store" });
     if (!resposta.ok && manifestoUrl().includes("/main/atualizacao.json")) {
-      resposta = await fetch(manifestoUrl().replace("/main/", "/fix/windows-descoberta-caixa/"), { signal: AbortSignal.timeout(12000), headers: { "cache-control": "no-cache" } });
+      resposta = await fetch(semCache(manifestoUrl().replace("/main/", "/fix/windows-descoberta-caixa/")), { signal: AbortSignal.timeout(12000), cache: "no-store" });
     }
     if (!resposta.ok) throw new Error(`canal respondeu ${resposta.status}`);
     const m = await resposta.json();

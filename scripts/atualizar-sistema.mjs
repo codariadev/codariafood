@@ -36,10 +36,10 @@ export function manifestoUrl(raiz, dados) {
 }
 
 export async function buscarManifesto(url) {
-  let resposta = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+  const semCache = (endereco) => `${endereco}${endereco.includes("?") ? "&" : "?"}t=${Date.now()}`;
+  let resposta = await fetch(semCache(url), { signal: AbortSignal.timeout(15000), cache: "no-store" });
   if (!resposta.ok && url.includes("/main/atualizacao.json")) {
-    // Antes do merge da branch de atualizacao, o manifesto vive nela.
-    resposta = await fetch(url.replace("/main/", "/fix/windows-descoberta-caixa/"), { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } });
+    resposta = await fetch(semCache(url.replace("/main/", "/fix/windows-descoberta-caixa/")), { signal: AbortSignal.timeout(15000), cache: "no-store" });
   }
   if (!resposta.ok) throw new Error(`O canal de atualização respondeu ${resposta.status}`);
   const m = await resposta.json();
