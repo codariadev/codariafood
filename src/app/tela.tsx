@@ -52,6 +52,10 @@ function Icone({ nome }: { nome: string }) {
 
 export default function Home({ rota = "geral" }: { rota?: string }) {
   const [estado, setEstado] = useState<Estado>(null);
+  // F5 nao e logout: a tela de login so aparece depois que o servidor
+  // confirma 401. Enquanto confere (ou o servidor esta reiniciando/
+  // atualizando), mostra carregando e tenta de novo sozinho.
+  const [sessaoConferida, setSessaoConferida] = useState(false);
   const [pin, setPin] = useState("");
   const [loginModo, setLoginModo] = useState<"senha" | "pin">("senha");
   const [loginUsuario, setLoginUsuario] = useState("");
@@ -282,14 +286,25 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|restaurar_tabelas_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
     return administrativa ? 30000 : 8000;
   }
-  async function carregar() {
+  async function carregar(): Promise<"ok" | "sem-sessao" | "indisponivel"> {
     try {
       const r = await fetch("/api/estado", { headers: cabecalhos(), signal: AbortSignal.timeout(8000) });
-      if (!r.ok) return;
+      if (r.status === 401) {
+        setEstado(null);
+        setSessaoConferida(true);
+        return "sem-sessao";
+      }
+      if (!r.ok) {
+        setSemConexao(true);
+        return "indisponivel";
+      }
       setSemConexao(false);
+      setSessaoConferida(true);
       aplicar(await r.json());
+      return "ok";
     } catch {
       setSemConexao(true);
+      return "indisponivel";
     }
   }
   function aplicar(dados: Estado) {
@@ -299,11 +314,28 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     if (!item.categoria_id && dados.categorias[0]) setItem((atual: any) => ({ ...atual, categoria_id: dados.categorias[0].id }));
   }
   useEffect(() => {
+    // Caixa tem um endereco so: localhost. Abrir por 127.0.0.1 criava outro
+    // pote de cookie e parecia logout. Aparelho da rede (IP do Wi-Fi) nao
+    // entra aqui, so o proprio caixa.
+    if (["127.0.0.1", "::1"].includes(location.hostname)) {
+      location.replace(`http://localhost:${location.port || "3100"}${location.pathname}${location.search}${location.hash}`);
+      return;
+    }
     if (rota === "cozinha-monitor" && location.hash.startsWith("#token=")) {
       sessionStorage.setItem(chaveSessao, decodeURIComponent(location.hash.slice(7)));
       history.replaceState(null, "", location.pathname);
     }
-    carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
+    let cancelado = false;
+    (async () => {
+      for (let tentativa = 0; !cancelado; tentativa++) {
+        const resultado = await carregar();
+        if (resultado !== "indisponivel") break;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 700 * (tentativa + 1))));
+      }
+    })();
+    fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, []);
   useEffect(() => {
     const t = setInterval(() => { carregar(); }, 15000);
     return () => clearInterval(t);
@@ -721,6 +753,18 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     window.addEventListener("keydown", tecla);
     return () => { document.body.style.overflow = anterior; window.removeEventListener("keydown", tecla); };
   }, [modalGarcomAberto]);
+
+  if (!estado && !sessaoConferida) return (
+    <main className="login-pagina">
+      <section className="login-cartao">
+        <img src="/api/icone?tamanho=512" alt="" width={72} height={72} className="login-icone" />
+        <p className="login-marca-pequena">CODARIADEV</p>
+        <h1 className="login-nome">Codaria<span>Food</span></h1>
+        <h2>Conferindo sua sessão…</h2>
+        <p className="login-ajuda">{semConexao ? "O servidor do caixa está reiniciando ou atualizando. Sua sessão e as mesas ficam guardadas; esta tela entra sozinha quando ele responder, sem pedir login de novo." : "Um instante: voltando para onde você estava, sem pedir login de novo."}</p>
+      </section>
+    </main>
+  );
 
   if (!estado) return (
     <main className="login-pagina">

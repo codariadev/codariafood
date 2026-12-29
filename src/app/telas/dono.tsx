@@ -76,6 +76,30 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   </div>;
   const [atualizacao, setAtualizacao] = useState<any>(null);
   const [atualizando, setAtualizando] = useState(false);
+  const [atualizandoDesde, setAtualizandoDesde] = useState(0);
+  const [confirmarOperacao, setConfirmarOperacao] = useState<any>(null);
+  async function pedirAtualizacao(confirmouOperacaoAberta: boolean) {
+    setConfirmarOperacao(null);
+    setAtualizandoDesde(Date.now());
+    setAtualizando(true);
+    try {
+      const r = await fetch("/api/atualizacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmou_operacao_aberta: confirmouOperacaoAberta }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 409 && d.precisa_confirmar) {
+        setAtualizando(false);
+        setConfirmarOperacao(d);
+        setAtualizacao((a: any) => ({ ...(a || {}), operacao: d.operacao }));
+        return;
+      }
+      if (!r.ok) {
+        setAtualizando(false);
+        setAtualizacao((a: any) => ({ ...(a || {}), disponivel: true, status: { estado: "erro", detalhe: d.erro || "Não consegui iniciar a atualização agora. Toque em Tentar de novo." } }));
+      }
+    } catch {
+      // Servidor caindo para trocar e o esperado; a conferencia abaixo
+      // recarrega sozinha quando a versao nova responder.
+    }
+  }
   useEffect(() => {
     if (!dono) return;
     let ativo = true;
@@ -103,14 +127,18 @@ export default function TelaDono({ ctx }: { ctx: any }) {
         const r = await fetch("/api/login", { cache: "no-store", signal: AbortSignal.timeout(2000) });
         const d = await r.json().catch(() => ({}));
         if (r.ok && d?.build_id && buildAntes && String(d.build_id) !== buildAntes) { encerrado = true; window.location.reload(); return; }
-        if (caiu && r.ok && d?.sistema === "codariafood" && String(d.build_id || "") === buildAntes) { encerrado = true; setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), disponivel: true, status: { estado: "erro", detalhe: "A atualização não entrou desta vez e o sistema voltou na versão anterior, sem perder dados. Feche a operação, reabra pelo atalho e, se repetir, toque em Atualizar agora de novo." } })); return; }
+        if (caiu && r.ok && d?.sistema === "codariafood" && String(d.build_id || "") === buildAntes) { encerrado = true; setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), disponivel: true, status: { estado: "erro", detalhe: "A atualização não entrou desta vez e o sistema voltou na versão anterior, sem perder dados. Mesas, pedidos e login ficaram guardados. Toque em Tentar de novo quando quiser." } })); return; }
       } catch { caiu = true; }
       try {
         const r = await fetch("/api/atualizacao?status=1", { cache: "no-store", signal: AbortSignal.timeout(2000) });
         const d = await r.json().catch(() => ({}));
-        if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual }));
-        if (d?.status?.estado === "concluida") { encerrado = true; window.location.reload(); }
-        if (d?.status?.estado === "erro" || d?.status?.estado === "pronta") { encerrado = true; setAtualizando(false); }
+        if (d?.status) setAtualizacao((a: any) => ({ ...(a || {}), status: d.status, versao_atual: d.versao_atual, operacao: d.operacao || a?.operacao }));
+        // Status gravado ANTES do clique (pronta/erro da tentativa anterior)
+        // nao encerra esta tentativa: era isso que fazia o banner sumir e
+        // voltar em loop. So vale status novo, gravado depois do clique.
+        const statusNovo = d?.status?.em && new Date(d.status.em).getTime() >= atualizandoDesde - 2000;
+        if (statusNovo && d?.status?.estado === "concluida") { encerrado = true; window.location.reload(); }
+        if (statusNovo && (d?.status?.estado === "erro" || d?.status?.estado === "pronta")) { encerrado = true; setAtualizando(false); }
       } catch { caiu = true; }
     };
     conferir();
@@ -488,21 +516,29 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   );
   return (
     <div className="dono-conteudo">
-        {atualizacao?.disponivel && !atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
+        {!atualizando && confirmarOperacao && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>
+          <strong style={{ fontSize: 18 }}>Atualizar mesmo com a operação aberta?</strong>
+          <p style={{ color: "#fde68a", margin: "6px 0", lineHeight: 1.6 }}>{confirmarOperacao.detalhe}</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button onClick={() => pedirAtualizacao(true)}>Sim, atualizar agora mesmo assim</button>
+            <button className="secundario" onClick={() => setConfirmarOperacao(null)}>Agora não</button>
+          </div>
+        </section>}
+        {!atualizando && !confirmarOperacao && atualizacao?.disponivel && atualizacao?.status?.estado !== "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #a78bfa" }}>
           <strong style={{ fontSize: 18 }}>Atualização a caminho: versão {atualizacao.versao_nova}</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>Você não precisa fazer nada: ela baixa em segundo plano e entra sozinha na próxima abertura do sistema, sem interromper mesas nem pedidos. Se preferir antecipar, toque no botão fora do horário de serviço.</p>
-          <button onClick={async () => { setAtualizando(true); try { const r = await fetch("/api/atualizacao", { method: "POST" }); if (r.status === 409) { setAtualizando(false); setAtualizacao((a: any) => ({ ...(a || {}), status: { estado: "pronta", detalhe: "Há mesa ou pedido aberto. A atualização entra sozinha ao fechar e reabrir o sistema." } })); } } catch { } }}>Atualizar agora</button>
+          <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{atualizacao.status?.estado === "pronta" ? atualizacao.status.detalhe : `Ela baixa em segundo plano e entra sozinha ao encerrar e reabrir pelo atalho. Se preferir antecipar, toque no botão${atualizacao.operacao?.aberta ? ": como há mesa/pedido aberto, o sistema pede uma confirmação e guarda tudo antes de trocar" : ""}.`}</p>
+          <button onClick={() => pedirAtualizacao(false)}>Atualizar agora</button>
         </section>}
         {atualizando && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #d97706", background: "#451a03", color: "#fef3c7" }}>
           <strong style={{ fontSize: 18 }}>Atualizando o CodariaFood...</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar.</p>
+          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao?.status?.detalhe || "Baixando e preparando a versão nova. Não desligue o computador."} A tela recarrega sozinha quando terminar, sem pedir login de novo.</p>
         </section>}
-        {!atualizando && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #dc2626", background: "#450a0a", color: "#fee2e2" }}>
+        {!atualizando && !confirmarOperacao && atualizacao?.status?.estado === "erro" && <section className="cartao" style={{ padding: 16, marginBottom: 12, border: "2px solid #dc2626", background: "#450a0a", color: "#fee2e2" }}>
           <strong style={{ fontSize: 18 }}>Atualização adiada</strong>
-          <p style={{ color: "#cbd5e1", margin: "6px 0" }}>{atualizacao.status.detalhe}</p>
+          <p style={{ color: "#cbd5e1", margin: "6px 0", lineHeight: 1.6 }}>{atualizacao.status.detalhe}</p>
           {atualizacao.status.detalhe_tecnico && <p style={{ color: "#9ca3af", margin: "6px 0", fontSize: 13 }}>Motivo registrado: {atualizacao.status.detalhe_tecnico} Detalhes em data/codariafood.log neste caixa.</p>}
+          {atualizacao.disponivel && <button onClick={() => pedirAtualizacao(false)}>Tentar de novo</button>}
         </section>}
-        {!atualizando && atualizacao?.status?.estado === "pronta" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>{atualizacao.status.detalhe}</p>}
         {!atualizando && atualizacao?.status?.estado === "concluida" && <p style={{ color: "#6ee7b7", margin: "0 0 10px" }}>Sistema atualizado para a versão {atualizacao.status.versao_atual}. Tudo certo, pode operar normalmente.</p>}
         {!atualizacao?.disponivel && atualizacao?.aviso && <p style={{ color: "#9ca3af", margin: "0 0 10px" }}>{atualizacao.aviso}</p>}
         {aba === "operacao" && conteudoOperacao}

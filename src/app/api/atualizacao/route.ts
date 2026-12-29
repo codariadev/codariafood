@@ -50,9 +50,51 @@ function somenteDono(req: NextRequest) {
   return usuario?.papel === "dono" ? usuario : null;
 }
 
+function operacaoAtual() {
+  try {
+    const mesas = Number((db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any)?.n || 0);
+    const pedidos = Number((db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any)?.n || 0);
+    return { mesas, pedidos, aberta: mesas > 0 || pedidos > 0 };
+  } catch {
+    return { mesas: 0, pedidos: 0, aberta: false };
+  }
+}
+
+function textoOperacao(operacao: { mesas: number; pedidos: number }) {
+  const partes = [];
+  if (operacao.mesas > 0) partes.push(`${operacao.mesas} mesa(s)/comanda(s) aberta(s)`);
+  if (operacao.pedidos > 0) partes.push(`${operacao.pedidos} pedido(s) em andamento`);
+  return partes.join(" e ");
+}
+
+// Status gravado de versao que ja entrou (ou de tentativa antiga) nao pode
+// ficar na tela como texto verde/erro eterno competindo com o banner.
+function statusNormalizado() {
+  const status = statusGravado();
+  if (!status) return null;
+  const versaoNova = String(status.versao_nova || "");
+  if (status.estado === "pronta" && versaoNova && compararVersoes(versaoNova, versaoAtual) <= 0) return null;
+  if (status.estado === "erro" && versaoNova && compararVersoes(versaoNova, versaoAtual) <= 0) return null;
+  if (status.estado === "concluida") {
+    const idadeMs = Date.now() - new Date(String(status.em || "")).getTime();
+    if (String(status.versao_atual || "") !== versaoAtual || !(idadeMs >= 0 && idadeMs < 24 * 60 * 60000)) return null;
+  }
+  if (status.estado === "pronta") {
+    const operacao = operacaoAtual();
+    return {
+      ...status,
+      operacao,
+      detalhe: operacao.aberta
+        ? `Atualização ${versaoNova} baixada e conferida. Há ${textoOperacao(operacao)}: toque em Atualizar agora e confirme para atualizar mesmo assim (mesas e pedidos ficam guardados), ou ela entra sozinha ao encerrar e reabrir pelo atalho.`
+        : `Atualização ${versaoNova} baixada e conferida. Toque em Atualizar agora ou ela entra sozinha ao encerrar e reabrir pelo atalho.`,
+    };
+  }
+  return status;
+}
+
 export async function GET(req: NextRequest) {
   if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode ver atualização do sistema" }, { status: 403 });
-  const base = { versao_atual: versaoAtual, build_atual: buildAtual, status: statusGravado() };
+  const base = { versao_atual: versaoAtual, build_atual: buildAtual, status: statusNormalizado(), operacao: operacaoAtual() };
   if (base.status?.estado === "erro") registrarLogRemoto("erro", "caixa", "atualizacao_falhou", String(base.status.detalhe_tecnico || base.status.detalhe || "Atualização falhou"), { versao_atual: versaoAtual, versao_nova: String(base.status.versao || "") }, { janelaDedupeMs: 30 * 60000 });
   if (req.nextUrl.searchParams.get("status") === "1") return NextResponse.json(base);
   try {
@@ -63,20 +105,15 @@ export async function GET(req: NextRequest) {
     }
     if (!resposta.ok) throw new Error(`canal respondeu ${resposta.status}`);
     const m = await resposta.json();
+    const prontaVersao = base.status?.estado === "pronta" ? String(base.status.versao_nova || "") : "";
     const disponivel = compararVersoes(String(m.versao || "0"), versaoAtual) > 0 ||
-      (String(m.versao || "") === versaoAtual && String(m.build_id || "") !== buildAtual && buildAtual !== "desenvolvimento");
-    if (base.status?.estado === "pronta") {
-      try {
-        const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
-        const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
-        if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) base.status = { ...base.status, detalhe: `Atualização ${base.status.versao_nova || ""} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` };
-      } catch { }
-    }
+      (String(m.versao || "") === versaoAtual && String(m.build_id || "") !== buildAtual && buildAtual !== "desenvolvimento") ||
+      Boolean(prontaVersao && compararVersoes(prontaVersao, versaoAtual) > 0);
     return NextResponse.json({
       ...base,
       verificou: true,
       disponivel,
-      versao_nova: disponivel ? String(m.versao) : "",
+      versao_nova: disponivel ? String(m.versao || prontaVersao) : "",
       build_novo: disponivel ? String(m.build_id || "") : "",
       notas: disponivel ? String(m.notas || "") : "",
       silenciosa: true,
@@ -84,31 +121,32 @@ export async function GET(req: NextRequest) {
     });
   } catch (erro) {
     registrarLogRemoto("aviso", "caixa", "atualizacao_verificacao_falhou", erro instanceof Error ? erro.message : "Não consegui verificar atualização", { versao_atual: versaoAtual }, { janelaDedupeMs: 30 * 60000 });
-    if (base.status?.estado === "pronta") {
-      try {
-        const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
-        const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
-        if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) base.status = { ...base.status, detalhe: `Atualização ${base.status.versao_nova || ""} baixada e conferida. Há mesa ou pedido aberto, então ela só entra depois de fechar a operação e reabrir o sistema pelo atalho.` };
-      } catch { }
-    }
+    const prontaVersao = base.status?.estado === "pronta" ? String(base.status.versao_nova || "") : "";
+    const prontaAplicavel = Boolean(prontaVersao && compararVersoes(prontaVersao, versaoAtual) > 0);
     return NextResponse.json({
       ...base,
       verificou: false,
-      disponivel: false,
-      aviso: "Não consegui verificar atualização agora (sem internet ou canal fora do ar). O sistema continua operando normalmente.",
+      disponivel: prontaAplicavel,
+      versao_nova: prontaAplicavel ? prontaVersao : "",
+      pronta: prontaAplicavel,
+      aviso: prontaAplicavel ? "" : "Não consegui verificar atualização agora (sem internet ou canal fora do ar). O sistema continua operando normalmente.",
     });
   }
 }
 
 export async function POST(req: NextRequest) {
   if (!somenteDono(req)) return NextResponse.json({ erro: "Só o dono pode atualizar o sistema" }, { status: 403 });
-  try {
-    const mesas = db.prepare("SELECT COUNT(*) AS n FROM mesas WHERE estado <> 'livre'").get() as any;
-    const pedidos = db.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado IN ('feito','preparo','finalizado')").get() as any;
-    if (Number(mesas?.n || 0) > 0 || Number(pedidos?.n || 0) > 0) {
-      return NextResponse.json({ aguardando: true, detalhe: "Há mesa ou pedido aberto. A atualização já fica pronta e entra sozinha ao fechar e reabrir o sistema, sem interromper o serviço." }, { status: 409 });
-    }
-  } catch { }
+  const corpo = await req.json().catch(() => ({}));
+  const confirmouOperacaoAberta = corpo?.confirmou_operacao_aberta === true;
+  const operacao = operacaoAtual();
+  if (operacao.aberta && !confirmouOperacaoAberta) {
+    return NextResponse.json({
+      aguardando: true,
+      precisa_confirmar: true,
+      operacao,
+      detalhe: `Há ${textoOperacao(operacao)}. A atualização troca só o código: mesas, pedidos e login ficam guardados no banco deste caixa, com cópia de segurança antes da troca. O sistema fica fora do ar por cerca de 1 minuto. Confirme para atualizar mesmo assim, ou ela entra sozinha ao encerrar e reabrir pelo atalho.`,
+    }, { status: 409 });
+  }
   const { raiz, dados } = pastas();
   const origemAtualizador = path.join(raiz, "scripts", "atualizar-sistema.mjs");
   const origemEncerrar = path.join(raiz, "scripts", "encerrar-servidor-antigo.mjs");
@@ -131,7 +169,7 @@ export async function POST(req: NextRequest) {
     "const filho = spawn(process.execPath, args, { cwd: process.env.CODARIAFOOD_ATUALIZADOR_CWD, stdio: 'ignore', detached: true, windowsHide: true, env: process.env });",
     "filho.unref();",
   ].join("\n");
-  const argsAtualizador = [path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl()];
+  const argsAtualizador = [path.join(pasta, "atualizar-sistema.mjs"), "--raiz", raiz, "--dados", dados, "--url", manifestoUrl(), ...(confirmouOperacaoAberta ? ["--permitir-operacao-aberta"] : [])];
   // No Linux o servidor roda dentro do servico systemd do CodariaFood.
   // Filho comum fica no mesmo grupo do servico: ao parar o servico para
   // trocar os arquivos, o systemd encerra o atualizador junto e a tela
