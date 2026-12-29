@@ -172,7 +172,7 @@ Atualização: a sincronia também confere se há versão nova e só avisa o don
 
 O cliente fala com um serviço HTTP simples, com a chave do restaurante no cabeçalho `Authorization: Bearer <chave>`:
 
-- `POST /sincronia/enviar` com `{ instalacao, versao, itens: [{ chave, tipo, criado_em, conteudo }] }`, onde `tipo` é `eventos` (registros novos, com `de`, `ate` e a lista) ou `snapshot` (cópia completa, com `nome`, `hash` e `conteudo_base64` do banco). Responde `{ aceitos: [chaves] }`. Item com chave já conhecida deve ser aceito de novo sem duplicar.
+- `POST /sincronia/enviar` com `{ instalacao, versao, itens: [{ chave, tipo, criado_em, conteudo }] }`, onde `tipo` é `eventos` (registros novos, com `de`, `ate` e a lista) ou `snapshot` (cópia completa, com `nome`, `hash` e `conteudo_base64` do banco). Responde `{ aceitos: [chaves], destino: "dedicado" | "master" }`, e o destino vai para o log `sincronia_enviada` no Admin Food. **Enviar agora** força uma cópia completa nova mesmo sem movimento desde o último envio, para conferir o destino na hora. Item com chave já conhecida deve ser aceito de novo sem duplicar.
 - `GET /sincronia/ultimo?instalacao=<id>` responde `{ snapshot: { chave, criado_em, conteudo_base64 } }` com a cópia mais recente daquele restaurante.
 - `GET /sincronia/versao` responde `{ versao: "x.y.z" }` com a versão mais nova publicada.
 
@@ -272,10 +272,6 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 ## Sair e Encerrar
 
 **Sair** só desloga o usuário e volta para a tela de login; o servidor continua rodando para a equipe. **Encerrar** (só o dono, só no próprio computador do caixa) fecha tudo: servidor, supervisor e janela. Os dados ficam guardados; para voltar, abra pelo atalho. Fechar só a janela do navegador não encerra o servidor.
-
-## Layout sem corte
-
-A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
 
 ## Download de teste (temporário)
 
