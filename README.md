@@ -277,6 +277,10 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 
 A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
 
+## Versão visível
+
+A versão atual do sistema aparece discreta no topo da tela do caixa e do garçom (celular inclusive) e no rodapé do menu lateral no desktop. Na tela inicial do app do garçom aparece a versão do app. Serve para conferir de relance se a atualização já entrou.
+
 ## Download de teste (temporário)
 
 Build completo de teste (0.3.6), para instalação limpa:
@@ -288,3 +292,9 @@ Link temporário de teste, válido até 30/12/2026 às 22h20 (horário de Brasí
 ## Remover por completo no Windows (antes de instalar do zero)
 
 Se a instalação antiga estiver travando a atualização, com arquivo em uso ou permissão negada ao apagar, use o script `scripts/remover-codariafood.ps1`: baixe o arquivo, clique com o botão direito e escolha **Executar com o PowerShell** como administrador. Ele para e apaga a tarefa agendada, encerra qualquer servidor do CodariaFood rodando e quem estiver na porta 3100, confere a porta livre e apaga as pastas e o atalho da instalação antiga. Se alguma pasta restar, reinicie o notebook e rode o script de novo antes de abrir qualquer coisa do Food. Depois instale a versão nova do zero pelo pacote completo.
+
+## Configurações com submenu e áreas de mesas
+
+No desktop do dono, **Configurações** abre um submenu na barra lateral: **Meu restaurante**, **Dinheiro**, **Equipe e avisos** e **Só a Codaria** (assinatura, cópia na nuvem e backup, com o sensível separado). Cada assunto mostra só os cartões dele, um em cima do outro, com o estado atual no selo.
+
+Em **Configurações → Meu restaurante → Mesas e áreas**, cada área tem **Usar esta área?**: restaurante só com mesas internas ou só externas desliga a outra. Área desligada some da operação e do garçom, mas mesas e histórico ficam guardados e dá para religar. Com mesa aberta na área, o sistema avisa quais são e não desliga; pelo menos uma área precisa ficar ligada. No primeiro uso guiado, quantidade zero numa área também desliga aquela área.

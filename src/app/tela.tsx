@@ -78,6 +78,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [categoria, setCategoria] = useState("");
   const [pessoa, setPessoa] = useState<any>({ id: 0, nome: "", papel: "garcom", pin: "", login: "", senha: "", ativo: true });
   const [aba, setAba] = useState("operacao");
+  const [configSecao, setConfigSecao] = useState("restaurante");
   const [mesaSelecionada, setMesaSelecionada] = useState<number | null>(null);
   const [pedidoSelecionado, setPedidoSelecionado] = useState<number | null>(null);
   const [numeroDigitado, setNumeroDigitado] = useState("");
@@ -1051,8 +1052,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       const externas = Math.max(0, Math.min(500, Number(primeiroUso.externas) || 0));
       const areaInterna = estado.areas.find((a: any) => a.nome === "Interna");
       const areaExterna = estado.areas.find((a: any) => a.nome === "Externa");
-      if (areaInterna && internas > 0) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: internas }, "Mesas internas configuradas"); if (!dados) return; }
-      if (areaExterna && externas > 0) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: externas }, "Mesas externas configuradas"); if (!dados) return; }
+      if (areaInterna) { const dados = await agir({ acao: "salvar_area", id: areaInterna.id, nome: "Interna", numero_inicial: 1, quantidade: Math.max(1, internas), ativa: internas > 0 }, internas > 0 ? "Mesas internas configuradas" : "Área interna desligada"); if (!dados) return; }
+      if (areaExterna) { const dados = await agir({ acao: "salvar_area", id: areaExterna.id, nome: "Externa", numero_inicial: internas + 1, quantidade: Math.max(1, externas), ativa: externas > 0 }, externas > 0 ? "Mesas externas configuradas" : "Área externa desligada"); if (!dados) return; }
       const concluido = await agir({ acao: "salvar_config", config: { primeiro_uso_concluido: "sim" } }, "Mesas configuradas");
       if (!concluido) return;
       setPrimeiroUsoPasso(2);
@@ -1129,7 +1130,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     </section>
   </div> : null;
 
-  const ctx = { abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque };
+  const ctx = { configSecao, abrirPrimeiroUso, abrirCozinha, avisoCozinhaAtivo, silenciarSomCozinha, estado, papel, aba, setAba, fila, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos, cartaoPedido, mesasVisiveis, mesaSelecionada, setMesaSelecionada, setRascunho, setItemMontando, mesaAtual, totalMesa, mostrarComanda, pedidosDaMesa, montadorPedido, abrirNovoPedidoPdv, modalNovoPedidoPdv, reais, hora, estadosMesa, areas, setAreas, item, setItem, categoria, setCategoria, config, setConfig, pessoa, setPessoa, papeis, modalMesaGarcom, abrirCheckoutPdv, acaoGarcom, painelGarcom: estado.usuario.metodo === "ponto_fixo", imprimirComandaMesa, nomeMesa, estadoNome, aguardandoNome, liberarBotao, liberadaMensagem, abrirBotao, referenciaComanda, controlaEstoque, rotuloEstoque };
 
   const secoesNav: [string, string][] = dono
     ? [["operacao", "Operação"], ["financeiro", "Financeiro"], ["relatorios", "Relatórios"], ["cardapio", "Cardápio"], ["equipe", "Equipe"], ["config", "Configurações"]]
@@ -1144,18 +1145,23 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
           <img src="/api/icone?tamanho=512" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
-          <strong>{nomeCasa}</strong>
+          <strong>{nomeCasa}{estado.versao_sistema ? <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600 }}> · v{estado.versao_sistema}</span> : null}</strong>
           <small>{estado.usuario.metodo === "ponto_fixo" ? "CodariaFood · Ponto fixo · sem garçom logado" : `CodariaFood · ${papeis[papel]} · ${estado.usuario.nome}`}</small>
         </div>
         <nav className="sidebar-nav" aria-label="sec">
-          {secoesNav.map(([valor, nome]) => <button key={valor} className={aba === valor ? "ativo" : ""} onClick={() => setAba(valor)}><Icone nome={cozinha ? "cozinha" : valor} />{nome}</button>)}
+          {secoesNav.map(([valor, nome]) => <div key={valor}>
+            <button className={aba === valor ? "ativo" : ""} onClick={() => setAba(valor)}><Icone nome={cozinha ? "cozinha" : valor} />{nome}{valor === "config" && dono ? <span style={{ marginLeft: "auto" }}>{aba === "config" ? "▾" : "▸"}</span> : null}</button>
+            {valor === "config" && dono && aba === "config" && <div className="sidebar-submenu">
+              {[["restaurante", "Meu restaurante"], ["dinheiro", "Dinheiro"], ["equipe", "Equipe e avisos"], ["codaria", "Só a Codaria"]].map(([secao, rotulo]) => <button key={secao} className={configSecao === secao ? "ativo" : ""} onClick={() => setConfigSecao(secao)}>{rotulo}</button>)}
+            </div>}
+          </div>)}
         </nav>
-        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na comanda." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
+        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na comanda." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood{estado.versao_sistema ? ` v${estado.versao_sistema}` : ""} · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
       </aside>}
       <div className="conteudo-wrap">
         <header className="topbar">
           <div className="topbar-titulo">
-            <strong>{nomeCasa}</strong>
+            <strong>{nomeCasa}{estado.versao_sistema ? <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600 }}> · v{estado.versao_sistema}</span> : null}</strong>
             <small>{tituloSecao} · {subtitulo}</small>
           </div>
           <div className="topbar-usuario">

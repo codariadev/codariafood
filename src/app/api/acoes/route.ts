@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
       const nome = texto(corpo.nome, 40);
       const inicial = inteiro(corpo.numero_inicial, 1, 9999);
       const quantidade = inteiro(corpo.quantidade, 1, 500);
+      const ativa = corpo.ativa === false || corpo.ativa === 0 || corpo.ativa === "nao" ? 0 : 1;
       if (!id || !nome || inicial === null || quantidade === null) return erro("Confira nome, número inicial e quantidade de mesas");
       const numeros = Array.from({ length: quantidade }, (_, i) => inicial + i);
       const conflito = db.prepare("SELECT numero FROM mesas WHERE area_id<>? AND numero IN (" + numeros.map(() => "?").join(",") + ") LIMIT 1").get(id, ...numeros) as { numero: number } | undefined;
@@ -88,14 +89,17 @@ export async function POST(req: NextRequest) {
       const abertasFora = db.prepare("SELECT numero FROM mesas WHERE area_id=? AND estado<>'livre'").all(id) as { numero: number }[];
       const removida = abertasFora.find((m) => !numeros.includes(m.numero));
       if (removida) return erro(`A mesa ${removida.numero} está aberta e não pode sair da configuração`);
+      if (!ativa && abertasFora.length) return erro(`Não dá para desligar a área ${nome}: mesa(s) ${abertasFora.map((m) => m.numero).join(", ")} aberta(s). Feche antes de desligar.`);
+      const outrasAtivas = db.prepare("SELECT COUNT(*) AS total FROM areas WHERE id<>? AND ativa=1 AND nome NOT IN ('Balcão / retirada','Entrega')").get(id) as { total: number };
+      if (!ativa && !outrasAtivas.total) return erro("Pelo menos uma área de mesas precisa ficar ligada");
       db.exec("BEGIN");
       try {
-        db.prepare("UPDATE areas SET nome=?,numero_inicial=?,quantidade=? WHERE id=?").run(nome, inicial, quantidade, id);
+        db.prepare("UPDATE areas SET nome=?,numero_inicial=?,quantidade=?,ativa=? WHERE id=?").run(nome, inicial, quantidade, ativa, id);
         db.prepare("DELETE FROM mesas WHERE area_id=? AND estado='livre'").run(id);
         for (const numero of numeros) db.prepare("INSERT OR IGNORE INTO mesas(area_id,numero) VALUES(?,?)").run(id, numero);
         db.exec("COMMIT");
       } catch (e) { db.exec("ROLLBACK"); throw e; }
-      registrar("area_alterada", usuario.id, `${nome}: mesas ${inicial} a ${inicial + quantidade - 1}`);
+      registrar("area_alterada", usuario.id, ativa ? `${nome}: mesas ${inicial} a ${inicial + quantidade - 1}` : `${nome}: área desligada, mesas guardadas sem aparecer na operação`);
     } else if (acao === "salvar_categoria") {
       const nome = texto(corpo.nome, 40);
       if (!nome) return erro("Informe o nome da categoria");
