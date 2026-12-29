@@ -286,8 +286,8 @@ export default function TabletMesa() {
         <section className="cartao" style={{ width: "min(440px,100%)" }}>
           <h2 style={{ marginTop: 0 }}>Área da equipe</h2>
           <p style={{ color: "#cbd5e1", fontWeight: 700 }}>Sair do modo tablet só com login e senha da equipe.</p>
-          <input value={loginEquipe} onChange={(e) => setLoginEquipe(e.target.value)} placeholder="Login da equipe" autoComplete="username" style={{ width: "100%", padding: 13, fontSize: 18, borderRadius: 10, border: "1px solid rgba(255,255,255,.2)", background: "#1e293b", color: "#f1f5f9", boxSizing: "border-box" }} />
-          <input value={senhaEquipe} onChange={(e) => setSenhaEquipe(e.target.value)} placeholder="Senha" type="password" autoComplete="current-password" style={{ width: "100%", marginTop: 10, padding: 13, fontSize: 18, borderRadius: 10, border: "1px solid rgba(255,255,255,.2)", background: "#1e293b", color: "#f1f5f9", boxSizing: "border-box" }} />
+          <input value={loginEquipe} onChange={(e) => setLoginEquipe(e.target.value)} placeholder="Login da equipe" autoComplete="off" name="codariafood-equipe-acesso" data-lpignore="true" data-1p-ignore="true" style={{ width: "100%", padding: 13, fontSize: 18, borderRadius: 10, border: "1px solid rgba(255,255,255,.2)", background: "#1e293b", color: "#f1f5f9", boxSizing: "border-box" }} />
+          <input value={senhaEquipe} onChange={(e) => setSenhaEquipe(e.target.value)} placeholder="Senha" type="password" autoComplete="off" name="codariafood-equipe-senha" data-lpignore="true" data-1p-ignore="true" style={{ width: "100%", marginTop: 10, padding: 13, fontSize: 18, borderRadius: 10, border: "1px solid rgba(255,255,255,.2)", background: "#1e293b", color: "#f1f5f9", boxSizing: "border-box" }} />
           <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
             <button className="perigo" onClick={sairDoModo}>Sair do modo tablet</button>
             <button className="secundario" onClick={() => setSairAberto(false)}>Voltar</button>
