@@ -494,6 +494,8 @@ export function estado(usuario: Usuario) {
     erro: configBruta.sincronia_erro || "",
     pendentes,
     versao_nova: configBruta.sincronia_versao_nova || "",
+    restauracao_disponivel: configBruta.sincronia_restauracao_decisao === "aguardando" && Boolean(configBruta.sincronia_restauracao_de),
+    restauracao_de: configBruta.sincronia_restauracao_de || "",
     registros: db.prepare("SELECT tipo,enviado_em,detalhe FROM sincronia_registro ORDER BY id DESC LIMIT 5").all(),
   };
   const pagamentos = {

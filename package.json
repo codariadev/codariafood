@@ -25,7 +25,8 @@
     "iniciar": "node scripts/iniciar.mjs",
     "pacote": "node scripts/gerar-pacote.mjs",
     "test:banco-novo": "node scripts/testar-banco-novo.mjs",
-    "test:conexao": "node scripts/testar-conexao-selfservice.mjs"
+    "test:conexao": "node scripts/testar-conexao-selfservice.mjs",
+    "test:restauracao": "node scripts/testar-restauracao-troca-pc.mjs"
   },
-  "version": "0.3.8"
+  "version": "0.3.9"
 }

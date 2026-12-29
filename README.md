@@ -174,7 +174,7 @@ Atualização: a sincronia também confere se há versão nova e só avisa o don
 
 O cliente fala com um serviço HTTP simples, com a chave do restaurante no cabeçalho `Authorization: Bearer <chave>`:
 
-- `POST /sincronia/enviar` com `{ instalacao, versao, itens: [{ chave, tipo, criado_em, conteudo }] }`, onde `tipo` é `eventos` (registros novos, com `de`, `ate` e a lista) ou `snapshot` (cópia completa, com `nome`, `hash` e `conteudo_base64` do banco). Responde `{ aceitos: [chaves], destino: "dedicado" | "master" }`, e o destino vai para o log `sincronia_enviada` no Admin Food. **Enviar agora** força uma cópia completa nova mesmo sem movimento desde o último envio, para conferir o destino na hora. Item com chave já conhecida deve ser aceito de novo sem duplicar.
+- `POST /sincronia/enviar` com `{ instalacao, versao, itens: [{ chave, tipo, criado_em, conteudo }] }`, onde `tipo` é `eventos` (registros novos, com `de`, `ate` e a lista) ou `snapshot` (cópia completa, com `nome`, `hash` e `conteudo_base64` do banco). Responde `{ aceitos: [chaves], destino: "dedicado" | "master" }`, e o destino vai para o log `sincronia_enviada` no Admin Food. **Enviar agora** força uma cópia completa nova mesmo sem movimento desde o último envio, para conferir o destino na hora. Na **troca de computador**, o caixa novo vinculado não envia nada antes de o dono decidir: se há cópia guardada na nuvem, o envio fica segurado (o snapshot vazio nunca sobrescreve a última cópia), a tela **Cópia na nuvem** oferece **Restaurar cópia da nuvem** ou **Começar do zero neste computador** (os dois com a senha mestre), e só depois da decisão a sincronia volta a enviar. Restaurando, a cópia vale ao reiniciar e a **chave e a instalação novas deste caixa ficam** — a chave do computador antigo que vem dentro da cópia, mesmo revogada, não volta. Item com chave já conhecida deve ser aceito de novo sem duplicar.
 - `GET /sincronia/ultimo?instalacao=<id>` responde `{ snapshot: { chave, criado_em, conteudo_base64 } }` com a cópia mais recente daquele restaurante.
 - `GET /sincronia/versao` responde `{ versao: "x.y.z" }` com a versão mais nova publicada.
 
@@ -278,6 +278,10 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 ## Layout sem corte
 
 A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
+
+## Tela cheia e tamanho da interface
+
+No topo da tela do computador ficam os botões **−**, **%**, **+** e **Tela cheia**: o zoom ajusta o tamanho da interface (em monitor grande, 1920×1080, o padrão já abre maior que no notebook 1366×768) e a escolha fica guardada neste computador para as próximas aberturas. **Tela cheia** alterna entrar e sair; se o navegador não deixar, a tecla F11 faz o mesmo.
 
 ## Versão visível
 

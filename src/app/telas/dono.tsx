@@ -13,6 +13,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [modal, setModal] = useState<string | null>(null);
   const [confirmarRemover, setConfirmarRemover] = useState<number | null>(null);
   const [confirmarRestauracao, setConfirmarRestauracao] = useState(false);
+  const [confirmarZero, setConfirmarZero] = useState(false);
   const [senhaMestre, setSenhaMestre] = useState("");
   const [novaSenhaMestre, setNovaSenhaMestre] = useState("");
   const [metodoCobranca, setMetodoCobranca] = useState("ambos");
@@ -525,7 +526,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             {configSecao === "equipe" && cartaoAcao("config-app", "App do garçom e cozinha", "QR para baixar o app do garçom e instalar a cozinha", "QR baixa direto deste caixa")}
             {configSecao === "codaria" && cartaoAcao("config-assinatura", "Assinatura CodariaFood", "Plano, banco, vencimento e pagamento da mensalidade", estado.assinatura?.estado === "suspensa" ? "Suspensa" : estado.assinatura?.estado === "atrasada" ? "Atrasada" : estado.assinatura?.estado === "vencendo" ? "Vencendo" : estado.assinatura?.estado === "em_dia" ? "Em dia" : "Não configurada")}
             {configSecao === "restaurante" && cartaoAcao("config-self-service", "Self-service (tablet na mesa)", "Cliente abre a mesa com nome e telefone, pede pelo tablet e paga no balcão. Módulo adicional da assinatura.", config.self_service_ativo === "sim" ? "Ligado" : "Desligado")}
-            {configSecao === "codaria" && cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
+            {configSecao === "codaria" && cartaoAcao("config-sincronia", "Cópia na nuvem", "Backup fora do computador e acompanhamento de fora, quando há internet", config.sincronia_ativa !== "sim" ? "Desligada" : estado.sincronia?.restauracao_disponivel ? "Cópia esperando decisão" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado" : estado.sincronia?.estado === "erro" ? "Precisa conferir" : "Aguardando internet")}
             {configSecao === "restaurante" && <button className="acao-cartao" onClick={() => abrirPrimeiroUso && abrirPrimeiroUso()} title="Toque para abrir as opções">
               <span className="acao-dica">Toque para abrir ›</span>
               <strong>Primeiro uso guiado</strong>
@@ -776,11 +777,12 @@ export default function TelaDono({ ctx }: { ctx: any }) {
 {modal === "config-sincronia" && janela("Cópia na nuvem", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>O caixa continua funcionando sem internet, do mesmo jeito. Quando a internet volta, o sistema envia sozinho uma cópia dos dados e os registros novos para a nuvem. Se o computador quebrar, essa cópia recupera o restaurante numa instalação nova.</p>
           <p style={{ fontWeight: 800, color: estado.sincronia?.estado === "sincronizado" ? "#6ee7b7" : estado.sincronia?.estado === "erro" ? "#fca5a5" : "#fde68a" }}>
-            {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
+            {config.sincronia_ativa !== "sim" ? "Sincronia desligada" : estado.sincronia?.restauracao_disponivel ? "Cópia da nuvem esperando decisão" : estado.sincronia?.estado === "sincronizado" ? "Sincronizado com a nuvem" : estado.sincronia?.estado === "erro" ? "Precisa conferir a configuração" : "Aguardando internet para enviar"}
             {estado.sincronia?.pendentes ? ` · ${estado.sincronia.pendentes} envio(s) na fila` : ""}
             {estado.sincronia?.ultima ? ` · último envio às ${hora(estado.sincronia.ultima)}` : ""}
           </p>
           {estado.sincronia?.erro && config.sincronia_ativa === "sim" && <p style={{ color: "#fca5a5" }}>{estado.sincronia.erro}</p>}
+          {estado.sincronia?.restauracao_disponivel && <p style={{ color: "#fde68a", fontWeight: 800 }}>Este computador é novo e há uma cópia do restaurante guardada na nuvem{estado.sincronia.restauracao_de ? ` de ${new Date(estado.sincronia.restauracao_de).toLocaleString("pt-BR")}` : ""}. Nada foi enviado para não sobrescrever essa cópia. Restaure a cópia abaixo ou confirme começar do zero neste computador.</p>}
           {estado.sincronia?.versao_nova && <p style={{ color: "#a78bfa", fontWeight: 800 }}>Tem versão nova do sistema: {estado.sincronia.versao_nova}. Fale com a Codaria para atualizar fora do horário de pico.</p>}
           <label className="rotulo" style={{ marginTop: 0 }}>Enviar cópia para a nuvem?</label>
           <select value={config.sincronia_ativa || "nao"} onChange={(e) => setConfig({ ...config, sincronia_ativa: e.target.value })}>
@@ -805,6 +807,11 @@ export default function TelaDono({ ctx }: { ctx: any }) {
               <button className="perigo" onClick={async () => { const dados = await agir({ acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: senhaMestre }, "Cópia baixada: reinicie o sistema para ela valer"); if (dados) setConfirmarRestauracao(false); }}>Sim, baixar</button>
               <button className="secundario" onClick={() => setConfirmarRestauracao(false)}>Cancelar</button>
             </>}
+            {estado.sincronia?.restauracao_disponivel && (!confirmarZero ? <button className="secundario" onClick={() => setConfirmarZero(true)}>Começar do zero neste computador</button> : <>
+              <span style={{ alignSelf: "center", fontWeight: 700 }}>Começar do zero? A cópia deste computador substitui a guardada na nuvem.</span>
+              <button className="perigo" onClick={async () => { const dados = await agir({ acao: "sincronia_comecar_do_zero", confirmou_comecar_do_zero: true, senha_mestre: senhaMestre }, "Este computador começa do zero; a cópia dele vai para a nuvem"); if (dados) setConfirmarZero(false); }}>Sim, começar do zero</button>
+              <button className="secundario" onClick={() => setConfirmarZero(false)}>Cancelar</button>
+            </>)}
           </div>
           {estado.sincronia?.registros?.length > 0 && <div style={{ marginTop: 16 }}>
             <strong>Últimos envios</strong>
