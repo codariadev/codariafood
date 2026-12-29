@@ -18,6 +18,8 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const [copiaEscolhida, setCopiaEscolhida] = useState("");
   const [carregandoCopias, setCarregandoCopias] = useState(false);
   const [paginaCopias, setPaginaCopias] = useState(0);
+  const [paginaPendentes, setPaginaPendentes] = useState(0);
+  const [paginaHistorico, setPaginaHistorico] = useState(0);
   const [suporteAberto, setSuporteAberto] = useState(false);
   const [suporteLiberado, setSuporteLiberado] = useState(false);
   const tamanhoCopia = (bytes: number) => !bytes ? "tamanho não registrado" : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -74,14 +76,14 @@ export default function TelaDono({ ctx }: { ctx: any }) {
   const dataBr = (valor: string) => valor ? valor.slice(0, 10).split("-").reverse().join("/") : "";
   const rotuloTipoCobranca = (tipo: string) => tipo === "implementacao" ? "Implementação" : tipo === "avulsa" ? "Avulsa" : "Mensalidade";
   const rotuloStatusCobranca = (c: any) => c.status === "assinatura_ativa" ? "Assinatura ativa no cartão" : c.status === "paga" ? "Paga" : c.status === "paga_externa" ? "Paga por fora" : ["aguardando_assinatura", "aguardando_autorizacao"].includes(c.status) ? "Aguardando cadastro do cartão" : ["atrasada", "vencida", "inadimplente"].includes(c.status) ? "Atrasada" : "Aguardando pagamento";
-  const linhaCobranca = (c: any) => <div key={c.referencia} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", border: "1px solid #334155", borderRadius: 12, padding: "10px 12px" }}>
+  const linhaCobranca = (c: any) => <div key={c.referencia} className="linha-cobranca">
     <span style={{ display: "grid", gap: 2 }}>
       <strong>{rotuloTipoCobranca(c.tipo)} · {c.descricao || rotuloTipoCobranca(c.tipo)}</strong>
       <small style={{ color: "#9ca3af" }}>{c.vencimento ? `Vence em ${dataBr(c.vencimento)} · ` : ""}{rotuloStatusCobranca(c)}{c.paga_em ? ` · paga em ${dataBr(c.paga_em)}` : ""}{c.tipo !== "implementacao" && (c.multa_centavos || c.juros_centavos) ? ` · encargos do CRM: multa ${reais(c.multa_centavos || 0)}, juros ${reais(c.juros_centavos || 0)}` : ""}</small>
     </span>
     <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
       <strong style={{ color: "#a78bfa" }}>{c.valor_centavos ? reais(c.valor_centavos) : "valor no painel"}</strong>
-      {c.status === "assinatura_ativa" ? <small style={{ color: "#6ee7b7", fontWeight: 700 }}>Sem pagar de novo</small> : c.pagavel && (c.link_pagamento ? <a href={c.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: c.tipo === "mensalidade" && (c.modo_pagamento === "recorrente" || modoPagamento === "recorrente") ? "cartao" : metodoCobranca, referencia: c.referencia }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
+      {c.status === "assinatura_ativa" ? null : c.pagavel && (c.link_pagamento ? <a href={c.link_pagamento} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: c.tipo === "mensalidade" && (c.modo_pagamento === "recorrente" || modoPagamento === "recorrente") ? "cartao" : metodoCobranca, referencia: c.referencia }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
     </span>
   </div>;
   const [atualizacao, setAtualizacao] = useState<any>(null);
@@ -192,7 +194,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, [modal]);
-  const janela = (titulo: string, conteudo: any, largura = 860) => <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} onClick={() => setModal(null)}>
+  const janela = (titulo: string, conteudo: any, largura = 1180) => <div className="modal-fundo" style={{ zIndex: 80, placeItems: "center", padding: 12 }} onClick={() => setModal(null)}>
     <section className="cartao modal-painel" style={{ width: `min(96vw, ${largura}px)` }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
       <div className="modal-painel-cabecalho">
         <h2 style={{ margin: 0, fontSize: 22 }}>{titulo}</h2>
@@ -619,11 +621,11 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             </button>}
           </div>
         </div>}
-        {modal === "caixa" && janela("Caixa do turno", secaoCaixa, 980)}
-        {modal === "recentes" && janela("Pagamentos", <div style={{ display: "grid", gap: 14 }}>{blocoFormas}{blocoRecentes}</div>, 980)}
-        {modal === "repasse" && janela("Repasse dos garçons", blocoRepasse, 860)}
-        {modal === "despesas" && janela("Despesas e contas a pagar", blocoDespesas, 980)}
-        {modal === "exportar" && janela("Exportar e backup", blocoExportar, 640)}
+        {modal === "caixa" && janela("Caixa do turno", secaoCaixa, 1240)}
+        {modal === "recentes" && janela("Pagamentos", <div style={{ display: "grid", gap: 14 }}>{blocoFormas}{blocoRecentes}</div>, 1240)}
+        {modal === "repasse" && janela("Repasse dos garçons", blocoRepasse, 1180)}
+        {modal === "despesas" && janela("Despesas e contas a pagar", blocoDespesas, 1240)}
+        {modal === "exportar" && janela("Exportar e backup", blocoExportar, 980)}
         {modal === "item" && janela(item.id ? "Editar item" : "Novo item do cardápio", <div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Categoria<select value={item.categoria_id} onChange={(e) => setItem({ ...item, categoria_id: e.target.value })}>{estado.categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
@@ -639,14 +641,14 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button onClick={async () => { const dados = await agir({ acao: "salvar_item", id: item.id, categoria_id: Number(item.categoria_id), nome: item.nome, preco_centavos: Math.round(Number(String(item.preco).replace(",", ".")) * 100), opcionais: item.opcionais, retiradas: item.retiradas, estoque_quantidade: controlaEstoque && item.estoque_quantidade !== "" ? Number(item.estoque_quantidade) : null, estoque_minimo: controlaEstoque && item.estoque_minimo !== "" ? Number(item.estoque_minimo) : 0, vai_cozinha: item.vai_cozinha || "sim" }, "Item salvo no cardápio"); if (dados) setModal(null); }}>Salvar item</button>
             <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-        </div>, 760)}
+        </div>, 1180)}
         {modal === "categoria" && janela("Nova categoria", <div>
           <label>Nome da categoria<input placeholder="Ex.: Lanches" value={categoria} onChange={(e) => setCategoria(e.target.value)} /></label>
           <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
             <button onClick={async () => { const dados = await agir({ acao: "salvar_categoria", nome: categoria }, "Categoria criada"); if (dados) { setCategoria(""); setModal(null); } }}>Criar categoria</button>
             <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-        </div>, 520)}
+        </div>, 760)}
         {modal === "pessoa" && janela(pessoa.id ? "Editar pessoa" : "Nova pessoa", <div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Nome<input value={pessoa.nome} onChange={(e) => setPessoa({ ...pessoa, nome: e.target.value })} /></label>
@@ -661,13 +663,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button onClick={async () => { const dados = await agir({ acao: "salvar_usuario", ...pessoa }, "Pessoa salva"); if (dados) setModal(null); }}>Salvar pessoa</button>
             <button className="secundario" onClick={() => setModal(null)}>Cancelar</button>
           </div>
-        </div>, 700)}
+        </div>, 980)}
         {modal === "config-estabelecimento" && janela("Estabelecimento", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Nome do estabelecimento</label>
           <input placeholder="Ex.: Restaurante da Praça" value={config.nome_estabelecimento || ""} onChange={(e) => setConfig({ ...config, nome_estabelecimento: e.target.value })} />
           <p style={{ color: "#9ca3af", margin: "6px 0 0" }}>Aparece na barra lateral, no topo da tela e na comanda do cliente.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 560)}
+        </div>, 760)}
         {modal === "config-mesas" && janela("Mesas e áreas", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Defina a numeração de cada área. Exemplo: internas de 1 a 20 e externas de 21 a 35. Restaurante só com área interna ou só externa: desligue a outra em "Usar esta área".</p>
           {areas.filter((area: any) => area.nome !== "Balcão / retirada" && area.nome !== "Entrega").map((area: any) => { const indice = areas.findIndex((a: any) => a.id === area.id); return ( <div key={area.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, alignItems: "end", marginTop: 14 }}>
@@ -678,7 +680,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button onClick={() => agir({ acao: "salvar_area", ...area }, area.ativa === 0 ? `Área ${area.nome} desligada` : `Área ${area.nome} atualizada`)}>Salvar área</button>
             {area.ativa === 0 && <p style={{ gridColumn: "1 / -1", color: "#fde68a", margin: 0 }}>Área desligada some da operação e do garçom, mas as mesas e o histórico ficam guardados. Para voltar, ligue aqui de novo. Se houver mesa aberta nela, o sistema avisa e não desliga.</p>}
           </div>); })}
-        </div>, 860)}
+        </div>, 1180)}
         {modal === "config-pagamento" && janela("Pagamento e checkout", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Onde o cliente paga?</label>
           <select value={config.pagamento_modo} onChange={(e) => setConfig({ ...config, pagamento_modo: e.target.value })}>
@@ -691,7 +693,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <option value="sim">Sim, e o caixa confirma quando receber a comanda ou o dinheiro</option>
           </select>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 640)}
+        </div>, 980)}
         {modal === "config-repasse" && janela("Repasse dos garçons", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Como divide a porcentagem dos garçons?</label>
           <select value={config.repasse_modo} onChange={(e) => setConfig({ ...config, repasse_modo: e.target.value })}>
@@ -711,7 +713,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Máximo de mesas abertas por garçom<input inputMode="numeric" value={config.cooldown_teto_mesas} onChange={(e) => setConfig({ ...config, cooldown_teto_mesas: e.target.value })} /></label>
           </div>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 760)}
+        </div>, 1180)}
         {modal === "config-estoque" && janela("Estoque", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Controlar estoque dos itens?</label>
           <select value={config.controla_estoque || "nao"} onChange={(e) => setConfig({ ...config, controla_estoque: e.target.value })}>
@@ -725,7 +727,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <p style={{ color: "#9ca3af" }}>A quantidade de cada item fica no Cardápio, ao editar o item. Item sem quantidade preenchida não é controlado.</p></>}
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 640)}
+        </div>, 980)}
         {modal === "config-avisos" && janela("Avisos e impressão", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Sons de aviso, cada tela com o seu:</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
@@ -739,7 +741,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <label>Imprimir prestação no fechamento?<select value={config.impressora_fechamento} onChange={(e) => setConfig({ ...config, impressora_fechamento: e.target.value })}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
           </div>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 700)}
+        </div>, 980)}
         {modal === "config-self-service" && janela("Self-service (tablet na mesa)", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Um tablet por mesa: o cliente abre a mesa com nome e telefone obrigatórios, pede pelo cardápio, chama o garçom e fecha a conta pelo tablet. O pagamento é no balcão: ao fechar, a mesa pisca no PDV com alarme até o caixa concluir o pagamento ou reabrir. Só funciona com o módulo self-service ativo na assinatura (adicional mensal) e com esta chave ligada.</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Self-service neste restaurante?</label>
@@ -757,13 +759,13 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button className="perigo" onClick={async () => { await agir({ acao: "desvincular_tablet", numero: Number(tabletMesa) }, `Tablet da mesa ${tabletMesa} desvinculado`); setTabletLink(""); }}>Desvincular</button>
           </div>
           {tabletLink && <p style={{ wordBreak: "break-all", background: "#1e293b", borderRadius: 12, padding: 14, fontWeight: 700 }}>Abra no tablet da mesa {tabletMesa}:<br />{tabletLink}</p>}
-        </div>, 700)}
+        </div>, 980)}
         {modal === "config-entrega" && janela("Entrega", <div>
           <label className="rotulo" style={{ marginTop: 0 }}>Taxa de entrega em reais</label>
           <input inputMode="decimal" placeholder="Ex.: 8,00" value={config.taxa_entrega_centavos === undefined || config.taxa_entrega_centavos === "" ? "" : String(Number(config.taxa_entrega_centavos) / 100).replace(".", ",")} onChange={(e) => setConfig({ ...config, taxa_entrega_centavos: e.target.value === "" ? "0" : String(Math.round(Number(e.target.value.replace(",", ".")) * 100) || 0) })} />
           <p style={{ color: "#9ca3af" }}>Entra no total de cada comanda de entrega aberta depois de salvar. Deixe zero para não cobrar taxa.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 560)}
+        </div>, 760)}
         {modal === "config-acesso" && janela("Acesso e login", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Dono e caixa entram com texto e senha. Cozinha mantém o PIN simples. Para o garçom, escolha:</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Como o garçom entra?</label>
@@ -773,7 +775,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
           </select>
           <p style={{ color: "#9ca3af" }}>Com o ponto fixo ligado, em Equipe o dono marca quais logins de garçom são ponto fixo. Ao entrar na tela de login normal com um login marcado, abre direto o painel compartilhado: vários garçons usam o mesmo aparelho, cada um monta o pedido e se identifica com o próprio usuário e senha ao confirmar e entregar. Login de garçom sem a marca entra no garçom mobile. Desligando aqui, o campo some do cadastro e todo garçom entra no mobile.</p>
           <button style={{ marginTop: 16 }} onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
-        </div>, 640)}
+        </div>, 980)}
         {modal === "config-app" && janela("App do garçom e cozinha", <div>
           <p style={{ color: "#9ca3af", marginTop: 0 }}>Garçom usa o app no celular, com aviso sonoro mesmo com o app minimizado. A cozinha instala pelo navegador, sem baixar arquivo, e fica com a tela aberta o expediente todo.</p>
           <label className="rotulo" style={{ marginTop: 0 }}>Endereço externo do app do garçom (opcional)</label>
@@ -792,78 +794,96 @@ export default function TelaDono({ ctx }: { ctx: any }) {
               <p style={{ color: "#cbd5e1", lineHeight: 1.6 }}>Aponte a câmera, abra no navegador e toque em instalar o app ou adicionar à tela inicial. Depois entre com o PIN da cozinha. No monitor secundário do próprio caixa, use o botão Abrir cozinha na Operação, sem PIN.</p>
             </section>
           </div>
-        </div>, 860)}
-        {modal === "config-assinatura" && janela("Assinatura CodariaFood", <div>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Plano, preço e banco vêm do painel da Codaria, igual ao Codaria SaaS: banco compartilhado incluso, banco dedicado opcional quando contratado. Aqui o dono só acompanha e paga.</p>
-          <p style={{ fontWeight: 800, fontSize: 19, color: estado.assinatura?.suspensa || estado.assinatura?.estado === "atrasada" || estado.assinatura?.estado === "cancelada" ? "#fca5a5" : estado.assinatura?.estado === "vencendo" ? "#fde68a" : "#6ee7b7" }}>
-            {estado.assinatura?.estado === "suspensa" ? "Assinatura suspensa por atraso" : estado.assinatura?.estado === "cancelada" ? "Assinatura cancelada" : estado.assinatura?.estado === "atrasada" ? `Mensalidade atrasada há ${estado.assinatura.dias_atraso} dia(s)` : estado.assinatura?.estado === "vencendo" ? `Mensalidade vence em ${estado.assinatura.dias_para_vencer} dia(s)` : estado.assinatura?.estado === "em_dia" ? "Assinatura em dia" : "Assinatura ainda não configurada pela Codaria"}
-          </p>
-          <div style={{ display: "grid", gap: 8, color: "#cbd5e1" }}>
-            <span>Plano: <strong>{estado.assinatura?.plano_nome || estado.assinatura?.plano || "a definir no painel"}</strong>{estado.assinatura?.valor_centavos ? ` · ${reais(estado.assinatura.valor_centavos)}/mês` : ""}</span>
-            <span>Banco: <strong>{estado.assinatura?.banco === "dedicado" ? "dedicado" : "compartilhado incluso"}</strong>{estado.assinatura?.banco_valor_centavos ? ` · ${reais(estado.assinatura.banco_valor_centavos)}/mês` : ""}</span>
-            {estado.assinatura?.competencia && <span>Mensalidade: <strong>{estado.assinatura.competencia.split("-").reverse().join("/")}</strong>{estado.assinatura?.vencimento ? <> · vence em <strong>{estado.assinatura.vencimento.slice(0, 10).split("-").reverse().join("/")}</strong></> : ""}{modoPagamento ? <> · {modoPagamento === "recorrente" ? "recorrente no cartão" : "pagamento manual"}</> : ""}</span>}
-            {totalMensalCentavos > 0 && <span>Total mensal: <strong>{reais(totalMensalCentavos)}/mês</strong>{estado.assinatura?.banco_valor_centavos ? " (plano + banco dedicado)" : ""}</span>}
-            {proximoVencimento && <span>Próximo vencimento: <strong>{dataBr(proximoVencimento)}</strong></span>}
-            <span>Suspensão após {estado.assinatura?.dias_suspensao ?? 15} dias de atraso, como no contrato. Comandas abertas sempre podem ser encerradas e os dados nunca são apagados.</span>
-            {estado.assinatura?.ultima_conferencia && <span>Última conferência com a Codaria: {hora(estado.assinatura.ultima_conferencia)}</span>}
+        </div>, 1180)}
+        {modal === "config-assinatura" && janela("Assinatura CodariaFood", <div className="copia-nuvem">
+          <p className="copia-nuvem-sub">Tudo numa tela só, sem rolagem. Plano, preço e banco vêm do painel da Codaria; aqui o dono só acompanha e paga.</p>
+          <div className="tela-grade">
+            <section className="tela-coluna">
+              <strong>Assinatura</strong>
+              <p style={{ fontWeight: 800, fontSize: 19, margin: 0, color: estado.assinatura?.suspensa || estado.assinatura?.estado === "atrasada" || estado.assinatura?.estado === "cancelada" ? "#fca5a5" : estado.assinatura?.estado === "vencendo" ? "#fde68a" : "#6ee7b7" }}>
+                {estado.assinatura?.estado === "suspensa" ? "Assinatura suspensa por atraso" : estado.assinatura?.estado === "cancelada" ? "Assinatura cancelada" : estado.assinatura?.estado === "atrasada" ? `Mensalidade atrasada há ${estado.assinatura.dias_atraso} dia(s)` : estado.assinatura?.estado === "vencendo" ? `Mensalidade vence em ${estado.assinatura.dias_para_vencer} dia(s)` : estado.assinatura?.estado === "em_dia" ? "Assinatura em dia" : "Assinatura ainda não configurada pela Codaria"}
+              </p>
+              <div style={{ display: "grid", gap: 8, color: "#cbd5e1" }}>
+                <span>Plano: <strong>{estado.assinatura?.plano_nome || estado.assinatura?.plano || "a definir no painel"}</strong>{estado.assinatura?.valor_centavos ? ` · ${reais(estado.assinatura.valor_centavos)}/mês` : ""}</span>
+                <span>Banco: <strong>{estado.assinatura?.banco === "dedicado" ? "dedicado" : "compartilhado incluso"}</strong>{estado.assinatura?.banco_valor_centavos ? ` · ${reais(estado.assinatura.banco_valor_centavos)}/mês` : ""}</span>
+                {estado.assinatura?.competencia && <span>Mensalidade: <strong>{estado.assinatura.competencia.split("-").reverse().join("/")}</strong>{estado.assinatura?.vencimento ? <> · vence em <strong>{estado.assinatura.vencimento.slice(0, 10).split("-").reverse().join("/")}</strong></> : ""}{modoPagamento ? <> · {modoPagamento === "recorrente" ? "recorrente no cartão" : "pagamento manual"}</> : ""}</span>}
+                {totalMensalCentavos > 0 && <span>Total mensal: <strong>{reais(totalMensalCentavos)}/mês</strong>{estado.assinatura?.banco_valor_centavos ? " (plano + banco dedicado)" : ""}</span>}
+                {proximoVencimento && <span>Próximo vencimento: <strong>{dataBr(proximoVencimento)}</strong></span>}
+                <span>Suspensão após {estado.assinatura?.dias_suspensao ?? 15} dias de atraso, como no contrato. Comandas abertas sempre podem ser encerradas e os dados nunca são apagados.</span>
+                {estado.assinatura?.ultima_conferencia && <span>Última conferência com a Codaria: {hora(estado.assinatura.ultima_conferencia)}</span>}
+              </div>
+              <strong>Cobrança</strong>
+              <span style={{ color: "#cbd5e1" }}>{mensagemMensalidade}{estado.pagamentos?.cobranca?.valor_centavos ? ` Valor: ${reais(estado.pagamentos.cobranca.valor_centavos)}.` : ""}</span>
+              {estado.pagamentos?.erro && <p style={{ color: "#fca5a5", margin: 0 }}>{estado.pagamentos.erro}</p>}
+              {config.pagamentos_configurada === "sim" ? <>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+                  {!mensalidadeQuitada && modoPagamento !== "recorrente" && <label>Pagar com<select value={metodoCobranca} onChange={(e) => setMetodoCobranca(e.target.value)}>
+                    <option value="ambos">Cartão ou boleto</option>
+                    <option value="cartao">Só cartão</option>
+                    <option value="boleto">Só boleto</option>
+                  </select></label>}
+                  {!listaCobrancas.length && !mensalidadeQuitada && (linkPagar && !cobrancaEncerrada ? <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: modoPagamento === "recorrente" ? "cartao" : metodoCobranca }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
+                  <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Pagamento conferido com a Codaria"); }}>{mensalidadeQuitada || cobrancaEncerrada ? "Conferir" : "Já paguei, conferir"}</button>
+                </div>
+                <p style={{ color: "#9ca3af", margin: 0 }}>Depois de pagar, toque em conferir: a confirmação libera a assinatura aqui. Sem internet, o sistema segue com a última informação conhecida e nada para na operação.</p>
+                {estado.pagamentos?.lista_erro && <p style={{ color: "#fde68a", margin: 0 }}>{listaCobrancas.length ? "A lista completa não atualizou agora; ao lado está a última conhecida." : "A lista completa de cobranças ainda não está disponível; vale a mensalidade acima."}</p>}
+              </> : <>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {linkPagar && <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a>}
+                  <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Assinatura conferida com a Codaria"); }}>Conferir agora</button>
+                </div>
+                <p style={{ color: "#9ca3af", margin: 0 }}>A conferência usa a mesma conexão da cópia na nuvem e a mesma chave do restaurante. Sem internet, o sistema segue com a última informação conhecida.</p>
+              </>}
+            </section>
+            <section className="tela-coluna">
+              <strong>Cobranças pendentes</strong>
+              {cobrancasPendentes.length ? <>
+                <div className="tela-lista">{cobrancasPendentes.slice(paginaPendentes * 3, paginaPendentes * 3 + 3).map(linhaCobranca)}</div>
+                {cobrancasPendentes.length > 3 && <div className="tela-paginas">
+                  <button className="secundario" disabled={paginaPendentes === 0} onClick={() => setPaginaPendentes(Math.max(0, paginaPendentes - 1))}>‹ Anteriores</button>
+                  <small style={{ color: "#9ca3af" }}>Página {paginaPendentes + 1} de {Math.ceil(cobrancasPendentes.length / 3)} · 3 por página</small>
+                  <button className="secundario" disabled={(paginaPendentes + 1) * 3 >= cobrancasPendentes.length} onClick={() => setPaginaPendentes(paginaPendentes + 1)}>Próximas ›</button>
+                </div>}
+              </> : <p style={{ color: "#9ca3af", margin: 0 }}>{listaCobrancas.length ? "Nenhuma cobrança pendente." : "Sem lista da Codaria por enquanto; toque em conferir quando houver internet."}</p>}
+              {implementacaoPendente.length > 0 && <>
+                <strong>Implementação</strong>
+                <p style={{ color: "#9ca3af", margin: 0 }}>Valor fechado, separado da mensalidade, sem multa nem juros.</p>
+                <div className="tela-lista">{implementacaoPendente.slice(0, 2).map(linhaCobranca)}</div>
+              </>}
+              <strong>Histórico de pagamentos</strong>
+              {historicoPagos.length ? <>
+                <div className="tela-lista">{historicoPagos.slice(paginaHistorico * 3, paginaHistorico * 3 + 3).map(linhaCobranca)}</div>
+                {historicoPagos.length > 3 && <div className="tela-paginas">
+                  <button className="secundario" disabled={paginaHistorico === 0} onClick={() => setPaginaHistorico(Math.max(0, paginaHistorico - 1))}>‹ Anteriores</button>
+                  <small style={{ color: "#9ca3af" }}>Página {paginaHistorico + 1} de {Math.ceil(historicoPagos.length / 3)} · 3 por página</small>
+                  <button className="secundario" disabled={(paginaHistorico + 1) * 3 >= historicoPagos.length} onClick={() => setPaginaHistorico(paginaHistorico + 1)}>Próximas ›</button>
+                </div>}
+              </> : <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pagamento registrado ainda.</p>}
+              {estado.pagamentos?.lista_atualizada_em && <small style={{ color: "#9ca3af" }}>Lista conferida com a Codaria às {hora(estado.pagamentos.lista_atualizada_em)}.</small>}
+            </section>
           </div>
-          {config.pagamentos_configurada === "sim" ? <div style={{ marginTop: 16, display: "grid", gap: 10 }}>
-            <strong>Cobrança</strong>
-            <span style={{ color: "#cbd5e1" }}>{mensagemMensalidade}{estado.pagamentos?.cobranca?.valor_centavos ? ` Valor: ${reais(estado.pagamentos.cobranca.valor_centavos)}.` : ""}</span>
-            {estado.pagamentos?.erro && <p style={{ color: "#fca5a5", margin: 0 }}>{estado.pagamentos.erro}</p>}
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
-              {!mensalidadeQuitada && modoPagamento !== "recorrente" && <label>Pagar com<select value={metodoCobranca} onChange={(e) => setMetodoCobranca(e.target.value)}>
-                <option value="ambos">Cartão ou boleto</option>
-                <option value="cartao">Só cartão</option>
-                <option value="boleto">Só boleto</option>
-              </select></label>}
-              {!listaCobrancas.length && !mensalidadeQuitada && (linkPagar && !cobrancaEncerrada ? <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a> : <button onClick={async () => { await agir({ acao: "pagamentos_criar_cobranca", metodo: modoPagamento === "recorrente" ? "cartao" : metodoCobranca }, "Cobrança pronta. Toque em Pagar."); }}>Pagar</button>)}
-              <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Pagamento conferido com a Codaria"); }}>{mensalidadeQuitada || cobrancaEncerrada ? "Conferir" : "Já paguei, conferir"}</button>
-            </div>
-            <p style={{ color: "#9ca3af", margin: 0 }}>Depois de pagar, toque em conferir: a confirmação libera a assinatura aqui. Sem internet, o sistema segue com a última informação conhecida e nada para na operação.</p>
-            {estado.pagamentos?.lista_erro && <p style={{ color: "#fde68a", margin: 0 }}>{listaCobrancas.length ? "A lista completa não atualizou agora; abaixo está a última conhecida." : "A lista completa de cobranças ainda não está disponível; vale a mensalidade acima."}</p>}
-            <strong style={{ marginTop: 6 }}>Cobranças pendentes</strong>
-            {cobrancasPendentes.length ? cobrancasPendentes.map(linhaCobranca) : <p style={{ color: "#9ca3af", margin: 0 }}>{listaCobrancas.length ? "Nenhuma cobrança pendente." : "Sem lista da Codaria por enquanto; toque em conferir quando houver internet."}</p>}
-            {implementacaoPendente.length > 0 && <>
-              <strong style={{ marginTop: 6 }}>Implementação</strong>
-              <p style={{ color: "#9ca3af", margin: 0 }}>Valor fechado, separado da mensalidade, sem multa nem juros.</p>
-              {implementacaoPendente.map(linhaCobranca)}
-            </>}
-            <strong style={{ marginTop: 6 }}>Histórico de pagamentos</strong>
-            {historicoPagos.length ? historicoPagos.map(linhaCobranca) : <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pagamento registrado ainda.</p>}
-            {estado.pagamentos?.lista_atualizada_em && <small style={{ color: "#9ca3af" }}>Lista conferida com a Codaria às {hora(estado.pagamentos.lista_atualizada_em)}.</small>}
-          </div> : <div>
-            <span style={{ color: "#cbd5e1", display: "block", marginTop: 16 }}>{mensagemMensalidade}</span>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-              {linkPagar && <a href={linkPagar} target="_blank" rel="noreferrer"><button>Pagar</button></a>}
-              <button className="secundario" onClick={async () => { await agir({ acao: "sincronizar_agora" }, "Assinatura conferida com a Codaria"); }}>Conferir agora</button>
-            </div>
-            <p style={{ color: "#9ca3af" }}>A conferência usa a mesma conexão da cópia na nuvem e a mesma chave do restaurante. Sem internet, o sistema segue com a última informação conhecida.</p>
-          </div>}
-          <div style={{ marginTop: 20, borderTop: "1px solid #334155", paddingTop: 16, display: "grid", gap: 10 }}>
-            <strong>Conexão de cobrança da Codaria</strong>
-            <span style={{ color: "#9ca3af" }}>{config.pagamentos_configurada === "sim" ? "Conectada: a mensalidade é gerada e conferida direto com a Codaria." : "Ainda não conectada. O dono não precisa gerar nem colar chave: endereço e chave do caixa chegam sozinhos no primeiro acesso do dono com o login do CRM (ao trocar a senha inicial) e valem para a cópia na nuvem e para a cobrança. Se continuar assim depois desse acesso, fale com a Codaria; não gere chave nova por conta própria."} A senha mestra da Codaria é outra senha, local deste caixa, só para a Codaria alterar esta conexão depois; não é a senha do dono nem a do CRM, e o dono não precisa mexer nela. A chave nunca aparece nas telas da equipe.</span>
+          <div className="tela-rodape">
+            <span style={{ color: "#9ca3af", maxWidth: 760 }}><strong style={{ color: "#f1f5f9" }}>Conexão de cobrança da Codaria.</strong> {config.pagamentos_configurada === "sim" ? "Conectada: a mensalidade é gerada e conferida direto com a Codaria." : "Ainda não conectada. O dono não precisa gerar nem colar chave: endereço e chave do caixa chegam sozinhos no primeiro acesso do dono com o login do CRM e valem para a cópia na nuvem e para a cobrança. Se continuar assim depois desse acesso, fale com a Codaria; não gere chave nova por conta própria."} A chave nunca aparece nas telas da equipe.</span>
             {!suporteAberto && <button className="secundario" onClick={() => { setSuporteAberto(true); if (config.senha_mestre_definida !== "sim") setSuporteLiberado(true); }}>Suporte Codaria</button>}
-            {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte"><strong>Suporte Codaria</strong><label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label><button onClick={liberarSuporte}>Liberar suporte</button></div>}
-            {suporteAberto && suporteLiberado && <>
+          </div>
+          {suporteAberto && !suporteLiberado && <div className="copia-nuvem-suporte"><strong>Suporte Codaria</strong><span style={{ color: "#9ca3af" }}>A senha mestra da Codaria é local deste caixa, só para a Codaria alterar esta conexão; não é a senha do dono nem a do CRM.</span><label>Senha mestre da Codaria<input type="password" autoComplete="off" name="codariafood-senha-mestre-suporte" data-lpignore="true" data-1p-ignore="true" placeholder="Só a Codaria abre o suporte" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label><div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button onClick={liberarSuporte}>Liberar suporte</button><button className="secundario" onClick={() => { setSuporteAberto(false); setSenhaMestre(""); }}>Fechar suporte</button></div></div>}
+          {suporteAberto && suporteLiberado && <div className="copia-nuvem-suporte">
+            <strong>Suporte Codaria liberado</strong>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
               <label>Endereço da cobrança<input placeholder="https://..." value={config.pagamentos_endereco || ""} onChange={(e) => setConfig({ ...config, pagamentos_endereco: e.target.value })} /></label>
               <label>Chave de cobrança do restaurante<input type="password" autoComplete="off" placeholder={config.pagamentos_tem_chave === "sim" ? "Já guardada, preencha só para trocar" : "Cole a chave recebida"} value={config.pagamentos_chave || ""} onChange={(e) => setConfig({ ...config, pagamentos_chave: e.target.value })} /></label>
-            </div>
-            <p style={{ color: "#fde68a", margin: 0 }}>{config.senha_mestre_definida === "sim" ? "Este caixa já tem senha mestre definida. Informe a atual para alterar; não existe senha padrão." : "Este caixa ainda não tem senha mestre. O campo abaixo cria a primeira agora: escolha uma senha da Codaria com pelo menos 8 caracteres e guarde. Não existe senha padrão para procurar."}</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
               {config.senha_mestre_definida === "sim" ? <label>Senha mestre da Codaria<input type="password" autoComplete="off" placeholder="Só a Codaria altera esta configuração" value={senhaMestre} onChange={(e) => setSenhaMestre(e.target.value)} /></label> : null}
               <label>{config.senha_mestre_definida === "sim" ? "Nova senha mestre, só para trocar" : "Definir a senha mestre da Codaria"}<input type="password" autoComplete="off" name="codariafood-nova-senha-mestre" data-lpignore="true" data-1p-ignore="true" placeholder="Mínimo de 8 caracteres" value={novaSenhaMestre} onChange={(e) => setNovaSenhaMestre(e.target.value)} /></label>
             </div>
+            <p style={{ color: "#fde68a", margin: 0 }}>{config.senha_mestre_definida === "sim" ? "Este caixa já tem senha mestre definida. Informe a atual para alterar; não existe senha padrão." : "Este caixa ainda não tem senha mestre. O campo acima cria a primeira agora: escolha uma senha da Codaria com pelo menos 8 caracteres e guarde. Não existe senha padrão para procurar."}</p>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button className="secundario" onClick={async () => { const dados = await agir({ acao: "salvar_config", config, senha_mestre: senhaMestre, nova_senha_mestre: novaSenhaMestre }, "Conexão de cobrança salva"); if (dados) { setConfig({ ...dados.config, pagamentos_chave: "", sincronia_chave: "" }); setSenhaMestre(""); setNovaSenhaMestre(""); } }}>Salvar conexão</button>
               {config.pagamentos_configurada === "sim" && <button className="secundario" onClick={async () => { await agir({ acao: "pagamentos_conferir" }, "Assinatura conferida com a Codaria"); }}>Conferir assinatura</button>}
               <button className="secundario" onClick={() => { setSuporteAberto(false); setSuporteLiberado(false); setSenhaMestre(""); setNovaSenhaMestre(""); }}>Fechar suporte</button>
             </div>
-            </>}
-          </div>
-        </div>, 760)}
-        
+          </div>}
+        </div>, 1240)}
+
         {modal === "config-sincronia" && janela("Cópia na nuvem", <div className="copia-nuvem">
           <p className="copia-nuvem-sub">Tudo numa tela só, sem rolagem. O caixa segue sem internet; quando ela volta, a cópia sobe sozinha.</p>
           <div className="copia-nuvem-grade">
@@ -964,7 +984,7 @@ export default function TelaDono({ ctx }: { ctx: any }) {
             <button onClick={async () => { const dados = await agir({ acao: "salvar_config", config }, "Configurações salvas"); if (dados) setModal(null); }}>Salvar</button>
             <button className="secundario" onClick={async () => { await agir({ acao: "salvar_config", config }, "Configurações salvas"); const dados = await agir({ acao: "backup_agora" }, "Backup guardado"); }}>Fazer backup agora</button>
           </div>
-        </div>, 640)}
+        </div>, 980)}
     </div>
   );
 }
