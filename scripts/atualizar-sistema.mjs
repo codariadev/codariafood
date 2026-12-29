@@ -4,6 +4,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encerrarServidorAntigo } from "./encerrar-servidor-antigo.mjs";
+import { garantirRegrasFirewall } from "./firewall.mjs";
 
 export const MANIFESTO_PADRAO = "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json";
 const PRESERVAR = new Set(["data", ".env.local", ".atualizacao"]);
@@ -226,7 +227,8 @@ export async function atualizar({ raiz, dados, url, registrar = (m) => registrar
     moverEntradas(raiz, anterior, { preservar: true });
     moverEntradas(novaRaiz, raiz);
     if (forcarFalhaAposTroca) throw new Error("Falha simulada depois da troca (teste de rollback)");
-    registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Subindo a versão nova.");
+    registrar("Atualização: arquivos trocados, pasta data e configurações preservadas. Reaplicando as regras de firewall TCP 3100/UDP 3101 e subindo a versão nova.");
+    garantirRegrasFirewall({ dados, registrar });
     if (!naoSubir) {
       subirServidor(raiz, dados);
       if (!(await aguardarBuild(String(manifesto.build_id)))) throw new Error("A versão nova não respondeu com o build esperado");

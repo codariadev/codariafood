@@ -47,7 +47,7 @@ mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
-for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs"]) {
+for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs", "firewall.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
 }
 for (const arquivo of [

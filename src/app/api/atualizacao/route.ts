@@ -106,6 +106,8 @@ export async function POST(req: NextRequest) {
   mkdirSync(pasta, { recursive: true });
   cpSync(origemAtualizador, path.join(pasta, "atualizar-sistema.mjs"));
   cpSync(origemEncerrar, path.join(pasta, "encerrar-servidor-antigo.mjs"));
+  const origemFirewall = path.join(raiz, "scripts", "firewall.mjs");
+  if (existsSync(origemFirewall)) cpSync(origemFirewall, path.join(pasta, "firewall.mjs"));
   // Lancador intermediario que sai na hora: o atualizador nao pode ser
   // filho do servidor, porque ele precisa encerrar o servidor e o
   // supervisor sem ser encerrado junto na mesma arvore de processos.
