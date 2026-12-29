@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.11",
-  "build_id": "0.3.11-20261229135812-3c127051",
-  "pacote_url": "https://muse.ai/files/1467864823082948/2375961019852728/imo5xb4nktwuw2dkm2rabaeh/codariafood-0.3.11.tar.gz",
-  "sha256": "5efd9e7b84c8a5ef27a1ae1b47af4a1be3df43f316e2ed7c2e33ab9e717faed8",
-  "notas": "Login e PIN sem pedir para salvar senha no navegador do caixa e Tab do checkout seguindo o fluxo do pagamento sem cair no botao fechar. Pacote segue com APK 1.0.4 dentro."
+  "versao": "0.3.12",
+  "build_id": "0.3.12-20261229142006-dff70d1d",
+  "pacote_url": "https://muse.ai/files/1467864823082948/1501576905410305/nbhubbudbfpi8jk5qxcodysm/codariafood-0.3.12.tar.gz",
+  "sha256": "cb9266077384ef4c42408e64d2df57f9ea76c658e658a9b9c2ea0e31b1e87a25",
+  "notas": "Configuracao interna de logs nao bloqueia mais salvar configuracoes: fechamento de mesa, taxa de entrega, repasse e todas as outras voltam a salvar, sem apagar dado antigo. Pacote segue com APK 1.0.4 dentro."
 }
