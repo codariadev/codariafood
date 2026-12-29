@@ -305,6 +305,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     }
     carregar(); fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {}); }, []);
   useEffect(() => {
+    const t = setInterval(() => { carregar(); }, 15000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
@@ -769,7 +773,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const pedidosDaMesa = mesaAtual ? estado.pedidos.filter((p: any) => p.mesa_numero === mesaAtual.numero && (!mesaAtual.aberta_em || p.feito_em >= mesaAtual.aberta_em)) : [];
   const couvertMesa = (mesaAtual?.couvert_pessoas || 0) * (mesaAtual?.couvert_valor_centavos || 0);
   const totalMesa = mesaAtual?.checkout_total_centavos ?? pedidosDaMesa.reduce((s: number, p: any) => s + p.total_centavos, 0) + (mesaAtual?.taxa_entrega_centavos || 0) + couvertMesa;
-  const garcomPodeCheckout = estado.config.pagamento_modo === "mesa" && estado.config.fechamento_garcom === "sim";
+  const garcomPodeCheckout = estado.config.pagamento_modo === "mesa";
+  const garcomFechaMesa = estado.config.fechamento_garcom === "sim";
   const controlaEstoque = estado.config.controla_estoque === "sim";
   const nomeMesa = nomeDeComanda;
   const rotuloTipo = (mesa: any) => mesa?.tipo === "entrega" ? { total: "Total da entrega", itens: "Itens da entrega", nesta: "nesta entrega", conferir: "Só para conferir na entrega", entregue: "Marcar entregue" } : mesa?.tipo === "balcao" ? { total: "Total do balcão", itens: "Itens do balcão", nesta: "neste balcão", conferir: "Só para conferir no balcão", entregue: "Entreguei no balcão" } : { total: "Total da mesa", itens: "Itens da mesa", nesta: "nesta mesa", conferir: "Só para conferir na mesa", entregue: "Entreguei na mesa" };
@@ -1067,9 +1072,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               const dados = await confirmarPedido(mesaAtual.numero, rascunho);
               if (dados) fecharModalGarcom();
             }}>Confirmar pedido{rascunho.length > 0 ? ` · ${reais(totalRascunho)}` : ""}</button>
-            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa`, `Quem está fechando ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>Checkout</button> : <span className="modal-rodape-nota">Checkout no caixa</span>}
+            {garcomPodeCheckout ? <button className="secundario" onClick={async () => { const dados = await acaoGarcom({ acao: "checkout_mesa", numero: mesaAtual.numero }, garcomFechaMesa ? `Checkout ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)} aguardando o caixa` : `Pagamento recebido na mesa; o caixa fecha ${estaComanda(mesaAtual.tipo)} depois`, garcomFechaMesa ? `Quem está fechando ${estaComanda(mesaAtual.tipo)}?` : `Quem recebeu o pagamento ${referenciaComanda(mesaAtual.numero, mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{garcomFechaMesa ? "Checkout" : "Receber na mesa"}</button> : <span className="modal-rodape-nota">Checkout no caixa</span>}
           </>}
-          {mesaAtual.estado === "checkout" && <span style={{ color: "#ffedd5", background: "#431407", border: "2px solid #ea580c", borderRadius: 12, padding: "8px 12px", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando confirmação do caixa</span>}
+          {mesaAtual.estado === "checkout" && <span style={{ color: "#ffedd5", background: "#431407", border: "2px solid #ea580c", borderRadius: 12, padding: "8px 12px", fontWeight: 800, fontSize: 18, alignSelf: "center" }}>Aguardando o caixa fechar</span>}
           {mesaAtual.estado === "limpeza" && <button className="sucesso modal-confirmar" onClick={async () => { const dados = await acaoGarcom({ acao: "liberar_mesa", numero: mesaAtual.numero }, liberadaMensagem(mesaAtual), `Quem liberou ${estaComanda(mesaAtual.tipo)}?`); if (dados) fecharModalGarcom(); }}>{liberarBotao(mesaAtual.tipo)}</button>}
         </footer>
       </section>

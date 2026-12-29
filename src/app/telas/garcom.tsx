@@ -117,7 +117,7 @@ export default function TelaGarcom({ ctx }: { ctx: any }) {
             </select>
             <label className="rotulo">Garçom pode fechar a mesa depois de receber?</label>
             <select value={config.fechamento_garcom} onChange={(e) => setConfig({ ...config, fechamento_garcom: e.target.value })}>
-              <option value="nao">Não, só o caixa fecha</option>
+              <option value="nao">Não, garçom recebe na mesa e só o caixa fecha depois</option>
               <option value="sim">Sim, e o caixa confirma quando receber a comanda ou o dinheiro</option>
             </select>
             <label className="rotulo">Como divide a porcentagem dos garçons?</label>
