@@ -177,14 +177,21 @@ if ((Test-Path pacote-pronto.json) -and (Test-Path server.js)) {
 
 $NodeBin = (Get-Command node).Source
 try {
-  $Regra = Get-NetFirewallRule -DisplayName "CodariaFood caixa" -ErrorAction SilentlyContinue
-  if (-not $Regra) {
-    New-NetFirewallRule -DisplayName "CodariaFood caixa" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3100 -Profile Private | Out-Null
-  } else {
-    Set-NetFirewallRule -DisplayName "CodariaFood caixa" -Enabled True -Direction Inbound -Action Allow -Profile Private | Out-Null
+  foreach ($Definicao in @(
+    @{ Nome = "CodariaFood caixa"; Protocolo = "TCP"; Porta = 3100 },
+    @{ Nome = "CodariaFood descoberta"; Protocolo = "UDP"; Porta = 3101 }
+  )) {
+    $Regra = Get-NetFirewallRule -DisplayName $Definicao.Nome -ErrorAction SilentlyContinue
+    if (-not $Regra) {
+      New-NetFirewallRule -DisplayName $Definicao.Nome -Direction Inbound -Action Allow -Protocol $Definicao.Protocolo -LocalPort $Definicao.Porta -Profile Private,Public | Out-Null
+    } else {
+      Set-NetFirewallRule -DisplayName $Definicao.Nome -Enabled True -Direction Inbound -Action Allow -Profile Private,Public | Out-Null
+      $Regra | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol $Definicao.Protocolo -LocalPort $Definicao.Porta | Out-Null
+    }
   }
+  Registrar-Log "Firewall liberado: TCP 3100 (sistema) e UDP 3101 (descoberta do caixa) nos perfis Private e Public."
 } catch {
-  Write-Host "Nao consegui liberar a porta 3100 no firewall. Se o celular nao alcancar o caixa, libere a porta 3100 na rede privada."
+  Write-Host "Nao consegui liberar as portas 3100/TCP e 3101/UDP no firewall. Se o celular nao alcancar o caixa, libere essas portas na rede local (perfis Private e Public)."
 }
 
 $Lancador = Join-Path $Raiz "scripts\iniciar-oculto.vbs"
