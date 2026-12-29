@@ -41,6 +41,8 @@ export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
   gravarConfig("sincronia_endereco", endereco);
   gravarConfig("sincronia_chave", chave);
   gravarConfig("sincronia_vinculo_automatico", "sim");
+  gravarConfig("sincronia_ativa", "sim");
+  gravarConfig("sincronia_auto_ligada", "sim");
   gravarConfig("pagamentos_endereco", endereco);
   gravarConfig("pagamentos_chave", chave);
   registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela e usada na sincronia e na cobrança");
@@ -140,7 +142,16 @@ async function conferirAssinatura() {
 }
 let sincronizando = false;
 export async function sincronizarAgora() {
-  if (configValor("sincronia_ativa", "nao") !== "sim") return { estado: "desligada", pendentes: 0 };
+  if (configValor("sincronia_ativa", "nao") !== "sim") {
+    if (configValor("sincronia_vinculo_automatico", "") === "sim" && configValor("sincronia_auto_ligada", "") !== "sim") {
+      gravarConfig("sincronia_ativa", "sim");
+      gravarConfig("sincronia_auto_ligada", "sim");
+      registrar("sincronia_ligada_automatica", null, "Sincronia ligada sozinha: caixa vinculado ao CRM não pode ficar sem enviar cópia para o banco");
+    } else {
+      if (chaveSincronia()) { try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_desligada", "Caixa vinculado, mas a sincronia está desligada nas configurações; nada sobe para o banco", {}, { janelaDedupeMs: 30 * 60000 }); } catch { } }
+      return { estado: "desligada", pendentes: 0 };
+    }
+  }
   if (!enderecoSincronia() || !chaveSincronia()) { marcarEstado("erro", "Falta o endereço ou a chave de acesso da sincronia"); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "sincronia_sem_vinculo", "Sincronia ligada sem endereço ou chave do caixa", {}, { janelaDedupeMs: 30 * 60000 }); } catch { } return { estado: "erro", pendentes: 0 }; }
   if (!enderecoValido(enderecoSincronia())) { marcarEstado("erro", "O endereço da sincronia precisa ser https"); return { estado: "erro", pendentes: 0 }; }
   if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
@@ -164,7 +175,7 @@ export async function sincronizarAgora() {
         if (item.tipo === "eventos") gravarConfig("sincronia_ultimo_evento", String(Math.max(Number(configValor("sincronia_ultimo_evento", "0")) || 0, conteudo.ate || 0)));
         if (item.tipo === "snapshot") { gravarConfig("sincronia_ultimo_snapshot", String(conteudo.hash || "")); gravarConfig("sincronia_snapshot_evento", String(conteudo.ate_evento || 0)); }
       }
-      if (aceitos.length) registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`);
+      if (aceitos.length) { registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("info", "caixa", "sincronia_enviada", `${aceitos.length} item(ns) de sincronia aceito(s) pelo CRM`, { aceitos: aceitos.length }, { janelaDedupeMs: 5 * 60000 }); } catch { } }
     }
     await conferirVersao();
     await conferirAssinatura();
