@@ -277,6 +277,10 @@ Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.js
 
 A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair**/**Encerrar** ficam inteiros; o card de pedidos offline rola só a lista interna, com **Aprovar e lançar**/**Descartar** sempre alcançáveis; a grade de mesas encolhe e rola por dentro. No celular e no app do garçom, a página usa `viewport-fit=cover` com safe-area no topo, laterais e rodapé, para nada ficar sob a barra de status nem cortado embaixo.
 
+## Versão visível
+
+A versão atual do sistema aparece discreta no topo da tela do caixa e do garçom (celular inclusive) e no rodapé do menu lateral no desktop. Na tela inicial do app do garçom aparece a versão do app. Serve para conferir de relance se a atualização já entrou.
+
 ## Download de teste (temporário)
 
 Build completo de teste (0.3.6), para instalação limpa:

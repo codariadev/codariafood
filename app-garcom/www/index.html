@@ -37,6 +37,7 @@
   <button id="trocar" class="secundario" hidden>Usar outro endereço</button>
   <button id="copiar-diagnostico" class="secundario">Copiar diagnóstico</button>
   <button id="compartilhar-diagnostico" class="secundario" hidden>Compartilhar diagnóstico</button>
+  <p class="reserva" id="versao-app"></p>
 </main>
 <script>
   const chave = "codariafood_endereco_caixa";
@@ -47,6 +48,7 @@
   const status = document.getElementById("status");
   const lista = document.getElementById("caixas");
   const salvo = localStorage.getItem(chave) || "";
+  document.getElementById("versao-app").textContent = "CodariaFood Garçom · app v" + versaoApp;
   campo.value = salvo;
   function lerDiagnostico() {
     try {

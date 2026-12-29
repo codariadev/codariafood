@@ -1145,7 +1145,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       {!cozinha && <aside className="sidebar">
         <div className="sidebar-marca">
           <img src="/api/icone?tamanho=512" alt="" width={44} height={44} style={{ borderRadius: 12, display: "block", marginBottom: 8 }} />
-          <strong>{nomeCasa}</strong>
+          <strong>{nomeCasa}{estado.versao_sistema ? <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600 }}> · v{estado.versao_sistema}</span> : null}</strong>
           <small>{estado.usuario.metodo === "ponto_fixo" ? "CodariaFood · Ponto fixo · sem garçom logado" : `CodariaFood · ${papeis[papel]} · ${estado.usuario.nome}`}</small>
         </div>
         <nav className="sidebar-nav" aria-label="sec">
@@ -1156,12 +1156,12 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             </div>}
           </div>)}
         </nav>
-        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na comanda." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
+        <p className="sidebar-rodape">{cozinha ? "Digite o número do pedido e Enter para preparar. De novo para finalizar." : estado.usuario.metodo === "ponto_fixo" ? "Monte o pedido e confirme com seu PIN. O painel fica aberto para o próximo garçom." : garcom ? "Pedido pronto aparece aqui e na comanda." : "Digite o número da mesa e Enter na Operação para abrir direto."}<br />CodariaFood{estado.versao_sistema ? ` v${estado.versao_sistema}` : ""} · servidor local do caixa · {new Date(agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
       </aside>}
       <div className="conteudo-wrap">
         <header className="topbar">
           <div className="topbar-titulo">
-            <strong>{nomeCasa}</strong>
+            <strong>{nomeCasa}{estado.versao_sistema ? <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600 }}> · v{estado.versao_sistema}</span> : null}</strong>
             <small>{tituloSecao} · {subtitulo}</small>
           </div>
           <div className="topbar-usuario">
