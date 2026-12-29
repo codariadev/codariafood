@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { db } from "@/lib/db";
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { configValor, db, modoDemo } from "@/lib/db";
 import { buildAtual, chaveSincronia, enderecoSincronia, enderecoValido, instalacao, versaoAtual } from "@/lib/sincronia";
 
 export type NivelLogRemoto = "erro" | "aviso" | "info";
@@ -15,12 +17,50 @@ let enviando = false;
 let temporizadorDebounce: ReturnType<typeof setTimeout> | null = null;
 let intervaloPeriodico: ReturnType<typeof setInterval> | null = null;
 let proximaTentativaEm = 0;
+let iniciadoNesteProcesso = false;
 const ultimosRegistros = new Map<string, number>();
+const ultimosAvisosLocais = new Map<string, number>();
 
 function garantirTabela() {
   if (tabelaPronta) return;
   db.exec("CREATE TABLE IF NOT EXISTS logs_fila (id TEXT PRIMARY KEY, criado_em TEXT NOT NULL, nivel TEXT NOT NULL, origem TEXT NOT NULL, tipo TEXT NOT NULL, mensagem TEXT NOT NULL, contexto TEXT NOT NULL DEFAULT '{}', tentativas INTEGER NOT NULL DEFAULT 0)");
   tabelaPronta = true;
+}
+
+function gravarConfigLog(chave: string, valor: string) {
+  try {
+    db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor.slice(0, 300));
+  } catch { }
+}
+
+function registrarFalhaLocal(mensagem: string) {
+  const limpa = sanitizarTextoLog(mensagem, 300);
+  gravarConfigLog("logs_ultimo_erro", limpa);
+  const agoraMs = Date.now();
+  if (agoraMs - (ultimosAvisosLocais.get(limpa) || 0) < 30 * 60000) return;
+  ultimosAvisosLocais.set(limpa, agoraMs);
+  try {
+    const dados = process.env.CODARIAFOOD_DATA_DIR || (process.env.VERCEL ? "/tmp/codariafood-data" : path.join(process.cwd(), "data"));
+    mkdirSync(dados, { recursive: true });
+    appendFileSync(path.join(dados, "codariafood.log"), `${new Date().toISOString()} logs-remotos: ${limpa}\n`);
+  } catch { }
+  try { console.error(`logs-remotos: ${limpa}`); } catch { }
+}
+
+export function statusLogsRemotos() {
+  try {
+    garantirTabela();
+    const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM logs_fila").get() as { n: number }).n;
+    const endereco = enderecoSincronia();
+    return {
+      pendentes,
+      vinculado: Boolean(chaveSincronia() && endereco && enderecoValido(endereco)),
+      ultimo_envio_em: configValor("logs_ultimo_envio_em", ""),
+      ultimo_erro: configValor("logs_ultimo_erro", ""),
+    };
+  } catch {
+    return { pendentes: 0, vinculado: false, ultimo_envio_em: "", ultimo_erro: "" };
+  }
 }
 
 export function sanitizarTextoLog(valor: unknown, limite = 500) {
@@ -91,6 +131,17 @@ export function iniciarLogsRemotos() {
       intervaloPeriodico = setInterval(() => { enviarLogsRemotos().catch(() => { }); }, 60000);
       if (typeof intervaloPeriodico.unref === "function") intervaloPeriodico.unref();
     }
+    if (!iniciadoNesteProcesso) {
+      iniciadoNesteProcesso = true;
+      if (!modoDemo()) {
+        registrarLogRemoto("info", "caixa", "caixa_iniciado", "Caixa iniciado e logs em tempo real ativos", {
+          versao: versaoAtual,
+          build: buildAtual,
+          vinculado: statusLogsRemotos().vinculado,
+          sincronia_ativa: configValor("sincronia_ativa", "nao") === "sim",
+        }, { semDedupe: true });
+      }
+    }
     agendarEnvio(3000);
   } catch { }
 }
@@ -138,7 +189,10 @@ export async function enviarLogsRemotos() {
     if (Date.now() < proximaTentativaEm) return { enviados: 0, pendentes: pendentesAntes };
     const endereco = enderecoSincronia();
     const chave = chaveSincronia();
-    if (!chave || !endereco || !enderecoValido(endereco)) return { enviados: 0, pendentes: pendentesAntes };
+    if (!chave || !endereco || !enderecoValido(endereco)) {
+      registrarFalhaLocal(`Logs aguardando na fila (${pendentesAntes}): caixa sem vínculo válido com o CRM`);
+      return { enviados: 0, pendentes: pendentesAntes };
+    }
     enviando = true;
     const lote = db.prepare("SELECT id,criado_em,nivel,origem,tipo,mensagem,contexto,tentativas FROM logs_fila ORDER BY criado_em ASC LIMIT ?").all(LOTE_ENVIO) as any[];
     try {
@@ -162,7 +216,7 @@ export async function enviarLogsRemotos() {
         }),
       });
       const dados = await resposta.json().catch(() => ({}));
-      if (!resposta.ok) throw new Error(`CRM respondeu ${resposta.status} ao receber logs`);
+      if (!resposta.ok) throw new Error(`CRM respondeu ${resposta.status} ao receber logs${dados.erro ? `: ${String(dados.erro).slice(0, 200)}` : ""}`);
       const aceitos: string[] = Array.isArray(dados.aceitos) ? dados.aceitos.map(String) : [];
       let enviados = 0;
       for (const id of aceitos) {
@@ -171,6 +225,8 @@ export async function enviarLogsRemotos() {
       }
       if (enviados > 0) {
         proximaTentativaEm = 0;
+        gravarConfigLog("logs_ultimo_envio_em", new Date().toISOString());
+        gravarConfigLog("logs_ultimo_erro", "");
         const restantes = (db.prepare("SELECT COUNT(*) AS n FROM logs_fila").get() as { n: number }).n;
         if (restantes > 0) agendarEnvio(2000);
         return { enviados, pendentes: restantes };
@@ -183,7 +239,9 @@ export async function enviarLogsRemotos() {
       try { db.prepare(`UPDATE logs_fila SET tentativas=tentativas+1 WHERE id IN (${lote.map(() => "?").join(",")})`).run(...lote.map((item) => item.id)); } catch { }
       agendarEnvio(espera);
       const pendentes = (db.prepare("SELECT COUNT(*) AS n FROM logs_fila").get() as { n: number }).n;
-      return { enviados: 0, pendentes, erro: erro instanceof Error ? erro.message : "falha ao enviar logs" };
+      const mensagemErro = erro instanceof Error ? erro.message : "falha ao enviar logs";
+      registrarFalhaLocal(`Falha ao enviar logs ao CRM (${pendentes} na fila): ${mensagemErro}`);
+      return { enviados: 0, pendentes, erro: mensagemErro };
     }
   } catch {
     return { enviados: 0, pendentes: 0 };
