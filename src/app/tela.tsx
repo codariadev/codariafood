@@ -402,7 +402,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       }
     })();
     setLoginUsuario(localStorage.getItem("codariafood_usuario_login") || "");
-    fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); if (!d.modo_demo) setLoginModo("senha"); }).catch(() => {});
+    fetch("/api/login").then((r) => r.json()).then((d) => { setMostrarPinsPadrao(Boolean(d.mostrar_pins_padrao)); setModoDemo(Boolean(d.modo_demo)); setAcessoGarcom(d.acesso_garcom || "texto_senha"); setLoginModo(d.modo_demo ? "pin" : "senha"); }).catch(() => {});
     return () => { cancelado = true; };
   }, []);
   useEffect(() => {
