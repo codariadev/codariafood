@@ -781,6 +781,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       const alvo = e.target as HTMLElement;
       if (alvo && ["INPUT", "SELECT", "TEXTAREA"].includes(alvo.tagName)) return;
       if (papel !== "cozinha" && aba !== "operacao") return;
+      if (papel === "cozinha" && (e.key === " " || e.code === "Space")) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); if (!e.repeat) silenciarSomCozinha(); return; }
       if (/^\d$/.test(e.key)) { setNumeroDigitado((n) => (n + e.key).slice(0, 6)); return; }
       if (e.key === "Backspace") { setNumeroDigitado((n) => n.slice(0, -1)); return; }
       if (e.key === "Escape") { setNumeroDigitado(""); setMesaSelecionada(null); setNovoPedidoPdvAberto(false); setRascunho([]); setItemMontando(null); return; }
@@ -792,7 +793,6 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         else if (mesa.estado === "limpeza") agir({ acao: "liberar_mesa", numero: mesa.numero }, liberadaMensagem(mesa));
         return;
       }
-      if (e.key === "Enter" && !numeroDigitado && papel === "cozinha") { silenciarSomCozinha(); return; }
       if (e.key !== "Enter" || !numeroDigitado) return;
       const numero = Number(numeroDigitado);
       const atualAntes = estadoRef.current;
@@ -953,6 +953,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const parciaisCheckout: any[] = checkoutPdv?.parciais || [];
   const pagoParcialCheckout = parciaisCheckout.reduce((soma: number, parte: any) => soma + parte.valor_centavos, 0);
   const restanteCheckout = totalCheckout - pagoParcialCheckout;
+  const conferenciaCompleta = Boolean(checkoutPdv?.conferenciaGarcom) && parciaisCheckout.length > 0 && restanteCheckout <= 0;
   const recebidoCheckout = checkoutPdv && checkoutPdv.recebido ? paraCentavos(checkoutPdv.recebido) : null;
   const valorFormaCheckout = checkoutPdv && checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : null;
   const trocoCheckout = recebidoCheckout === null || !checkoutPdv || checkoutPdv.forma !== "dinheiro" ? null : recebidoCheckout - (valorFormaCheckout ?? Math.max(0, restanteCheckout));
@@ -965,7 +966,9 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
     const mesa = estadoRef.current?.mesas.find((m: any) => m.numero === numero);
     const formasGarcom = mesa?.estado === "checkout" && Array.isArray(mesa.checkout_formas) ? mesa.checkout_formas : [];
     const dinheiroGarcom = formasGarcom.find((f: any) => f.forma === "dinheiro");
-    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: "dinheiro", recebido: "", valorForma: "", parciais: formasGarcom, pessoas: "1", avulsoNome: "", avulsoPreco: "", conferenciaGarcom: formasGarcom.length > 0, recebidoGarcom: dinheiroGarcom ? String((dinheiroGarcom.recebido_centavos ?? dinheiroGarcom.valor_centavos) / 100).replace(".", ",") : "" });
+    const primeiraGarcom = formasGarcom[0];
+    const emReais = (centavos: number) => String(centavos / 100).replace(".", ",");
+    setCheckoutPdv({ numero, itensAdicionados: [], desconto: "", acrescimo: "", forma: primeiraGarcom?.forma || "dinheiro", recebido: dinheiroGarcom ? emReais(dinheiroGarcom.recebido_centavos ?? dinheiroGarcom.valor_centavos) : "", valorForma: primeiraGarcom ? emReais(primeiraGarcom.valor_centavos) : "", parciais: formasGarcom, pessoas: "1", avulsoNome: "", avulsoPreco: "", conferenciaGarcom: formasGarcom.length > 0, recebidoGarcom: dinheiroGarcom ? emReais(dinheiroGarcom.recebido_centavos ?? dinheiroGarcom.valor_centavos) : "" });
   }
   function fecharCheckoutPdv() {
     setCheckoutPdv(null);
@@ -1620,6 +1623,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                       <span style={{ display: "flex", gap: 6, alignItems: "center" }}><strong>{reais(parte.valor_centavos)}</strong><button className="perigo checkout-mini" aria-label="Remover parte" onClick={() => setCheckoutPdv({ ...checkoutPdv, parciais: parciaisCheckout.filter((_: any, i: number) => i !== indice) })}>✕</button></span>
                     </div>)}
                   </div>}
+                  {!conferenciaCompleta && <>
                   <div style={{ display: "flex", gap: 8 }}>
                     {[["dinheiro", "1 · Dinheiro"], ["cartao", checkoutPdv.forma === "cartao_credito" ? "2 · Crédito" : checkoutPdv.forma === "cartao_debito" ? "2 · Débito" : "2 · Cartão"], ["pix", "3 · Pix"]].map(([valor, nome]) => <button key={valor} className={(valor === "cartao" ? checkoutPdv.forma.startsWith("cartao") : checkoutPdv.forma === valor) ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px", height: 46, minHeight: 46 }} onClick={() => { if (valor === "cartao") setModalCartaoAberto(true); else { setCheckoutPdv({ ...checkoutPdv, forma: valor }); window.setTimeout(() => document.getElementById(valor === "dinheiro" ? "checkout-recebido" : "checkout-valor-forma")?.focus(), 0); } }}>{nome}</button>)}
                   </div>
@@ -1643,6 +1647,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                       setCheckoutPdv({ ...checkoutPdv, valorForma: "", recebido: "", parciais: [...parciaisCheckout, { forma: "dinheiro", valor_centavos: valor, recebido_centavos: recebido }] });
                     }}>Adicionar parte</button>
                   </div>}
+                  </>}
                   <div className="checkout-dupla" style={{ alignItems: "end" }}>
                     <label className="checkout-campo">Dividir entre quantas pessoas?<input inputMode="numeric" value={checkoutPdv.pessoas} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, pessoas: e.target.value.replace(/\D/g, "") })} /></label>
                     <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#cbd5e1" }}>{pessoasCheckout > 1 && totalCheckout > 0 ? `${reais(porPessoaCheckout)} por pessoa${ultimaPessoaCheckout !== porPessoaCheckout ? `, última ${reais(ultimaPessoaCheckout)}` : ""}` : rotuloTipo(mesaAtual).conferir}</p>
@@ -1659,7 +1664,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
               </div>
               <div className="checkout-rodape">
                 <div style={{ fontSize: 24, fontWeight: 800 }}>Total <strong style={{ color: "#a78bfa" }}>{reais(Math.max(0, totalCheckout))}</strong></div>
-                <button className="sucesso" disabled={totalCheckout < 0 || restanteCheckout < 0 || (pedidosDaMesa.some((p: any) => p.estado !== "entregue") && (mesaAtual.tipo === "mesa" || !checkoutPdv.confirmouPendente)) || (restanteCheckout > 0 && checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>Finalizar checkout · Enter</button>
+                <button className="sucesso" disabled={totalCheckout < 0 || restanteCheckout < 0 || (pedidosDaMesa.some((p: any) => p.estado !== "entregue") && (mesaAtual.tipo === "mesa" || !checkoutPdv.confirmouPendente)) || (restanteCheckout > 0 && checkoutPdv.forma === "dinheiro" && (trocoCheckout === null || trocoCheckout < 0))} style={{ flex: 1, fontSize: 18, padding: "13px 24px" }} onClick={finalizarCheckoutPdv}>{conferenciaCompleta ? "Confirmar conferência · Enter" : "Finalizar checkout · Enter"}</button>
                 <button className="secundario" style={{ fontSize: 16, padding: "13px 20px" }} onClick={fecharCheckoutPdv}>Voltar · Esc</button>
               </div>
             </section>
