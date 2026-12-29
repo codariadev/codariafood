@@ -1,8 +1,8 @@
 {
   "manifesto_url": "https://raw.githubusercontent.com/codariadev/codariafood/main/atualizacao.json",
-  "versao": "0.3.5",
-  "build_id": "0.3.5-20261229005038-b95765c6",
-  "pacote_url": "https://muse.ai/files/1467864823082948/1536436768336169/ib49fkoafy4kxaptbo8j0phs/codariafood-0.3.5.tar.gz",
-  "sha256": "995c63dcd7eacc95f8d901017ae65e1f4044b52d505f930939c7b57e2b859c40",
-  "notas": "App do garcom conecta pelo endereco manual (CORS liberado so para a origem do app) e descoberta com porta de reserva; firewall TCP 3100/UDP 3101 reaplicado na abertura e apos atualizar; log de subida caixa_iniciado no Admin Food com falha de envio visivel; manifesto sem cache e tela recarrega sozinha apos atualizar, sem cmd visivel."
+  "versao": "0.3.6",
+  "build_id": "0.3.6-20261229012040-96cbaafa",
+  "pacote_url": "https://muse.ai/files/1467864823082948/3946432438838537/6tpz1jbw2i4a7rk200plkycr/codariafood-0.3.6.tar.gz",
+  "sha256": "dda60a5eae05722ce7f1d970d70f9cbfcd94d05a493774868d8fb7dc8beacbb3",
+  "notas": "Layout sem corte no desktop e no app do garcom; sincronia liga sozinha no vinculo e avisa nos logs quando desligada."
 }

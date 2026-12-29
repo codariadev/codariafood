@@ -279,11 +279,11 @@ A operação cabe na tela sem rolagem horizontal: título longo trunca e **Sair*
 
 ## Download de teste (temporário)
 
-Build completo de teste (0.3.5), para instalação limpa:
+Build completo de teste (0.3.6), para instalação limpa:
 
-https://muse.ai/files/1467864823082948/1492284606323803/drm164rtq2cr93t6hqt995j8/codariafood-completo-0.3.5.zip
+https://muse.ai/files/1467864823082948/1728588472311718/mbpjlto2q9gd64jyhdq3eqg9/codariafood-completo-0.3.6.zip
 
-Link temporário de teste, válido até 30/12/2026 às 21h51 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
+Link temporário de teste, válido até 30/12/2026 às 22h20 (horário de Brasília). O destino final é o asset da release no GitHub, publicado pela publicação automática.
 
 ## Remover por completo no Windows (antes de instalar do zero)
 
