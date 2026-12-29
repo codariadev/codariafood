@@ -2,7 +2,7 @@ export default function TelaCozinha({ ctx }: { ctx: any }) {
   const { estado, fila, avisoCozinhaAtivo, silenciarSomCozinha, pedidoAtual, setPedidoSelecionado, itensDoPedido, marcos, agir, estadosPedido, minutos } = ctx;
   return (
       <div className="cozinha-grade">
-        {avisoCozinhaAtivo && <button className="perigo" style={{ gridColumn: "1 / -1", fontSize: 26, padding: "20px 28px" }} onClick={silenciarSomCozinha}>Pedido novo aguardando · tocar para silenciar o aviso</button>}
+        {avisoCozinhaAtivo && <button className="perigo" style={{ gridColumn: "1 / -1", fontSize: 26, padding: "20px 28px" }} onClick={silenciarSomCozinha}>Pedido novo aguardando · aperte Espaço para silenciar o aviso</button>}
         <section className="cartao">
           <h2 style={{ marginTop: 0, fontSize: 30 }}>Em preparação</h2>
           {(() => {
@@ -32,27 +32,15 @@ export default function TelaCozinha({ ctx }: { ctx: any }) {
           })()}
         </section>
         <aside className="cartao">
-          <h2 style={{ marginTop: 0, fontSize: 24 }}>Aguardando preparo</h2>
-          <p style={{ color: "#9ca3af", marginTop: 0 }}>Digite o número e Enter para iniciar. Digite de novo para finalizar. Enter sem número silencia o aviso.</p>
+          <h2 style={{ marginTop: 0, fontSize: 24 }}>Próximos</h2>
           <div className="cozinha-fila">
-            {fila.filter((p: any) => p.estado === "feito").map((p: any) => {
-              const espera = minutos(p.feito_em) || 0;
-              return <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 96, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : espera >= 20 ? "rgba(239,68,68,.7)" : espera >= 10 ? "rgba(251,191,36,.7)" : undefined, borderWidth: 2 }}>
-                <span style={{ fontSize: 28, fontWeight: 800 }}>Pedido {p.id}</span><br />
-                <small style={{ color: espera >= 20 ? "#fca5a5" : "#9ca3af", fontWeight: 700, fontSize: 15 }}>{espera} min de espera · {p.itens.reduce((soma: number, i: any) => soma + i.quantidade, 0)} item(ns)</small>
-              </button>;
-            })}
-            {fila.filter((p: any) => p.estado === "feito").length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum pedido aguardando.</p>}
+            {fila.filter((p: any) => p.estado === "feito").map((p: any) => (
+              <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 72, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : undefined, borderWidth: 2 }}>
+                <span style={{ fontSize: 28, fontWeight: 800 }}>Pedido {p.id}</span>
+              </button>
+            ))}
+            {fila.filter((p: any) => p.estado === "feito").length === 0 && <p style={{ color: "#9ca3af", margin: 0 }}>Nenhum.</p>}
           </div>
-          {fila.some((p: any) => p.estado !== "feito") && <>
-            <h3 style={{ color: "#9ca3af", margin: "20px 0 10px" }}>Em preparo / prontos</h3>
-            <div className="cozinha-fila">
-              {fila.filter((p: any) => p.estado !== "feito").map((p: any) => <button key={p.id} className="secundario" onClick={() => setPedidoSelecionado(p.id)} style={{ minHeight: 72, textAlign: "left", borderColor: pedidoAtual?.id === p.id ? "#a78bfa" : undefined, borderWidth: 2 }}>
-                <span style={{ fontSize: 22, fontWeight: 800 }}>Pedido {p.id}</span><br />
-                <span className="selo" style={{ color: estadosPedido[p.estado].cor, background: estadosPedido[p.estado].fundo }}>{estadosPedido[p.estado].nome}</span>
-              </button>)}
-            </div>
-          </>}
         </aside>
       </div>
   );
