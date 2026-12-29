@@ -279,7 +279,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       : "Sem conexão com o servidor do caixa. Confira o Wi-Fi do estabelecimento.";
   }
   function timeoutAcao(acao: string) {
-    const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
+    const administrativa = /^(salvar_|excluir_|backup_agora|sincronizar_agora|restaurar_nuvem|restaurar_tabelas_nuvem|pagamentos_|vincular_tablet|desvincular_tablet|pagar_despesa|marcar_repasse_pago|movimentar_caixa|abrir_turno|fechar_turno)/.test(acao || "");
     return administrativa ? 30000 : 8000;
   }
   async function carregar() {

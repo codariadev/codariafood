@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
 import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
-import { agendarSincronia, comecarDoZeroNaNuvem, enderecoValido, listarCopiasDaNuvem, marcarAguardandoRestauracaoSeCaixaNovo, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
+import { agendarSincronia, agendarSincroniaAposAcao, comecarDoZeroNaNuvem, enderecoValido, listarCopiasDaNuvem, marcarAguardandoRestauracaoSeCaixaNovo, restaurarDaNuvem, restaurarDasTabelas, sincronizarAgora } from "@/lib/sincronia";
 import { assinaturaAtual, bloqueioAssinatura } from "@/lib/assinatura";
 import { agendarPagamentos, conferirPagamentos, criarCobrancaMensalidade, pagamentosConfigurado } from "@/lib/pagamentos";
 
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "listar_copias_nuvem", "restaurar_nuvem", "sincronia_comecar_do_zero", "pagamentos_criar_cobranca", "pagamentos_conferir"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "listar_copias_nuvem", "restaurar_nuvem", "restaurar_tabelas_nuvem", "sincronia_comecar_do_zero", "pagamentos_criar_cobranca", "pagamentos_conferir"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
   if (["abrir_mesa", "criar_pedido", "abrir_turno"].includes(acao)) {
     const bloqueio = bloqueioAssinatura();
@@ -301,6 +301,11 @@ export async function POST(req: NextRequest) {
       if (hashMestreRestaurar && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreRestaurar)) return erro("Restaurar a cópia da nuvem só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer baixar a cópia da nuvem. Os dados atuais ficam guardados em backup e a cópia vale ao reiniciar o sistema.");
       respostaExtra = { restauracao: await restaurarDaNuvem(usuario.id, texto(corpo.copia_chave, 300) || "") };
+    } else if (acao === "restaurar_tabelas_nuvem") {
+      const hashMestreTabelas = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+      if (hashMestreTabelas && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreTabelas)) return erro("Restaurar das tabelas só com a senha mestre da Codaria. Nada foi alterado.", 403);
+      if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer restaurar das tabelas do banco dedicado. Os dados atuais ficam guardados em backup, a restauração vale ao reiniciar e a equipe volta com o mesmo PIN/senha.");
+      respostaExtra = { restauracao: await restaurarDasTabelas(usuario.id) };
     } else if (acao === "sincronia_comecar_do_zero") {
       const hashMestreZero = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
       if (hashMestreZero && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreZero)) return erro("Começar do zero só com a senha mestre da Codaria. Nada foi alterado.", 403);
@@ -754,6 +759,7 @@ export async function POST(req: NextRequest) {
     const mensagem = e instanceof Error ? e.message : "Erro ao salvar";
     return erro(mensagem, mensagem.includes("operação em andamento") || mensagem.includes("ainda não foi configurada") ? 409 : mensagem.includes("Sem internet") ? 502 : 500);
   }
+  if (!["listar_copias_nuvem", "pagamentos_conferir", "sincronizar_agora", "restaurar_nuvem", "restaurar_tabelas_nuvem"].includes(acao)) agendarSincroniaAposAcao();
   avisar(acao === "criar_pedido" && respostaExtra.sem_cozinha ? "criar_pedido_sem_cozinha" : acao, usuario.nome);
   return NextResponse.json({ ...estado(usuarioPainel), ...(usuarioPainel.papel === "dono" ? { assinatura: assinaturaAtual() } : {}), ...respostaExtra });
 }
