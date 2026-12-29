@@ -91,9 +91,9 @@ function enfileirarEventos() {
   const ate = eventos[eventos.length - 1].id;
   enfileirar(`eventos:${instalacao()}:${de}-${ate}`, "eventos", { de, ate, eventos });
 }
-function enfileirarSnapshot() {
+function enfileirarSnapshot(forcar = false) {
   const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
-  if (ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
+  if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
   if (db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get()) return;
   const pasta = path.join(process.cwd(), "data");
   const temporario = path.join(pasta, `sincronia-${process.pid}-${Date.now()}.db`);
@@ -101,8 +101,8 @@ function enfileirarSnapshot() {
     db.exec(`VACUUM INTO '${temporario.replace(/'/g, "''")}'`);
     const bytes = readFileSync(temporario);
     const hash = createHash("sha256").update(bytes).digest("hex");
-    if (hash === configValor("sincronia_ultimo_snapshot", "")) return;
-    enfileirar(`snapshot:${instalacao()}:${hash}`, "snapshot", { nome: "codariafood.db", hash, ate_evento: ultimoMovimento, conteudo_base64: bytes.toString("base64") });
+    if (!forcar && hash === configValor("sincronia_ultimo_snapshot", "")) return;
+    enfileirar(forcar ? `snapshot:${instalacao()}:${hash}:manual-${Date.now()}` : `snapshot:${instalacao()}:${hash}`, "snapshot", { nome: "codariafood.db", hash, ate_evento: ultimoMovimento, conteudo_base64: bytes.toString("base64") });
   } finally {
     try { unlinkSync(temporario); } catch { }
   }
@@ -141,7 +141,7 @@ async function conferirAssinatura() {
   } catch { }
 }
 let sincronizando = false;
-export async function sincronizarAgora() {
+export async function sincronizarAgora(forcar = false) {
   if (configValor("sincronia_ativa", "nao") !== "sim") {
     if (configValor("sincronia_vinculo_automatico", "") === "sim" && configValor("sincronia_auto_ligada", "") !== "sim") {
       gravarConfig("sincronia_ativa", "sim");
@@ -158,7 +158,7 @@ export async function sincronizarAgora() {
   sincronizando = true;
   try {
     enfileirarEventos();
-    enfileirarSnapshot();
+    enfileirarSnapshot(forcar);
     const fila = db.prepare("SELECT * FROM sincronia_fila ORDER BY id").all() as any[];
     if (fila.length) {
       const dados = await chamar("/sincronia/enviar", {
@@ -175,7 +175,7 @@ export async function sincronizarAgora() {
         if (item.tipo === "eventos") gravarConfig("sincronia_ultimo_evento", String(Math.max(Number(configValor("sincronia_ultimo_evento", "0")) || 0, conteudo.ate || 0)));
         if (item.tipo === "snapshot") { gravarConfig("sincronia_ultimo_snapshot", String(conteudo.hash || "")); gravarConfig("sincronia_snapshot_evento", String(conteudo.ate_evento || 0)); }
       }
-      if (aceitos.length) { registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("info", "caixa", "sincronia_enviada", `${aceitos.length} item(ns) de sincronia aceito(s) pelo CRM`, { aceitos: aceitos.length }, { janelaDedupeMs: 5 * 60000 }); } catch { } }
+      if (aceitos.length) { registrar("sincronia_enviada", null, `${aceitos.length} item(ns) enviado(s) para a nuvem`); try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("info", "caixa", "sincronia_enviada", `${aceitos.length} item(ns) de sincronia aceito(s) pelo CRM`, { aceitos: aceitos.length, destino: String(dados.destino || "desconhecido") }, { janelaDedupeMs: 5 * 60000 }); } catch { } }
     }
     await conferirVersao();
     await conferirAssinatura();

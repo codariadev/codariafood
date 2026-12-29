@@ -492,7 +492,7 @@ const nuvem = createServer((req, res) => {
         if (item.tipo === "snapshot") nuvemSnapshot = { chave: item.chave, criado_em: item.criado_em, conteudo_base64: item.conteudo.conteudo_base64 };
         aceitos.push(item.chave);
       }
-      return res.end(JSON.stringify({ aceitos }));
+      return res.end(JSON.stringify({ aceitos, destino: "dedicado" }));
     }
     if (req.url.startsWith("/sincronia/ultimo")) return res.end(JSON.stringify({ snapshot: nuvemSnapshot }));
     if (req.url === "/sincronia/versao") return res.end(JSON.stringify({ versao: "99.0.0" }));
@@ -522,8 +522,8 @@ afirmar(comInternet.sincronia.versao_nova === "99.0.0", "versão nova é só avi
 const chavesAntes = nuvemItens.size;
 await agir(dono.cookie, { acao: "sincronizar_agora" });
 await agir(dono.cookie, { acao: "sincronizar_agora" });
-afirmar([...nuvemItens.values()].filter((item) => item.tipo === "snapshot").length === 1, "reenviar não duplica a cópia na nuvem");
-afirmar(nuvemItens.size <= chavesAntes + 2, "reenvio só leva registros novos, sem repetir os antigos");
+afirmar([...nuvemItens.values()].filter((item) => item.tipo === "snapshot").length === 3, "Enviar agora força cópia completa nova a cada toque, mesmo sem movimento");
+afirmar(nuvemItens.size <= chavesAntes + 4, "reenvio forçado leva a cópia nova e só registros novos, sem repetir os antigos");
 await agir(dono.cookie, { acao: "restaurar_nuvem", senha_mestre: "mestre-de-teste" }, 400);
 await agir(dono.cookie, { acao: "restaurar_nuvem", confirmou_restauracao: true }, 403);
 const restauracaoBloqueada = await agir(dono.cookie, { acao: "restaurar_nuvem", confirmou_restauracao: true, senha_mestre: "mestre-de-teste" }, 409);

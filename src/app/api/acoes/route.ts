@@ -279,7 +279,7 @@ export async function POST(req: NextRequest) {
       const destino = fazerBackup(true);
       respostaExtra = { backup: destino };
     } else if (acao === "sincronizar_agora") {
-      respostaExtra = { sincronia_resultado: await sincronizarAgora() };
+      respostaExtra = { sincronia_resultado: await sincronizarAgora(true) };
       if (pagamentosConfigurado()) {
         try { respostaExtra.pagamentos_resultado = await conferirPagamentos(); } catch { respostaExtra.pagamentos_resultado = { configurada: true, erro: "Não foi possível conferir a cobrança com a Codaria agora" }; }
       }

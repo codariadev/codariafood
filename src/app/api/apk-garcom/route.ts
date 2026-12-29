@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { comCorsApp, respostaPreflightApp } from "@/lib/cors-app";
 import { enderecoCaixaRedeLocal } from "@/lib/rede-local";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +23,9 @@ function arquivoApk() {
   return candidatos().find((c) => existsSync(c) && statSync(c).isFile()) || "";
 }
 
-function versaoApk(arquivo: string) {
+function metadadosApk(arquivo: string) {
+  let versao = "";
+  let versionCode = 0;
   const candidatosVersao = [
     arquivo ? path.join(path.dirname(arquivo), "codariafood-garcom.json") : "",
     path.join(process.cwd(), "public", "downloads", "codariafood-garcom.json"),
@@ -29,28 +33,49 @@ function versaoApk(arquivo: string) {
   for (const candidato of candidatosVersao) {
     try {
       const dados = JSON.parse(readFileSync(candidato, "utf8"));
-      if (dados?.versao) return String(dados.versao);
+      if (dados?.versao) versao = String(dados.versao);
+      if (Number(dados?.version_code) > 0) versionCode = Number(dados.version_code);
+      if (versao && versionCode) break;
     } catch { }
   }
-  try {
-    const gradle = readFileSync(path.join(process.cwd(), "app-garcom", "android", "app", "build.gradle"), "utf8");
-    const achado = gradle.match(/versionName\s+"([^"]+)"/);
-    if (achado) return achado[1];
-  } catch { }
-  return "";
+  if (!versao || !versionCode) {
+    try {
+      const gradle = readFileSync(path.join(process.cwd(), "app-garcom", "android", "app", "build.gradle"), "utf8");
+      if (!versao) versao = gradle.match(/versionName\s+"([^"]+)"/)?.[1] || "";
+      if (!versionCode) versionCode = Number(gradle.match(/versionCode\s+(\d+)/)?.[1] || 0);
+    } catch { }
+  }
+  let sha256 = "";
+  let tamanhoBytes = 0;
+  if (arquivo) {
+    try {
+      const dados = readFileSync(arquivo);
+      tamanhoBytes = dados.length;
+      sha256 = createHash("sha256").update(dados).digest("hex");
+    } catch { }
+  }
+  return { versao, versionCode, sha256, tamanhoBytes };
 }
 
-export function GET(requisicao: Request) {
+export function OPTIONS(requisicao: NextRequest) {
+  return respostaPreflightApp(requisicao);
+}
+
+export function GET(requisicao: NextRequest) {
   const arquivo = arquivoApk();
   const enderecoCaixa = enderecoCaixaRedeLocal(3100);
   const url = new URL(requisicao.url);
   if (url.searchParams.get("info") === "1") {
-    return NextResponse.json({
+    const metadados = metadadosApk(arquivo);
+    return comCorsApp(requisicao, NextResponse.json({
       disponivel: Boolean(arquivo),
-      versao_apk: arquivo ? versaoApk(arquivo) : "",
+      versao_apk: arquivo ? metadados.versao : "",
+      version_code: arquivo ? metadados.versionCode : 0,
+      sha256: arquivo ? metadados.sha256 : "",
+      tamanho_bytes: arquivo ? metadados.tamanhoBytes : 0,
       endereco_caixa: enderecoCaixa,
       url_download: enderecoCaixa ? `${enderecoCaixa}/api/apk-garcom` : "/api/apk-garcom",
-    }, { headers: { "Cache-Control": "no-store" } });
+    }, { headers: { "Cache-Control": "no-store" } }));
   }
   if (!arquivo) {
     return NextResponse.json(

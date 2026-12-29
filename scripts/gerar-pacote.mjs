@@ -47,7 +47,7 @@ mkdirSync(path.join(destino, ".next"), { recursive: true });
 cpSync(path.join(raiz, ".next", "static"), path.join(destino, ".next", "static"), { recursive: true });
 cpSync(path.join(raiz, "public"), path.join(destino, "public"), { recursive: true });
 mkdirSync(path.join(destino, "scripts"), { recursive: true });
-for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs", "firewall.mjs"]) {
+for (const arquivo of ["iniciar.mjs", "abrir.mjs", "descoberta.mjs", "encerrar-servidor-antigo.mjs", "atualizar-sistema.mjs", "firewall.mjs", "redefinir-senha-mestre.mjs"]) {
   cpSync(path.join(raiz, "scripts", arquivo), path.join(destino, "scripts", arquivo));
 }
 for (const arquivo of [
@@ -71,17 +71,20 @@ if (apkOrigem) {
   mkdirSync(path.join(destino, "public", "downloads"), { recursive: true });
   cpSync(apkOrigem, path.join(destino, "public", "downloads", "codariafood-garcom.apk"));
   let versaoApk = "";
+  let versionCodeApk = 0;
   try {
     const dadosVersao = JSON.parse(readFileSync(path.join(raiz, "public", "downloads", "codariafood-garcom.json"), "utf8"));
     versaoApk = String(dadosVersao?.versao || "");
+    versionCodeApk = Number(dadosVersao?.version_code || 0);
   } catch { }
-  if (!versaoApk) {
+  if (!versaoApk || !versionCodeApk) {
     try {
       const gradle = readFileSync(path.join(raiz, "app-garcom", "android", "app", "build.gradle"), "utf8");
-      versaoApk = gradle.match(/versionName\s+"([^"]+)"/)?.[1] || "";
+      if (!versaoApk) versaoApk = gradle.match(/versionName\s+"([^"]+)"/)?.[1] || "";
+      if (!versionCodeApk) versionCodeApk = Number(gradle.match(/versionCode\s+(\d+)/)?.[1] || 0);
     } catch { }
   }
-  if (versaoApk) writeFileSync(path.join(destino, "public", "downloads", "codariafood-garcom.json"), JSON.stringify({ versao: versaoApk }, null, 2) + "\n");
+  if (versaoApk) writeFileSync(path.join(destino, "public", "downloads", "codariafood-garcom.json"), JSON.stringify({ versao: versaoApk, version_code: versionCodeApk }, null, 2) + "\n");
   apkIncluido = existsSync(path.join(destino, "public", "downloads", "codariafood-garcom.apk")) && statSync(path.join(destino, "public", "downloads", "codariafood-garcom.apk")).size > 0;
   versaoApkPacote = versaoApk;
   if (!apkIncluido) { console.error("APK nao entrou no pacote; geracao interrompida."); process.exit(1); }
