@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { normalizarLogin, somenteDigitos } from "@/lib/telefone";
 import { avisar } from "@/lib/eventos";
 import { aguardandoNome, estaComanda, nomeComanda, referenciaComanda } from "@/lib/rotulos";
-import { agendarSincronia, enderecoValido, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
+import { agendarSincronia, comecarDoZeroNaNuvem, enderecoValido, marcarAguardandoRestauracaoSeCaixaNovo, restaurarDaNuvem, sincronizarAgora } from "@/lib/sincronia";
 import { assinaturaAtual, bloqueioAssinatura } from "@/lib/assinatura";
 import { agendarPagamentos, conferirPagamentos, criarCobrancaMensalidade, pagamentosConfigurado } from "@/lib/pagamentos";
 
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   }
   if (usuarioPainel.metodo === "cozinha_derivada" && !["iniciar_preparo", "finalizar_pedido"].includes(acao)) return erro("Esta janela é só da cozinha: ver a fila, preparar e finalizar", 403);
   let respostaExtra: Record<string, unknown> = {};
-  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem", "pagamentos_criar_cobranca", "pagamentos_conferir"];
+  const somenteDono = ["salvar_area", "salvar_categoria", "salvar_item", "excluir_item", "salvar_usuario", "salvar_config", "marcar_repasse_pago", "salvar_despesa", "pagar_despesa", "excluir_despesa", "backup_agora", "sincronizar_agora", "restaurar_nuvem", "sincronia_comecar_do_zero", "pagamentos_criar_cobranca", "pagamentos_conferir"];
   if (somenteDono.includes(acao) && usuario.papel !== "dono") return erro("Só o dono pode fazer isso", 403);
   if (["abrir_mesa", "criar_pedido", "abrir_turno"].includes(acao)) {
     const bloqueio = bloqueioAssinatura();
@@ -250,7 +250,7 @@ export async function POST(req: NextRequest) {
         }
         if (chave === "sincronia_chave") {
           const chaveAcesso = String(valor || "").trim().slice(0, 300);
-          if (chaveAcesso) db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso);
+          if (chaveAcesso) { db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, chaveAcesso); marcarAguardandoRestauracaoSeCaixaNovo(); }
           continue;
         }
         if (chave === "url_apk_garcom") {
@@ -296,6 +296,11 @@ export async function POST(req: NextRequest) {
       if (hashMestreRestaurar && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreRestaurar)) return erro("Restaurar a cópia da nuvem só com a senha mestre da Codaria. Nada foi alterado.", 403);
       if (corpo.confirmou_restauracao !== true) return erro("Confirme que quer baixar a cópia da nuvem. Os dados atuais ficam guardados em backup e a cópia vale ao reiniciar o sistema.");
       respostaExtra = { restauracao: await restaurarDaNuvem(usuario.id) };
+    } else if (acao === "sincronia_comecar_do_zero") {
+      const hashMestreZero = (db.prepare("SELECT valor FROM configuracoes WHERE chave='senha_mestre_hash'").get() as { valor: string } | undefined)?.valor || "";
+      if (hashMestreZero && !conferirSenha(String(corpo.senha_mestre || ""), hashMestreZero)) return erro("Começar do zero só com a senha mestre da Codaria. Nada foi alterado.", 403);
+      if (corpo.confirmou_comecar_do_zero !== true) return erro("Confirme que este computador começa do zero e a cópia dele substitui a guardada na nuvem.");
+      respostaExtra = { sincronia_resultado: comecarDoZeroNaNuvem(usuario.id) };
     } else if (["abrir_mesa", "checkout_mesa", "confirmar_checkout", "liberar_mesa"].includes(acao)) {
       if (!["dono", "recepcionista", "garcom"].includes(usuario.papel)) return erro("Cozinha não mexe no estado das comandas", 403);
       const numero = inteiro(corpo.numero, 1, 9999);

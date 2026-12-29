@@ -62,6 +62,32 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [entregasCientes, setEntregasCientes] = useState<string[]>([]);
+  const [zoomUi, setZoomUi] = useState(0.75);
+  const [telaCheia, setTelaCheia] = useState(false);
+  useEffect(() => {
+    const guardado = Number(localStorage.getItem("codariafood-zoom") || "");
+    const inicial = guardado >= 0.6 && guardado <= 1.25 ? guardado : window.innerWidth >= 1700 ? 1 : 0.75;
+    setZoomUi(inicial);
+    document.documentElement.style.setProperty("--zoom-ui", String(inicial));
+    const aoMudarTelaCheia = () => setTelaCheia(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", aoMudarTelaCheia);
+    return () => document.removeEventListener("fullscreenchange", aoMudarTelaCheia);
+  }, []);
+  const aplicarZoom = (valor: number) => {
+    const passos = [0.6, 0.75, 0.9, 1, 1.1, 1.25];
+    const novo = passos.reduce((melhor, passo) => Math.abs(passo - valor) < Math.abs(melhor - valor) ? passo : melhor, passos[0]);
+    setZoomUi(novo);
+    localStorage.setItem("codariafood-zoom", String(novo));
+    document.documentElement.style.setProperty("--zoom-ui", String(novo));
+  };
+  const alternarTelaCheia = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      setAviso("Este navegador não deixou entrar em tela cheia agora. Use a tecla F11.");
+    }
+  };
   useEffect(() => {
     if (!aviso) return;
     const t = setTimeout(() => setAviso(""), 4000);
@@ -1166,6 +1192,12 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           </div>
           <div className="topbar-usuario">
             <span className="avatar" aria-hidden="true">{(estado.usuario.nome || "?").trim().charAt(0).toUpperCase()}</span>
+            <span className="botoes-tela">
+              <button type="button" title="Diminuir o tamanho da interface" aria-label="Diminuir o tamanho da interface" onClick={() => aplicarZoom(zoomUi - 0.15)}>−</button>
+              <span title="Tamanho da interface neste computador">{Math.round(zoomUi * 100)}%</span>
+              <button type="button" title="Aumentar o tamanho da interface" aria-label="Aumentar o tamanho da interface" onClick={() => aplicarZoom(zoomUi + 0.15)}>+</button>
+              <button type="button" onClick={alternarTelaCheia}>{telaCheia ? "Sair da tela cheia" : "Tela cheia"}</button>
+            </span>
             <button className="botao-sair" onClick={sair}><Icone nome="sair" />{estado.usuario.metodo === "ponto_fixo" ? "Fechar painel" : "Sair"}</button>
             {dono && ["localhost", "127.0.0.1"].includes(window.location.hostname) && <button className="botao-encerrar" onClick={encerrarSistema}>Encerrar</button>}
           </div>

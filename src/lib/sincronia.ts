@@ -8,6 +8,10 @@ import { registrarAssinatura } from "@/lib/assinatura";
 
 export const versaoAtual = pacote.version;
 
+function pastaDados() {
+  return process.env.CODARIAFOOD_DATA_DIR || (process.env.VERCEL ? "/tmp/codariafood-data" : path.join(process.cwd(), "data"));
+}
+
 function gravarConfig(chave: string, valor: string) {
   db.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").run(chave, valor);
 }
@@ -36,7 +40,18 @@ export function enderecoSincronia() {
   if (gravado && enderecoGravadoUtilizavel(gravado)) return gravado;
   return ENDERECO_PADRAO_CRM;
 }
+export function marcarAguardandoRestauracaoSeCaixaNovo() {
+  // Troca de PC: caixa novo, sem movimento e que nunca enviou copia, nao pode
+  // subir o snapshot vazio por cima da ultima copia guardada antes de o dono
+  // decidir restaurar ou comecar do zero.
+  if (configValor("sincronia_ultimo_snapshot", "")) return;
+  if (configValor("sincronia_restauracao_decisao", "") === "decidido") return;
+  const movimento = (db.prepare("SELECT (SELECT COUNT(*) FROM pedidos) + (SELECT COUNT(*) FROM pagamentos) AS n").get() as { n: number }).n;
+  if (movimento > 0) return;
+  gravarConfig("sincronia_restauracao_decisao", "aguardando");
+}
 export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
+  const chaveAnterior = configValor("sincronia_chave", "");
   const endereco = (enderecoUsado || enderecoSincronia()).trim().replace(/\/+$/, "");
   gravarConfig("sincronia_endereco", endereco);
   gravarConfig("sincronia_chave", chave);
@@ -45,6 +60,7 @@ export function gravarVinculoAutomatico(chave: string, enderecoUsado = "") {
   gravarConfig("sincronia_auto_ligada", "sim");
   gravarConfig("pagamentos_endereco", endereco);
   gravarConfig("pagamentos_chave", chave);
+  if (chave !== chaveAnterior) marcarAguardandoRestauracaoSeCaixaNovo();
   registrar("vinculo_automatico_crm", null, "Caixa vinculado ao CRM automaticamente no primeiro acesso do dono; chave do caixa guardada sem aparecer na tela e usada na sincronia e na cobrança");
   import("@/lib/logs-remotos").then(({ registrarLogRemoto, enviarLogsRemotos }) => {
     registrarLogRemoto("info", "caixa", "caixa_vinculado", "Caixa vinculado ao CRM e logs em tempo real liberados", { versao: versaoAtual, build: buildAtual }, { semDedupe: true });
@@ -95,7 +111,7 @@ function enfileirarSnapshot(forcar = false) {
   const ultimoMovimento = (db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM eventos WHERE tipo NOT LIKE 'sincronia%' AND tipo<>'restauracao_nuvem_preparada'").get() as { id: number }).id;
   if (!forcar && ultimoMovimento <= (Number(configValor("sincronia_snapshot_evento", "0")) || 0)) return;
   if (db.prepare("SELECT id FROM sincronia_fila WHERE tipo='snapshot'").get()) return;
-  const pasta = path.join(process.cwd(), "data");
+  const pasta = pastaDados();
   const temporario = path.join(pasta, `sincronia-${process.pid}-${Date.now()}.db`);
   try {
     db.exec(`VACUUM INTO '${temporario.replace(/'/g, "''")}'`);
@@ -157,6 +173,23 @@ export async function sincronizarAgora(forcar = false) {
   if (sincronizando) return { estado: configValor("sincronia_estado", "aguardando_internet"), pendentes: (db.prepare("SELECT COUNT(*) AS n FROM sincronia_fila").get() as { n: number }).n };
   sincronizando = true;
   try {
+    if (configValor("sincronia_restauracao_decisao", "") !== "decidido" && !configValor("sincronia_ultimo_snapshot", "")) {
+      marcarAguardandoRestauracaoSeCaixaNovo();
+      if (configValor("sincronia_restauracao_decisao", "") === "aguardando") {
+        const dadosUltimo = await chamar(`/sincronia/ultimo?instalacao=${encodeURIComponent(instalacao())}`);
+        const copiaGuardada = dadosUltimo.snapshot;
+        const instalacaoDaCopia = String(copiaGuardada?.chave || "").split(":")[1] || "";
+        if (!copiaGuardada?.conteudo_base64 || (instalacaoDaCopia && instalacaoDaCopia === instalacao())) {
+          gravarConfig("sincronia_restauracao_decisao", "decidido");
+          gravarConfig("sincronia_restauracao_de", "");
+        } else {
+          gravarConfig("sincronia_restauracao_de", String(copiaGuardada.criado_em || ""));
+          marcarEstado("restauracao_disponivel", "Há uma cópia guardada na nuvem de outro computador. Nada foi enviado para não sobrescrever: restaure a cópia ou confirme começar do zero em Configurações, Só a Codaria, Cópia na nuvem.");
+          try { const { registrarLogRemoto } = await import("@/lib/logs-remotos"); registrarLogRemoto("aviso", "caixa", "restauracao_disponivel", "Caixa novo vinculado com cópia guardada na nuvem; envio segurado até restaurar ou começar do zero", { copia_de: String(copiaGuardada.criado_em || "") }, { janelaDedupeMs: 30 * 60000 }); } catch { }
+          return { estado: "restauracao_disponivel", pendentes: 0, restauracao_de: String(copiaGuardada.criado_em || "") };
+        }
+      }
+    }
     enfileirarEventos();
     enfileirarSnapshot(forcar);
     const fila = db.prepare("SELECT * FROM sincronia_fila ORDER BY id").all() as any[];
@@ -194,6 +227,13 @@ export async function sincronizarAgora(forcar = false) {
     sincronizando = false;
   }
 }
+export function comecarDoZeroNaNuvem(usuarioId: number) {
+  gravarConfig("sincronia_restauracao_decisao", "decidido");
+  gravarConfig("sincronia_restauracao_de", "");
+  marcarEstado("aguardando_internet", "");
+  registrar("sincronia_comecar_do_zero", usuarioId, "Dono confirmou começar do zero neste computador; a próxima sincronia envia a cópia deste caixa por cima da guardada na nuvem");
+  return { comecar_do_zero: true };
+}
 export async function restaurarDaNuvem(usuarioId: number) {
   if (!enderecoSincronia() || !chaveSincronia()) throw new Error("Configure o endereço e a chave de acesso da sincronia antes de restaurar");
   if (!enderecoValido(enderecoSincronia())) throw new Error("O endereço da sincronia precisa ser https");
@@ -204,7 +244,7 @@ export async function restaurarDaNuvem(usuarioId: number) {
   if (!snapshot?.conteudo_base64) throw new Error("Ainda não há cópia guardada na nuvem para este restaurante");
   const bytes = Buffer.from(String(snapshot.conteudo_base64), "base64");
   if (bytes.length < 100 || bytes.subarray(0, 15).toString() !== "SQLite format 3") throw new Error("A cópia que veio da nuvem não é um banco válido; nada foi alterado");
-  const pasta = path.join(process.cwd(), "data");
+  const pasta = pastaDados();
   const pendente = path.join(pasta, "restauracao-pendente.db");
   writeFileSync(pendente, bytes);
   try {
@@ -216,6 +256,30 @@ export async function restaurarDaNuvem(usuarioId: number) {
     try { unlinkSync(pendente); } catch { }
     throw e instanceof Error ? e : new Error("A cópia que veio da nuvem não pôde ser conferida; nada foi alterado");
   }
+  // A copia traz a chave e a instalacao do computador antigo, que podem estar
+  // revogadas. O caixa atual manda: chave, endereco e instalacao novos ficam.
+  const preservadas: Record<string, string> = {
+    sincronia_chave: configValor("sincronia_chave", ""),
+    pagamentos_chave: configValor("pagamentos_chave", ""),
+    sincronia_endereco: configValor("sincronia_endereco", ""),
+    pagamentos_endereco: configValor("pagamentos_endereco", ""),
+    sincronia_instalacao: instalacao(),
+    sincronia_vinculo_automatico: configValor("sincronia_vinculo_automatico", ""),
+    sincronia_ativa: configValor("sincronia_ativa", "sim"),
+    sincronia_auto_ligada: configValor("sincronia_auto_ligada", ""),
+    sincronia_restauracao_decisao: "decidido",
+    sincronia_restauracao_de: "",
+  };
+  const pendenteDb = new DatabaseSync(pendente);
+  try {
+    const gravar = pendenteDb.prepare("INSERT INTO configuracoes(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor");
+    for (const [chave, valor] of Object.entries(preservadas)) if (valor || chave === "sincronia_restauracao_de") gravar.run(chave, valor);
+    try { pendenteDb.exec("DELETE FROM sincronia_fila"); } catch { }
+  } finally {
+    pendenteDb.close();
+  }
+  gravarConfig("sincronia_restauracao_decisao", "decidido");
+  gravarConfig("sincronia_restauracao_de", "");
   fazerBackup(true);
   registrar("restauracao_nuvem_preparada", usuarioId, `Cópia da nuvem de ${snapshot.criado_em || "data desconhecida"} preparada; vale ao reiniciar o sistema, com os dados atuais guardados em backup`);
   return { restauracao_pendente: true, de: snapshot.criado_em || "", existe_pendente: existsSync(pendente) };

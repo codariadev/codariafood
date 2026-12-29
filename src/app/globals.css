@@ -232,10 +232,14 @@ summary { list-style: none; }
 .login-erro { color: #fca5a5; font-weight: 600; text-align: left; }
 .login-pins { color: #94a3b8; font-size: 13px; line-height: 1.6; text-align: left; }
 @media (min-width: 861px) {
-  .shell { zoom: .75; height: calc(100dvh / .75); }
-  .rotas-teste ~ main.shell { height: calc((100dvh - 54px) / .75); }
-  .login-pagina { zoom: .75; min-height: calc(100dvh / .75); }
+  .shell { zoom: var(--zoom-ui, .75); height: calc(100dvh / var(--zoom-ui, .75)); }
+  .rotas-teste ~ main.shell { height: calc((100dvh - 54px) / var(--zoom-ui, .75)); }
+  .login-pagina { zoom: var(--zoom-ui, .75); min-height: calc(100dvh / var(--zoom-ui, .75)); }
 }
+.botoes-tela { display: inline-flex; align-items: center; gap: 4px; }
+.botoes-tela button { padding: 7px 10px; white-space: nowrap; }
+.botoes-tela > span { min-width: 44px; text-align: center; font-weight: 800; color: #475569; }
+@media (max-width: 860px) { .botoes-tela { display: none; } }
 
 .conflito-offline { flex: 0 1 auto; min-height: 0; min-width: 0; max-width: 100%; margin-bottom: 12px; display: flex; flex-direction: column; overflow: hidden; }
 .conflito-offline-lista { flex: 1 1 auto; min-height: 0; display: grid; gap: 10px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
