@@ -626,26 +626,43 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         return;
       }
       if (checkoutPdv) {
+        const focarAposForma = (forma: string) => {
+          window.setTimeout(() => document.getElementById(forma === "dinheiro" ? "checkout-recebido" : "checkout-valor-forma")?.focus(), 0);
+        };
         if (modalCartaoAberto) {
-          if (e.key === "1") { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_credito" }); setModalCartaoAberto(false); }
-          else if (e.key === "2") { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_debito" }); setModalCartaoAberto(false); }
+          if (e.key === "1") { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_credito" }); setModalCartaoAberto(false); focarAposForma("cartao_credito"); }
+          else if (e.key === "2") { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_debito" }); setModalCartaoAberto(false); focarAposForma("cartao_debito"); }
           else if (e.key === "Escape") setModalCartaoAberto(false);
+          else if (e.key === "Tab") {
+            e.preventDefault();
+            const botoes = Array.from(document.querySelectorAll<HTMLElement>("[data-modal-cartao] button:not([disabled])"));
+            const atual = botoes.indexOf(document.activeElement as HTMLElement);
+            const proximo = atual < 0 ? 0 : (atual + (e.shiftKey ? -1 : 1) + botoes.length) % botoes.length;
+            botoes[proximo]?.focus();
+          }
           return;
         }
         if (e.key === "Escape") { fecharCheckoutPdv(); return; }
         const alvoCheckout = e.target as HTMLElement;
-        if (e.key === "Tab" && checkoutPdv.forma === "dinheiro" && alvoCheckout?.id !== "checkout-recebido") {
+        if (e.key === "Tab") {
           e.preventDefault();
-          document.getElementById("checkout-recebido")?.focus();
+          const focaveis = Array.from(document.querySelectorAll<HTMLElement>(".checkout-pdv button:not([disabled]):not([data-checkout-fechar]), .checkout-pdv input:not([disabled]), .checkout-pdv select:not([disabled]), .checkout-pdv textarea:not([disabled])")).filter((el) => el.offsetParent !== null);
+          const atual = focaveis.indexOf(document.activeElement as HTMLElement);
+          const proximo = atual < 0 ? (e.shiftKey ? focaveis.length - 1 : 0) : (atual + (e.shiftKey ? -1 : 1) + focaveis.length) % focaveis.length;
+          focaveis[proximo]?.focus();
           return;
         }
         if (alvoCheckout && ["INPUT", "SELECT", "TEXTAREA"].includes(alvoCheckout.tagName)) {
           if (e.key === "Enter" && alvoCheckout.id === "checkout-recebido") finalizarCheckoutPdv();
+          else if (e.key === "Enter" && alvoCheckout.id === "checkout-valor-forma") {
+            if (checkoutPdv.forma === "dinheiro") document.getElementById("checkout-recebido")?.focus();
+            else finalizarCheckoutPdv();
+          }
           return;
         }
-        if (e.key === "1") { setCheckoutPdv({ ...checkoutPdv, forma: "dinheiro" }); return; }
+        if (e.key === "1") { setCheckoutPdv({ ...checkoutPdv, forma: "dinheiro" }); focarAposForma("dinheiro"); return; }
         if (e.key === "2") { setModalCartaoAberto(true); return; }
-        if (e.key === "3") { setCheckoutPdv({ ...checkoutPdv, forma: "pix" }); return; }
+        if (e.key === "3") { setCheckoutPdv({ ...checkoutPdv, forma: "pix" }); focarAposForma("pix"); return; }
         if (e.key === "Enter") finalizarCheckoutPdv();
         return;
       }
@@ -713,11 +730,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         {trocaSenhaDono ? <>
           <p className="login-ajuda"><strong>Primeiro acesso{trocaSenhaDono.nome ? `, ${trocaSenhaDono.nome}` : ""}:</strong> troque a senha inicial que a Codaria passou por uma senha sua. Depois disso, a senha inicial some do painel da Codaria e você entra com e-mail e a nova senha, inclusive sem internet neste caixa.</p>
           <label className="rotulo">E-mail</label>
-          <input readOnly value={trocaSenhaDono.email} style={{ fontSize: 20 }} />
+          <input readOnly autoComplete="off" name="codariafood-email-dono" value={trocaSenhaDono.email} style={{ fontSize: 20 }} />
           <label className="rotulo">Nova senha</label>
-          <input autoFocus type="password" autoComplete="new-password" value={novaSenhaDono} onChange={(e) => setNovaSenhaDono(e.target.value)} style={{ fontSize: 20 }} />
+          <input autoFocus type="password" autoComplete="off" name="codariafood-nova-senha-dono" data-lpignore="true" data-1p-ignore="true" value={novaSenhaDono} onChange={(e) => setNovaSenhaDono(e.target.value)} style={{ fontSize: 20 }} />
           <label className="rotulo">Repita a nova senha</label>
-          <input type="password" autoComplete="new-password" value={confirmaSenhaDono} onChange={(e) => setConfirmaSenhaDono(e.target.value)} onKeyDown={(e) => e.key === "Enter" && trocarSenhaInicialDono()} style={{ fontSize: 20 }} />
+          <input type="password" autoComplete="off" name="codariafood-confirma-senha-dono" data-lpignore="true" data-1p-ignore="true" value={confirmaSenhaDono} onChange={(e) => setConfirmaSenhaDono(e.target.value)} onKeyDown={(e) => e.key === "Enter" && trocarSenhaInicialDono()} style={{ fontSize: 20 }} />
           {erro && <p className="login-erro">{erro}</p>}
           <button onClick={trocarSenhaInicialDono} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Trocar senha e entrar</button>
           <button className="secundario" onClick={() => { setTrocaSenhaDono(null); setLoginSenha(""); setErro(""); }} style={{ width: "100%", marginTop: 8 }}>Voltar</button>
@@ -728,12 +745,12 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
         </div>}
         {loginModo === "senha" || !modoDemo ? <>
           <label className="rotulo">E-mail ou usuário</label>
-          <input autoFocus autoComplete="username" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
+          <input autoFocus autoComplete="off" name="codariafood-acesso" data-lpignore="true" data-1p-ignore="true" value={loginUsuario} onChange={(e) => setLoginUsuario(mascaraIdentificador(e.target.value))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
           <label className="rotulo">Senha</label>
-          <input type="password" autoComplete="current-password" value={loginSenha} onChange={(e) => setLoginSenha(e.target.value)} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
+          <input type="password" autoComplete="off" name="codariafood-acesso-senha" data-lpignore="true" data-1p-ignore="true" value={loginSenha} onChange={(e) => setLoginSenha(e.target.value)} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 20 }} />
         </> : <>
           <label className="rotulo">Seu PIN</label>
-          <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
+          <input autoFocus inputMode="numeric" type="password" autoComplete="one-time-code" name="codariafood-pin" data-lpignore="true" data-1p-ignore="true" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && entrar()} style={{ fontSize: 30, textAlign: "center", letterSpacing: 8 }} />
         </>}
         {erro && <p className="login-erro">{erro}</p>}
         <button onClick={entrar} style={{ width: "100%", marginTop: 16, fontSize: 20, padding: 16 }}>Entrar</button>
@@ -1152,8 +1169,8 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
             <label>Seu nome<input placeholder="Ex.: Maria" value={primeiroUso.donoNome} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoNome: e.target.value })} /></label>
             <label>Usuário, e-mail, apelido ou celular<input placeholder="Ex.: maria.dono" value={primeiroUso.donoLogin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoLogin: mascaraIdentificador(e.target.value) })} /></label>
-            <label>Senha<input type="password" autoComplete="new-password" placeholder="Pelo menos 6 caracteres" value={primeiroUso.donoSenha} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoSenha: e.target.value })} /></label>
-            <label>Novo PIN, se quiser trocar<input inputMode="numeric" type="password" value={primeiroUso.donoPin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoPin: e.target.value.replace(/\D/g, "") })} /></label>
+            <label>Senha<input type="password" autoComplete="off" name="codariafood-primeiro-uso-senha" data-lpignore="true" data-1p-ignore="true" placeholder="Pelo menos 6 caracteres" value={primeiroUso.donoSenha} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoSenha: e.target.value })} /></label>
+            <label>Novo PIN, se quiser trocar<input inputMode="numeric" type="password" autoComplete="one-time-code" name="codariafood-pin-dono" data-lpignore="true" data-1p-ignore="true" value={primeiroUso.donoPin} onChange={(e) => setPrimeiroUso({ ...primeiroUso, donoPin: e.target.value.replace(/\D/g, "") })} /></label>
           </div>
         </div>}
         <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
@@ -1308,7 +1325,7 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                 <h2 style={{ margin: 0, fontSize: 24 }}>Checkout · {nomeMesa(mesaAtual)}</h2>
                 <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <span className="selo" style={{ color: estadosMesa[mesaAtual.estado].cor, background: estadosMesa[mesaAtual.estado].fundo, fontSize: 13, padding: "6px 12px" }}>{estadoNome(mesaAtual.estado, mesaAtual.tipo)}</span>
-                  <button className="secundario" aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
+                  <button className="secundario" data-checkout-fechar="true" tabIndex={-1} aria-label="Voltar" onClick={fecharCheckoutPdv} style={{ minWidth: 40, minHeight: 40, fontSize: 17, padding: 6 }}>✕</button>
                 </span>
               </div>
               {pedidosDaMesa.some((p: any) => p.estado !== "entregue") && mesaAtual.tipo === "mesa" && <p style={{ color: "#fca5a5", fontWeight: 800, margin: "8px 0 0", flex: "0 0 auto" }}>Há pedido ainda não entregue nesta mesa. Entregue antes de finalizar o checkout.</p>}
@@ -1385,10 +1402,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
                     </div>)}
                   </div>}
                   <div style={{ display: "flex", gap: 8 }}>
-                    {[["dinheiro", "1 · Dinheiro"], ["cartao", checkoutPdv.forma === "cartao_credito" ? "2 · Crédito" : checkoutPdv.forma === "cartao_debito" ? "2 · Débito" : "2 · Cartão"], ["pix", "3 · Pix"]].map(([valor, nome]) => <button key={valor} className={(valor === "cartao" ? checkoutPdv.forma.startsWith("cartao") : checkoutPdv.forma === valor) ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px", height: 46, minHeight: 46 }} onClick={() => valor === "cartao" ? setModalCartaoAberto(true) : setCheckoutPdv({ ...checkoutPdv, forma: valor })}>{nome}</button>)}
+                    {[["dinheiro", "1 · Dinheiro"], ["cartao", checkoutPdv.forma === "cartao_credito" ? "2 · Crédito" : checkoutPdv.forma === "cartao_debito" ? "2 · Débito" : "2 · Cartão"], ["pix", "3 · Pix"]].map(([valor, nome]) => <button key={valor} className={(valor === "cartao" ? checkoutPdv.forma.startsWith("cartao") : checkoutPdv.forma === valor) ? "" : "secundario"} style={{ flex: 1, fontSize: 15, padding: "9px 8px", height: 46, minHeight: 46 }} onClick={() => { if (valor === "cartao") setModalCartaoAberto(true); else { setCheckoutPdv({ ...checkoutPdv, forma: valor }); window.setTimeout(() => document.getElementById(valor === "dinheiro" ? "checkout-recebido" : "checkout-valor-forma")?.focus(), 0); } }}>{nome}</button>)}
                   </div>
                   <div className="checkout-dupla" style={{ alignItems: "end" }}>
-                    <label className="checkout-campo">Valor nesta forma, em reais<input inputMode="decimal" placeholder={reais(Math.max(0, restanteCheckout)).replace("R$", "").trim()} value={checkoutPdv.valorForma} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, valorForma: e.target.value })} /></label>
+                    <label className="checkout-campo">Valor nesta forma, em reais<input id="checkout-valor-forma" inputMode="decimal" placeholder={reais(Math.max(0, restanteCheckout)).replace("R$", "").trim()} value={checkoutPdv.valorForma} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, valorForma: e.target.value })} /></label>
                     {checkoutPdv.forma === "dinheiro" ? <label className="checkout-campo">Recebido em dinheiro<input id="checkout-recebido" inputMode="decimal" placeholder="0,00" value={checkoutPdv.recebido} onChange={(e) => setCheckoutPdv({ ...checkoutPdv, recebido: e.target.value })} /></label> : <button className="secundario" style={{ height: 46, minHeight: 46 }} onClick={() => {
                       const valor = checkoutPdv.valorForma ? paraCentavos(checkoutPdv.valorForma) : Math.max(0, restanteCheckout);
                       if (!valor || valor <= 0 || valor > restanteCheckout) { setErro("Informe um valor válido, sem passar do restante"); return; }
@@ -1429,11 +1446,11 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
             </section>
           </div>}
           {modalCartaoAberto && checkoutPdv && <div className="modal-fundo" style={{ zIndex: 85, placeItems: "center", padding: 12 }} role="dialog" aria-modal="true" aria-label="Crédito ou débito" onClick={() => setModalCartaoAberto(false)}>
-            <section className="cartao" style={{ width: "min(92vw, 420px)", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+            <section className="cartao" data-modal-cartao="true" style={{ width: "min(92vw, 420px)", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
               <h2 style={{ marginTop: 0 }}>Cartão: crédito ou débito?</h2>
               <div style={{ display: "grid", gap: 10 }}>
-                <button style={{ fontSize: 19, padding: 16 }} onClick={() => { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_credito" }); setModalCartaoAberto(false); }}>1 · Crédito</button>
-                <button style={{ fontSize: 19, padding: 16 }} onClick={() => { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_debito" }); setModalCartaoAberto(false); }}>2 · Débito</button>
+                <button style={{ fontSize: 19, padding: 16 }} onClick={() => { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_credito" }); setModalCartaoAberto(false); window.setTimeout(() => document.getElementById("checkout-valor-forma")?.focus(), 0); }}>1 · Crédito</button>
+                <button style={{ fontSize: 19, padding: 16 }} onClick={() => { setCheckoutPdv({ ...checkoutPdv, forma: "cartao_debito" }); setModalCartaoAberto(false); window.setTimeout(() => document.getElementById("checkout-valor-forma")?.focus(), 0); }}>2 · Débito</button>
                 <button className="secundario" onClick={() => setModalCartaoAberto(false)}>Voltar · Esc</button>
               </div>
             </section>
@@ -1471,10 +1488,10 @@ export default function Home({ rota = "geral" }: { rota?: string }) {
       <h2 style={{ margin: "0 0 6px", fontSize: 26 }}>{pinModal.titulo}</h2>
       <p style={{ color: "#9ca3af", lineHeight: 1.6, marginTop: 0 }}>{pinModal.descricao}</p>
       {!modoDemo && <>
-        <input autoFocus autoComplete="username" aria-label="Seu usuário de garçom" placeholder="Seu usuário de garçom" value={pinModal.login} onChange={(e) => setPinModal({ ...pinModal, login: e.target.value, erro: "" })} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box" }} />
-        <input type="password" autoComplete="current-password" aria-label="Sua senha" placeholder="Sua senha" value={pinModal.senha} onChange={(e) => setPinModal({ ...pinModal, senha: e.target.value, erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box", marginTop: 10 }} />
+        <input autoFocus autoComplete="off" name="codariafood-garcom-acesso" data-lpignore="true" data-1p-ignore="true" aria-label="Seu usuário de garçom" placeholder="Seu usuário de garçom" value={pinModal.login} onChange={(e) => setPinModal({ ...pinModal, login: e.target.value, erro: "" })} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box" }} />
+        <input type="password" autoComplete="off" name="codariafood-garcom-senha" data-lpignore="true" data-1p-ignore="true" aria-label="Sua senha" placeholder="Sua senha" value={pinModal.senha} onChange={(e) => setPinModal({ ...pinModal, senha: e.target.value, erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 20, padding: "12px 10px", width: "100%", boxSizing: "border-box", marginTop: 10 }} />
       </>}
-      {modoDemo && <input autoFocus inputMode="numeric" type="password" aria-label="Seu PIN" value={pinModal.pin} onChange={(e) => setPinModal({ ...pinModal, pin: e.target.value.replace(/\D/g, "").slice(0, 8), erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 34, textAlign: "center", letterSpacing: 12, padding: "12px 10px" }} placeholder="••••" />}
+      {modoDemo && <input autoFocus inputMode="numeric" type="password" autoComplete="one-time-code" name="codariafood-pin-confirmacao" data-lpignore="true" data-1p-ignore="true" aria-label="Seu PIN" value={pinModal.pin} onChange={(e) => setPinModal({ ...pinModal, pin: e.target.value.replace(/\D/g, "").slice(0, 8), erro: "" })} onKeyDown={(e) => { if (e.key === "Enter") confirmarPinModal(); if (e.key === "Escape") cancelarPinModal(); }} style={{ fontSize: 34, textAlign: "center", letterSpacing: 12, padding: "12px 10px" }} placeholder="••••" />}
       {modoDemo && <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginTop: 14 }}>
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "apagar", "0", "limpar"].map((tecla) => <button key={tecla} className="secundario" style={{ minHeight: 64, fontSize: tecla.length > 1 ? 16 : 28, fontWeight: 800 }} onClick={() => setPinModal({ ...pinModal, erro: "", pin: tecla === "apagar" ? pinModal.pin.slice(0, -1) : tecla === "limpar" ? "" : (pinModal.pin + tecla).slice(0, 8) })}>{tecla === "apagar" ? "⌫ Apagar" : tecla === "limpar" ? "Limpar" : tecla}</button>)}
       </div>}

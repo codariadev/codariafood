@@ -238,6 +238,8 @@ Para usar um toque próprio no aviso de pedido novo, coloque um arquivo chamado 
 
 Inclusos na mensalidade, sem cobrança a mais: PDV/caixa, garçom mobile, ponto fixo (aparelho compartilhado para todos os garçons) e cozinha. Cobrança a mais: só o self-service (tablet por mesa, cliente pede), como módulo adicional ativado no CRM; o dono também liga/desliga nas configurações do Food.
 
+O caixa é terminal compartilhado: nenhum campo de login, PIN, senha de equipe, senha mestre ou chave pede para o navegador salvar a senha (`autocomplete` desligado, PIN como código de uso único). O dono digita e-mail e senha normalmente, sem preenchimento automático neste computador. Alguns navegadores ignoram esse pedido em formulários de login; se o aviso **Salvar senha?** ainda aparecer, escolha **Nunca** uma vez naquele navegador.
+
 O tipo do login define a tela que abre, sempre pela mesma tela de login: dono, caixa/PDV, garçom mobile, ponto fixo (login de garçom marcado como ponto fixo pelo dono em Equipe, com o ponto fixo ligado nas configurações) e cozinha. Login de terminal não acessa as outras áreas. PIN rápido é só do modo demo; em produção, usuário e senha próprios para todo mundo, inclusive ponto fixo e cozinha.
 
 Sem internet a operação continua igual (internet só serve à cópia na nuvem e à cobrança). Sem rede local no aparelho, pedido fica em fila no aparelho com aviso claro de que a cozinha ainda não recebeu, sincroniza sozinho quando voltar sem duplicar, e conflito de mesa fechada no meio-tempo cai para decisão do caixa. Matriz completa, cenário por cenário: [docs/cenarios-conexao.md](docs/cenarios-conexao.md).
@@ -272,6 +274,8 @@ O caixa se atualiza sozinho, sem o dono baixar nem executar nada:
 Publicar versão nova é um passo, igual deploy: ajuste a versão no `package.json`, merge na `main`, crie a tag `vX.Y.Z` e envie. O GitHub Actions compila o APK do garçom e o pacote completo, publica o asset na release e aponta o manifesto para ele. Passo a passo, permissões de uma vez só, chave definitiva do APK, rollback e a expiração do link temporário da 0.3.1 em 30/12/2026 estão em `docs/publicacao-automatica.md`.
 
 ## Sair e Encerrar
+
+No checkout do PDV, os atalhos **1** (dinheiro), **2** (cartão, depois 1 crédito ou 2 débito) e **3** (Pix) já levam o foco ao próximo campo do fluxo: recebido em dinheiro ou valor nesta forma. **Tab** anda só dentro do checkout, na ordem da tela, sem cair no botão ✕ de fechar nem no fundo; **Esc** volta e **Enter** finaliza.
 
 **Sair** só desloga o usuário e volta para a tela de login; o servidor continua rodando para a equipe. **Encerrar** (só o dono, só no próprio computador do caixa) fecha tudo: servidor, supervisor e janela. Os dados ficam guardados; para voltar, abra pelo atalho. Fechar só a janela do navegador não encerra o servidor.
 
