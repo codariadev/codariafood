@@ -137,7 +137,7 @@ function moverEntradas(origem, destino, { preservar = false } = {}) {
 
 function extrair(arquivo, destino) {
   mkdirSync(destino, { recursive: true });
-  const tar = spawnSync("tar", ["-xzf", arquivo, "-C", destino], { encoding: "utf8", timeout: 180000 });
+  const tar = spawnSync("tar", ["-xzf", arquivo, "-C", destino], { encoding: "utf8", windowsHide: true, timeout: 180000 });
   if (tar.status !== 0) throw new Error(`Não consegui descompactar o pacote baixado: ${String(tar.stderr || tar.error?.message || "").slice(0, 300)}`);
   const entradas = readdirSync(destino);
   if (entradas.length === 1 && statSync(path.join(destino, entradas[0])).isDirectory()) return path.join(destino, entradas[0]);

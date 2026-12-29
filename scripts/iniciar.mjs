@@ -56,7 +56,7 @@ if (pacotePronto && existsSync(path.join(raiz, ".atualizacao", "pendente.json"))
       cpSync(path.join(raiz, "scripts", arquivo), path.join(pastaAtualizador, arquivo));
     }
     registrar("Atualização preparada encontrada; aplicando antes de começar a operar.");
-    const resultado = spawnSync(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--aplicar-pendente", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "inherit", timeout: 180000, env: { ...process.env, CODARIAFOOD_ATUALIZACAO_NA_ABERTURA: "1" } });
+    const resultado = spawnSync(process.execPath, [path.join(pastaAtualizador, "atualizar-sistema.mjs"), "--aplicar-pendente", "--raiz", raiz, "--dados", pastaDados], { cwd: pastaAtualizador, stdio: "inherit", windowsHide: true, timeout: 180000, env: { ...process.env, CODARIAFOOD_ATUALIZACAO_NA_ABERTURA: "1" } });
     if (resultado.status !== 0) registrar("Atualização não aplicada agora; seguindo na versão atual e tentando de novo na próxima abertura.");
     try {
       const dadosPacote = JSON.parse(readFileSync(path.join(raiz, "pacote-pronto.json"), "utf8"));
@@ -91,6 +91,7 @@ let reinicios = [];
 function subirFilho() {
   filho = spawn(process.execPath, comando, {
     cwd: raiz,
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, SESSION_SECRET: chaveSessao, PORT: "3100", HOSTNAME: "0.0.0.0", CODARIAFOOD_DATA_DIR: pastaDados, CODARIAFOOD_BUILD_ID: buildId, CODARIAFOOD_VERSAO: versao, CODARIAFOOD_SUPERVISOR_PID: String(process.pid) },
   });
